@@ -53,13 +53,24 @@ def fetch_month(s, e, cache_dir, today):
         with open(path, encoding="utf-8") as f:
             return f.read()
     import requests
-    r = requests.post(
-        URL,
-        data={"queryStartDate": f"{s:%Y/%m/%d}", "queryEndDate": f"{e:%Y/%m/%d}", "commodityId": "TXO"},
-        headers={"User-Agent": "Mozilla/5.0"},
-        timeout=30,
-    )
-    r.raise_for_status()
+    r = None
+    for attempt in range(4):  # 期交所偶爾逾時，重試幾次
+        try:
+            r = requests.post(
+                URL,
+                data={"queryStartDate": f"{s:%Y/%m/%d}", "queryEndDate": f"{e:%Y/%m/%d}", "commodityId": "TXO"},
+                headers={"User-Agent": "Mozilla/5.0"},
+                timeout=90,
+            )
+            r.raise_for_status()
+            break
+        except Exception as ex:
+            print(f"  {s}~{e} 第 {attempt+1} 次失敗：{ex}")
+            r = None
+            time.sleep(10 * (attempt + 1))
+    if r is None:
+        print(f"  {s}~{e} 下載失敗，先略過（下次執行會再補）")
+        return open(path, encoding="utf-8").read() if os.path.exists(path) else ""
     text = r.content.decode("big5", errors="ignore")
     if "日期" not in text[:200]:
         print(f"  {s}~{e} 沒有資料或格式不同，略過")
