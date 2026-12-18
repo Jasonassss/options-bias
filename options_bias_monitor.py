@@ -145,12 +145,33 @@ HTML = r"""<!DOCTYPE html>
  .pos{color:#167a5a}.neg{color:#c0392b}
  h2{font-size:15px;margin:0 0 8px}
  .chartbox{position:relative;height:460px}
- .ctrl{font-size:13px;color:#6b7280;margin-top:8px}
- .ctrl input{font-size:13px}
+ .ctrl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;font-size:13px;color:#4b5563}
+ .ctrl label{display:flex;align-items:center;gap:6px}
+ .ctrl input[type=date]{font-size:13px;padding:3px 4px;border:1px solid #d1d5db;border-radius:6px}
+ .btns{display:flex;flex-wrap:wrap;gap:6px}
+ .btns button{font-size:13px;padding:4px 10px;border:1px solid #d1d5db;background:#fff;border-radius:999px;cursor:pointer;color:#374151}
+ .btns button.on{background:#1f2937;color:#fff;border-color:#1f2937}
+ .note{font-size:12px;color:#9ca3af;margin-top:8px}
  @media(max-width:700px){.tiles{grid-template-columns:1fr}.chartbox{height:340px}}
 </style></head><body><div class="wrap">
 <div class="card"><h1>法人選擇權多空偏向監控</h1>
 <div class="sub" id="sub"></div></div>
+<div class="card">
+ <div class="ctrl">
+  <div class="btns" id="quick">
+   <button data-r="1m">1個月</button><button data-r="3m">3個月</button><button data-r="6m">6個月</button>
+   <button data-r="ytd">今年</button><button data-r="1y">1年</button><button data-r="all">全部</button>
+  </div>
+  <label>起 <input type="date" id="from"></label>
+  <label>迄 <input type="date" id="to"></label>
+ </div>
+ <div class="ctrl" style="margin-top:10px">
+  <label>藍框起點 <input type="date" id="box"></label>
+  <label><input type="checkbox" id="s_dealer" checked> 自營商</label>
+  <label><input type="checkbox" id="s_foreign" checked> 外資</label>
+  <label><input type="checkbox" id="s_trust"> 投信</label>
+ </div>
+</div>
 <div class="tiles">
  <div class="tile"><div class="lb">最新自營商波段差額</div><div class="v" id="t1"></div><div class="ft">看漲 / 看不漲</div></div>
  <div class="tile"><div class="lb">最新外資波段差額</div><div class="v" id="t2"></div><div class="ft">看漲 / 看不漲</div></div>
@@ -158,44 +179,90 @@ HTML = r"""<!DOCTYPE html>
 </div>
 <div class="card"><h2>波段趨勢差額走勢</h2>
 <div class="chartbox"><canvas id="c"></canvas></div>
-<div class="ctrl">標示區間起點：<input type="date" id="box"> <span>（清空即不畫框）</span>　單位：千元</div>
+<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：__UPDATED__</div>
 </div></div>
 <script>
 const D = __DATA__;
+const ALL = D.dates, S = D.series;
 const fmt = n => Math.round(n).toLocaleString('en-US');
-const last = a => a[a.length-1];
-const dl = D.series['自營商'], fl = D.series['外資'];
-document.getElementById('sub').textContent = `${D.dates[0]} 到 ${last(D.dates)}，共 ${D.dates.length} 個交易日`;
-const setV = (id,v)=>{const e=document.getElementById(id);e.textContent=fmt(v);e.className='v '+(v>=0?'pos':'neg');};
-setV('t1', last(dl)); setV('t2', last(fl));
-setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
-const boxIn = document.getElementById('box');
-boxIn.value = D.box || '';
+const $ = id => document.getElementById(id);
+const first = ALL[0], last = ALL[ALL.length-1];
+const KEY = 'obm_v1';
+let st = {from: D.start || first, to: last, box: D.box || '', dealer: true, foreign: true, trust: false, quick: ''};
+try { Object.assign(st, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
+function iso(d){ return d.toISOString().slice(0,10); }
+function quickRange(r){
+  const end = new Date(last+'T00:00:00'); let s = new Date(end);
+  if (r==='1m') s.setMonth(s.getMonth()-1);
+  else if (r==='3m') s.setMonth(s.getMonth()-3);
+  else if (r==='6m') s.setMonth(s.getMonth()-6);
+  else if (r==='1y') s.setFullYear(s.getFullYear()-1);
+  else if (r==='ytd') s = new Date(end.getFullYear(),0,1);
+  else return first;
+  return iso(new Date(s.getTime()-s.getTimezoneOffset()*60000));
+}
+// 若上次用的是快捷鍵，迄日自動跟到最新
+if (st.quick) { st.from = quickRange(st.quick); st.to = last; }
+if (st.to < last && !st.toPinned) st.to = last;
+for (const [id,min,max] of [['from',first,last],['to',first,last],['box',first,last]]) { $(id).min=min; $(id).max=max; }
+
+const ds = (label,color,hidden)=>({label,data:[],borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:2.5,pointHoverRadius:5,tension:0,pointBackgroundColor:color,hidden});
+let idx0=0, idx1=ALL.length-1;
 const boxPlugin = {id:'box', afterDatasetsDraw(ch){
-  const s = boxIn.value; if(!s) return;
-  let i = D.dates.findIndex(d=>d>=s); if(i<0) return;
+  if(!st.box) return; const labels = ch.data.labels;
+  let i = labels.findIndex(d=>d>=st.box); if(i<0) return;
   const x=ch.scales.x, y=ch.scales.y, ctx=ch.ctx;
+  const vis=[]; ch.data.datasets.forEach((d,k)=>{ if(ch.isDatasetVisible(k)) vis.push(...d.data.slice(i)); });
+  if(!vis.length) return;
   const x0 = x.getPixelForValue(Math.max(i-0.5,0)), x1 = ch.chartArea.right;
-  const vis = [...dl.slice(i), ...fl.slice(i)];
-  const top = y.getPixelForValue(Math.max(...vis)) - 8, bot = y.getPixelForValue(Math.min(0,...vis)) + 8;
+  const top = Math.max(y.getPixelForValue(Math.max(...vis))-8, ch.chartArea.top);
+  const bot = Math.min(y.getPixelForValue(Math.min(0,...vis))+8, ch.chartArea.bottom);
   ctx.save(); ctx.strokeStyle='#1d2fd6'; ctx.lineWidth=3; ctx.strokeRect(x0, top, x1-x0, bot-top); ctx.restore();
 }};
 const zeroLine = {id:'zero', beforeDatasetsDraw(ch){
   const y=ch.scales.y.getPixelForValue(0), a=ch.chartArea, ctx=ch.ctx;
+  if(y<a.top||y>a.bottom) return;
   ctx.save(); ctx.strokeStyle='#374151'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(a.left,y); ctx.lineTo(a.right,y); ctx.stroke(); ctx.restore();
 }};
-const ds = (label,data,color)=>({label,data,borderColor:color,backgroundColor:color,borderWidth:2,pointRadius:2.5,pointHoverRadius:5,tension:0,pointBackgroundColor:color});
-const chart = new Chart(document.getElementById('c'), {
+const chart = new Chart($('c'), {
   type:'line',
-  data:{labels:D.dates, datasets:[ds('自營商',dl,'#2e8b6e'), ds('外資',fl,'#b83a32')]},
-  options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
-    plugins:{legend:{position:'top',labels:{usePointStyle:true,pointStyle:'circle',boxWidth:8,boxHeight:8}},
+  data:{labels:[], datasets:[ds('自營商','#2e8b6e'), ds('外資','#b83a32'), ds('投信','#d4a017',true)]},
+  options:{responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'index',intersect:false},
+    plugins:{legend:{position:'top',labels:{usePointStyle:true,pointStyle:'circle',boxWidth:8,boxHeight:8},
+      onClick:(e,item,leg)=>{ const k=['dealer','foreign','trust'][item.datasetIndex]; st[k]=!st[k]; $('s_'+k).checked=st[k]; render(); }},
       tooltip:{callbacks:{label:c=>`${c.dataset.label}：${fmt(c.parsed.y)}`}}},
-    scales:{x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:22,font:{size:11}},grid:{color:'#eef0f3'}},
+    scales:{x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:12,font:{size:11}},grid:{color:'#eef0f3'}},
             y:{ticks:{callback:v=>fmt(v),font:{size:11}},grid:{color:'#eef0f3'}}}},
   plugins:[zeroLine, boxPlugin]
 });
-boxIn.addEventListener('change', ()=>chart.update());
+function setV(id,v){ const e=$(id); if(v==null||isNaN(v)){e.textContent='—';e.className='v';return;} e.textContent=fmt(v); e.className='v '+(v>=0?'pos':'neg'); }
+function render(){
+  if (st.from > st.to) [st.from, st.to] = [st.to, st.from];
+  $('from').value=st.from; $('to').value=st.to; $('box').value=st.box;
+  ['dealer','foreign','trust'].forEach(k=>$('s_'+k).checked=st[k]);
+  document.querySelectorAll('#quick button').forEach(b=>b.classList.toggle('on', b.dataset.r===st.quick));
+  idx0 = ALL.findIndex(d=>d>=st.from); if(idx0<0) idx0=ALL.length-1;
+  idx1 = ALL.length-1; while(idx1>0 && ALL[idx1]>st.to) idx1--;
+  if (idx1 < idx0) idx1 = idx0;
+  const sl = a => a.slice(idx0, idx1+1);
+  const dl = sl(S['自營商']), fl = sl(S['外資']), tl = sl(S['投信'] || []);
+  chart.data.labels = sl(ALL);
+  chart.data.datasets[0].data = dl; chart.data.datasets[0].hidden = !st.dealer;
+  chart.data.datasets[1].data = fl; chart.data.datasets[1].hidden = !st.foreign;
+  chart.data.datasets[2].data = tl; chart.data.datasets[2].hidden = !st.trust;
+  chart.update();
+  $('sub').textContent = `${ALL[idx0]} 到 ${ALL[idx1]}，共 ${idx1-idx0+1} 個交易日`;
+  setV('t1', dl[dl.length-1]); setV('t2', fl[fl.length-1]);
+  setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
+  save();
+}
+document.querySelectorAll('#quick button').forEach(b=>b.onclick=()=>{ st.quick=b.dataset.r; st.from=quickRange(st.quick); st.to=last; st.toPinned=false; render(); });
+$('from').onchange=e=>{ if(e.target.value){ st.from=e.target.value; st.quick=''; render(); } };
+$('to').onchange=e=>{ if(e.target.value){ st.to=e.target.value; st.quick=''; st.toPinned = st.to < last; render(); } };
+$('box').onchange=e=>{ st.box=e.target.value; render(); };
+['dealer','foreign','trust'].forEach(k=>$('s_'+k).onchange=e=>{ st[k]=e.target.checked; render(); });
+render();
 </script></body></html>
 """
 
@@ -206,6 +273,7 @@ def main():
     ap.add_argument("--start", default=f"{today.year}-01-01")
     ap.add_argument("--end", default=today.isoformat())
     ap.add_argument("--box", default="", help="藍框起始日，例如 2026-11-20")
+    ap.add_argument("--view-start", default="", help="網頁預設顯示的起始日")
     ap.add_argument("--mode", choices=["daily", "wave"], default="daily")
     ap.add_argument("--out", default="options_bias.html")
     ap.add_argument("--cache", default="cache")
@@ -220,9 +288,10 @@ def main():
         sys.exit("沒有抓到資料，請確認日期區間或期交所網站狀態。")
 
     dates, series = build_series(rows, a.mode)
-    data = {"dates": dates, "series": series, "box": a.box}
+    data = {"dates": dates, "series": series, "box": a.box, "start": a.view_start}
     with open(a.out, "w", encoding="utf-8") as f:
-        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
+        now = dt.datetime.utcnow() + dt.timedelta(hours=8)
+        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)).replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")))
     print(f"完成：{a.out}（{len(dates)} 個交易日）")
 
 

@@ -11,14 +11,15 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TZ: Asia/Taipei
-      START: "2026-01-01"     # 圖表起始日，想改區間改這裡
+      START: "2024-01-01"     # 下載資料的起始日（網頁上可自由切換區間）
+      VIEW: "2026-01-01"      # 網頁預設顯示的起始日
       BOX: "2026-11-20"       # 藍框起始日，留空 "" 就不畫
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install requests
-      - run: python options_bias_monitor.py --start "$START" --box "$BOX" --out docs/index.html
+      - run: python options_bias_monitor.py --start "$START" --box "$BOX" --view-start "$VIEW" --out docs/index.html
       - run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
