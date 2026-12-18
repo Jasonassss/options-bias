@@ -163,6 +163,16 @@ HTML = r"""<!DOCTYPE html>
  .btns button{font-size:13px;padding:4px 10px;border:1px solid #d1d5db;background:#fff;border-radius:999px;cursor:pointer;color:#374151}
  .btns button.on{background:#1f2937;color:#fff;border-color:#1f2937}
  .note{font-size:12px;color:#9ca3af;margin-top:8px}
+ .read h2{margin-bottom:10px}
+ .verdict{font-size:15px;line-height:1.7}
+ .verdict p{margin:0 0 8px}
+ .tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:999px;margin-right:6px;vertical-align:1px}
+ .tag.bull{background:#e7f5ef;color:#167a5a}.tag.bear{background:#fbeceb;color:#c0392b}.tag.mid{background:#f1f2f4;color:#4b5563}
+ details{font-size:14px;line-height:1.75;color:#374151}
+ details summary{cursor:pointer;font-weight:700;font-size:15px;color:#1f2937;padding:2px 0}
+ details h3{font-size:14px;margin:14px 0 4px;color:#1f2937}
+ details ul{margin:4px 0;padding-left:20px}
+ .warn{font-size:12px;color:#9ca3af;margin-top:10px}
  @media(max-width:700px){.tiles{grid-template-columns:1fr}.chartbox{height:340px}}
 </style></head><body><div class="wrap">
 <div class="card"><h1>法人選擇權多空偏向監控</h1>
@@ -191,7 +201,50 @@ HTML = r"""<!DOCTYPE html>
 <div class="card"><h2>波段趨勢差額走勢</h2>
 <div class="chartbox"><canvas id="c"></canvas></div>
 <div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：__UPDATED__</div>
-</div></div>
+</div>
+<div class="card read"><h2>白話解讀（依目前選的區間自動更新）</h2>
+<div class="verdict" id="verdict"></div>
+<div class="warn">這是依數字自動產生的描述，不是投資建議。法人部位也可能是避險，不一定代表他們真的看漲或看跌。</div>
+</div>
+<div class="card"><details><summary>每個數字是什麼意思？（點開看說明）</summary>
+<h3>看漲差額（圖上的每一點）</h3>
+<ul>
+<li>選擇權有四種動作：<b>買買權、賣賣權</b>＝賭會漲或不會跌（偏多）；<b>買賣權、賣買權</b>＝賭會跌或不會漲（偏空）。</li>
+<li>這個數字＝「買權的淨部位金額」減「賣權的淨部位金額」，把四種動作合成一個數。<b>正的越大，代表這個法人整體押越多在漲那邊；負的越大，押越多在跌那邊。</b></li>
+<li>單位是千元：1,000,000 就是 10 億元。</li>
+</ul>
+<h3>自營商（綠線）</h3>
+<ul>
+<li>主要是券商自己的部門，很多在做造市和短線，部位變化快、常常一天就翻。</li>
+<li>適合看<b>短線氣氛</b>：連續幾天往上，代表短線偏多的力道在增加。單一天的大跳動參考價值較低。</li>
+</ul>
+<h3>外資（紅線）</h3>
+<ul>
+<li>金額通常最大，方向也比較有延續性，一般會當作<b>主力的方向</b>來看。</li>
+<li>從長期在 0 以下轉成站上 0 並持續放大，代表外資在選擇權上明顯轉為偏多；反過來跌破 0 並持續擴大，就是轉為偏空。</li>
+<li>要注意：外資手上有大量現股，選擇權常拿來避險，所以要和期貨、現貨一起看，不能只看這條線。</li>
+</ul>
+<h3>投信（黃線，預設隱藏）</h3>
+<ul>
+<li>投信在選擇權的部位多半是基金在避險（例如持股時賣出買權收權利金），常常是很大的負數，<b>通常不代表看空</b>，參考價值較低。</li>
+</ul>
+<h3>最新自營商／外資波段差額</h3>
+<ul><li>你選的區間裡最後一天的數字。綠色＝偏多，紅色＝偏空。</li></ul>
+<h3>區間自營商平均</h3>
+<ul>
+<li>自營商在這段期間的平均值，當作「平常水準」。</li>
+<li>最新值<b>高於平均</b>＝比平常更偏多；<b>低於平均</b>＝比平常保守。平均本身在 0 以上，表示這段期間整體偏多，在 0 以下則整體偏空。</li>
+</ul>
+<h3>藍框</h3>
+<ul><li>只是幫你標出想觀察的時段（例如趨勢開始轉折的那一天），方便和前面比較，不影響任何計算。</li></ul>
+<h3>看的時候要注意</h3>
+<ul>
+<li><b>大盤漲，數字會自己變大</b>：金額是用每天的結算價算的，指數上漲時買權變貴、賣權變便宜，就算法人沒有加碼，看漲差額也會變大。所以要看<b>趨勢和轉折</b>，不要只看絕對數字。</li>
+<li><b>結算日前後容易劇烈變動</b>：每週三、每月第三個週三有合約到期，部位會大量平倉換約，數字常常會突然跳一下。</li>
+<li>這是三大法人的<b>合計</b>，裡面有很多家機構，看法互相抵消後的結果，不代表任何單一機構的操作。</li>
+</ul>
+</details></div>
+</div>
 <script>
 const D = __DATA__;
 const ALL = D.dates, S = D.series;
@@ -247,6 +300,38 @@ const chart = new Chart($('c'), {
             y:{ticks:{callback:v=>fmt(v),font:{size:11}},grid:{color:'#eef0f3'}}}},
   plugins:[zeroLine, boxPlugin]
 });
+
+function wan(v){ const a=Math.abs(v)*1000; return (v<0?'負 ':'')+(a>=1e8?(a/1e8).toFixed(1)+' 億':Math.round(a/1e4).toLocaleString()+' 萬')+'元'; }
+function pct(arr,v){ const s=[...arr].sort((a,b)=>a-b); let k=0; while(k<s.length&&s[k]<=v)k++; return Math.round(k/s.length*100); }
+function describe(name, arr, dates){
+  if(!arr.length) return '';
+  const v=arr[arr.length-1], n=arr.length;
+  const avg=arr.reduce((a,b)=>a+b,0)/n;
+  const back=Math.min(5,n-1), prev=arr[n-1-back], chg=v-prev;
+  const p=pct(arr,v);
+  const tag = v>0 ? '<span class="tag bull">偏多</span>' : v<0 ? '<span class="tag bear">偏空</span>' : '<span class="tag mid">中性</span>';
+  let lvl = p>=90?'處在這段期間的<b>高檔</b>（比 '+p+'% 的日子都偏多）'
+          : p>=70?'在這段期間<b>偏高</b>（比 '+p+'% 的日子偏多）'
+          : p<=10?'處在這段期間的<b>低檔</b>（比 '+(100-p)+'% 的日子都偏空）'
+          : p<=30?'在這段期間<b>偏低</b>（比 '+(100-p)+'% 的日子偏空）'
+          : '在這段期間的<b>中間水準</b>';
+  let vsAvg = v>avg ? '高於區間平均（'+wan(avg)+'），比平常<b>更偏多</b>' : '低於區間平均（'+wan(avg)+'），比平常<b>保守</b>';
+  let trend = back>0 ? (chg>0?'近 '+back+' 個交易日<b>往偏多方向增加</b> '+wan(chg):'近 '+back+' 個交易日<b>往偏空方向減少</b> '+wan(-chg)) : '';
+  // 0 軸翻轉
+  let flip='';
+  for(let i=n-1;i>0;i--){ if((arr[i]>=0)!==(arr[i-1]>=0)){ flip='最近一次'+(arr[i]>=0?'由空翻多':'由多翻空')+'是 '+dates[i]+'（'+(n-1-i)+' 個交易日前）'; break; } }
+  return `<p>${tag}<b>${name}</b>：最新 ${wan(v)}，${lvl}；${vsAvg}${trend?'；'+trend:''}。${flip?flip+'。':''}</p>`;
+}
+function verdict(dl,fl,dates){
+  let h = describe('外資',fl,dates) + describe('自營商',dl,dates);
+  const fv=fl[fl.length-1], dv=dl[dl.length-1];
+  let sum;
+  if(fv>0&&dv>0) sum='兩大法人<b>同時偏多</b>，選擇權籌碼面整體偏多。';
+  else if(fv<0&&dv<0) sum='兩大法人<b>同時偏空</b>，選擇權籌碼面整體偏空。';
+  else if(fv>0) sum='外資偏多、自營商偏空，<b>方向分歧</b>。一般較重視外資方向，但分歧時行情容易來回震盪。';
+  else sum='外資偏空、自營商偏多，<b>方向分歧</b>。自營商多半是短線，外資偏空時要比較小心。';
+  return '<p><b>總結：</b>'+sum+'</p>'+h;
+}
 function setV(id,v){ const e=$(id); if(v==null||isNaN(v)){e.textContent='—';e.className='v';return;} e.textContent=fmt(v); e.className='v '+(v>=0?'pos':'neg'); }
 function render(){
   if (st.from > st.to) [st.from, st.to] = [st.to, st.from];
@@ -266,6 +351,7 @@ function render(){
   $('sub').textContent = `${ALL[idx0]} 到 ${ALL[idx1]}，共 ${idx1-idx0+1} 個交易日`;
   setV('t1', dl[dl.length-1]); setV('t2', fl[fl.length-1]);
   setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
+  $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
   save();
 }
 document.querySelectorAll('#quick button').forEach(b=>b.onclick=()=>{ st.quick=b.dataset.r; st.from=quickRange(st.quick); st.to=last; st.toPinned=false; render(); });
