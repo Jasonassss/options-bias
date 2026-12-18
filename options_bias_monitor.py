@@ -88,7 +88,7 @@ def parse(text, rows):
         if header is None:
             header = [h.strip() for h in line]
             idx = lambda *keys: next(i for i, h in enumerate(header) if all(k in h for k in keys))
-            c_date, c_cp, c_id = idx("日期"), idx("買賣權"), idx("身份")
+            c_date, c_cp, c_id, c_prod = idx("日期"), idx("買賣權"), idx("身份"), idx("商品")
             # 「未平倉 買賣差額(淨額) 契約金額」；期交所欄名可能是淨額或差額，找不到就用最後一欄（表格最後一欄即是）
             try:
                 c_net = next(i for i, h in enumerate(header)
@@ -100,10 +100,14 @@ def parse(text, rows):
             d = dt.datetime.strptime(line[c_date].strip(), "%Y/%m/%d").date()
         except ValueError:
             continue
-        who = line[c_id].strip()
-        if who not in IDS:
+        if "臺指" not in line[c_prod] and "台指" not in line[c_prod]:
             continue
-        cp = "call" if "買" in line[c_cp] else "put"
+        raw = line[c_id].strip()
+        who = next((k for k in IDS if raw.startswith(k)), None)  # 「外資及陸資」→ 外資
+        if who is None:
+            continue
+        t = line[c_cp].strip().upper()
+        cp = "call" if ("CALL" in t or "買" in t) else "put"
         rows.setdefault(d, {}).setdefault(who, {})[cp] = num(line[c_net])
 
 
