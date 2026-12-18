@@ -34,6 +34,17 @@
  details h3{font-size:14px;margin:14px 0 4px;color:#1f2937}
  details ul{margin:4px 0;padding-left:20px}
  .warn{font-size:12px;color:#9ca3af;margin-top:10px}
+ .signal{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+ .light{font-size:22px;font-weight:800;padding:6px 16px;border-radius:10px}
+ .light.sb{background:#167a5a;color:#fff}.light.b{background:#e7f5ef;color:#167a5a}
+ .light.m{background:#f1f2f4;color:#4b5563}.light.s{background:#fbeceb;color:#c0392b}.light.ss{background:#c0392b;color:#fff}
+ .why{font-size:14px;line-height:1.7;margin-top:8px}
+ .why li{margin-bottom:2px}
+ table.rule{width:100%;border-collapse:collapse;font-size:14px;line-height:1.6;margin:8px 0}
+ table.rule th,table.rule td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}
+ table.rule th{background:#f9fafb;font-weight:700;white-space:nowrap}
+ .explain{font-size:14px;line-height:1.8;color:#374151}
+ .explain p{margin:0 0 8px}
  @media(max-width:700px){.tiles{grid-template-columns:1fr}.chartbox{height:340px}}
 </style></head><body><div class="wrap">
 <div class="card"><h1>法人選擇權多空偏向監控</h1>
@@ -59,15 +70,40 @@
  <div class="tile"><div class="lb">最新外資波段差額</div><div class="v" id="t2"></div><div class="ft">看漲 / 看不漲</div></div>
  <div class="tile"><div class="lb">區間自營商平均</div><div class="v" id="t3"></div><div class="ft">0 軸以上偏多，以下偏空</div></div>
 </div>
+<div class="card"><h2>行情判斷</h2>
+<div class="signal"><div class="light m" id="light">—</div><div class="sub" id="lightsub"></div></div>
+<ul class="why" id="why"></ul>
+<div class="warn">依選擇權籌碼自動判斷，只反映法人「部位偏向」，不是買賣建議。</div>
+</div>
 <div class="card"><h2>波段趨勢差額走勢</h2>
 <div class="chartbox"><canvas id="c"></canvas></div>
-<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2026-12-18 17:10</div>
+<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2026-12-18 17:24</div>
+</div>
+<div class="card"><h2>波段差額是什麼？怎麼用來判斷行情？</h2>
+<div class="explain">
+<p><b>一句話：</b>波段差額＝法人在臺指選擇權上「押漲的錢」減「押跌的錢」。<b>正數＝押漲比較多（偏多），負數＝押跌比較多（偏空）。</b></p>
+<p><b>怎麼算：</b>選擇權裡，「買買權」和「賣賣權」都是賺漲（或不跌）的錢，「買賣權」和「賣買權」都是賺跌（或不漲）的錢。期交所每天公布三大法人的買權、賣權未平倉淨金額，<b>買權淨金額 − 賣權淨金額</b>，四種動作就合成一個數字。單位千元，1,000,000＝10 億。</p>
+<p><b>為什麼叫「波段」：</b>未平倉是法人<b>留過夜、還沒出場</b>的部位，比當天的進出更能代表他們對接下來一段行情（波段）的看法。</p>
+</div>
+<table class="rule">
+<tr><th>看到什麼</th><th>代表什麼</th><th>對行情的判斷</th></tr>
+<tr><td>外資、自營商<b>都在 0 以上</b></td><td>兩大法人都押漲</td><td>籌碼<b>偏多</b>，行情較容易往上或守住</td></tr>
+<tr><td>外資、自營商<b>都在 0 以下</b></td><td>兩大法人都押跌</td><td>籌碼<b>偏空</b>，反彈容易遇到賣壓</td></tr>
+<tr><td>一個正、一個負</td><td>法人看法分歧</td><td>容易<b>震盪</b>；方向以外資為主，自營商多是短線</td></tr>
+<tr><td>由負<b>翻正</b>（穿過 0 軸往上）</td><td>從押跌轉成押漲</td><td><b>轉多訊號</b>，翻正後持續放大才算確認（例如 11 月中外資翻正後一路放大）</td></tr>
+<tr><td>由正<b>翻負</b>（穿過 0 軸往下）</td><td>從押漲轉成押跌</td><td><b>轉空訊號</b>，翻負後持續擴大要提高警覺</td></tr>
+<tr><td>數字<b>持續變大</b></td><td>法人加碼押漲</td><td>偏多<b>力道增強</b></td></tr>
+<tr><td>正數但<b>一路縮小</b></td><td>押漲的部位在減少</td><td>偏多<b>力道減弱</b>，留意高檔反轉</td></tr>
+<tr><td>創<b>區間新高或新低</b></td><td>押注來到極端</td><td>趨勢很強，但極端值後也常出現<b>獲利了結或反向</b></td></tr>
+<tr><td>高於／低於<b>區間自營商平均</b></td><td>和平常水準比</td><td>高於平均＝比平常偏多；低於平均＝比平常保守</td></tr>
+</table>
+<div class="explain"><p><b>三個常見誤判：</b>① 大盤上漲時買權變貴，就算法人沒加碼，差額也會自己變大，所以要看<b>轉折和連續幾天的方向</b>，不要只看單日大小。② 每週三、每月結算前後換約，數字常突然跳一下，<b>別用結算日單日判斷</b>。③ 外資有大量現股，選擇權常是避險，最好搭配期貨未平倉和大盤走勢一起看。</p></div>
 </div>
 <div class="card read"><h2>白話解讀（依目前選的區間自動更新）</h2>
 <div class="verdict" id="verdict"></div>
 <div class="warn">這是依數字自動產生的描述，不是投資建議。法人部位也可能是避險，不一定代表他們真的看漲或看跌。</div>
 </div>
-<div class="card"><details><summary>每個數字是什麼意思？（點開看說明）</summary>
+<div class="card"><details><summary>更多說明：各法人特性與注意事項（點開）</summary>
 <h3>看漲差額（圖上的每一點）</h3>
 <ul>
 <li>選擇權有四種動作：<b>買買權、賣賣權</b>＝賭會漲或不會跌（偏多）；<b>買賣權、賣買權</b>＝賭會跌或不會漲（偏空）。</li>
@@ -183,6 +219,36 @@ function describe(name, arr, dates){
   for(let i=n-1;i>0;i--){ if((arr[i]>=0)!==(arr[i-1]>=0)){ flip='最近一次'+(arr[i]>=0?'由空翻多':'由多翻空')+'是 '+dates[i]+'（'+(n-1-i)+' 個交易日前）'; break; } }
   return `<p>${tag}<b>${name}</b>：最新 ${wan(v)}，${lvl}；${vsAvg}${trend?'；'+trend:''}。${flip?flip+'。':''}</p>`;
 }
+
+function judge(dl,fl,dates){
+  const n=fl.length; if(!n) return;
+  const fv=fl[n-1], dv=dl[n-1];
+  const k=Math.min(5,n-1);
+  const fch=fv-fl[n-1-k], dch=dv-dl[n-1-k];
+  let score=0, why=[];
+  if(fv>0){score+=2;why.push('外資波段差額為正（'+wan(fv)+'）：外資押漲比較多');}
+  else if(fv<0){score-=2;why.push('外資波段差額為負（'+wan(fv)+'）：外資押跌比較多');}
+  if(dv>0){score+=1;why.push('自營商為正（'+wan(dv)+'）：短線也偏多');}
+  else if(dv<0){score-=1;why.push('自營商為負（'+wan(dv)+'）：短線偏空');}
+  if(k>0){
+    if(fch>0){score+=1;why.push('外資近 '+k+' 日往多方加碼 '+wan(fch)+'：偏多力道增強');}
+    else if(fch<0){score-=1;why.push('外資近 '+k+' 日往空方移動 '+wan(-fch)+'：偏多力道減弱'+(fv<0?'、偏空加深':''));}
+  }
+  // 最近 5 日內有沒有翻轉
+  for(let i=n-1;i>n-1-k && i>0;i--){ if((fl[i]>=0)!==(fl[i-1]>=0)){ why.push('外資在 '+dates[i]+' '+(fl[i]>=0?'由負翻正，出現轉多訊號':'由正翻負，出現轉空訊號')); break; } }
+  const p=pct(fl,fv);
+  if(p>=95) why.push('外資差額處在區間最高的 5%：押漲到極端，趨勢強但也要留意獲利了結');
+  else if(p<=5) why.push('外資差額處在區間最低的 5%：押跌到極端，趨勢弱但也要留意空方回補');
+  let cls,label,sub;
+  if(score>=4){cls='sb';label='強烈偏多';sub='外資、自營商都押漲，而且還在加碼';}
+  else if(score>=2){cls='b';label='偏多';sub='主力押漲為主';}
+  else if(score<=-4){cls='ss';label='強烈偏空';sub='外資、自營商都押跌，而且還在加碼';}
+  else if(score<=-2){cls='s';label='偏空';sub='主力押跌為主';}
+  else {cls='m';label='分歧／震盪';sub='法人方向不一致，行情容易來回';}
+  $('light').className='light '+cls; $('light').textContent=label;
+  $('lightsub').textContent=sub+'（以 '+dates[n-1]+' 為準）';
+  $('why').innerHTML=why.map(x=>'<li>'+x+'</li>').join('');
+}
 function verdict(dl,fl,dates){
   let h = describe('外資',fl,dates) + describe('自營商',dl,dates);
   const fv=fl[fl.length-1], dv=dl[dl.length-1];
@@ -213,6 +279,7 @@ function render(){
   setV('t1', dl[dl.length-1]); setV('t2', fl[fl.length-1]);
   setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
   $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
+  judge(dl, fl, sl(ALL));
   save();
 }
 document.querySelectorAll('#quick button').forEach(b=>b.onclick=()=>{ st.quick=b.dataset.r; st.from=quickRange(st.quick); st.to=last; st.toPinned=false; render(); });
