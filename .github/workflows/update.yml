@@ -1,0 +1,27 @@
+name: 更新法人選擇權監控
+on:
+  schedule:
+    - cron: "13 9 * * 1-5"   # 台灣時間 17:13（期交所約 15:00 後公布）
+    - cron: "13 13 * * 1-5"  # 台灣時間 21:13 再補抓一次
+  workflow_dispatch: {}       # 可在 Actions 頁面手動執行
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Taipei
+      START: "2026-01-01"     # 圖表起始日，想改區間改這裡
+      BOX: "2026-11-20"       # 藍框起始日，留空 "" 就不畫
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install requests
+      - run: python options_bias_monitor.py --start "$START" --box "$BOX" --out docs/index.html
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add docs cache
+          git diff --cached --quiet || git commit -m "更新資料 $(date +%F)"
+          git push
