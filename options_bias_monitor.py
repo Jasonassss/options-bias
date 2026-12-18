@@ -25,6 +25,8 @@ https://www.taifex.com.tw/cht/3/callsAndPutsDate
 """
 import argparse
 import csv
+import glob
+import re
 import datetime as dt
 import io
 import json
@@ -45,15 +47,18 @@ def month_ranges(start, end):
         cur = nxt
 
 
-def fetch_month(s, e, cache_dir, today):
-    os.makedirs(cache_dir, exist_ok=True)
-    path = os.path.join(cache_dir, f"TXO_{s:%Y%m%d}_{e:%Y%m%d}.csv")
-    # 當月資料每次重抓，過去月份用快取
-    if os.path.exists(path) and e < today.replace(day=1):
-        with open(path, encoding="utf-8") as f:
-            return f.read()
+def cached_month(cache_dir, s):
+    """回傳這個月份最新的快取檔內容（沒有就回空字串）"""
+    files = sorted(glob.glob(os.path.join(cache_dir, f"TXO_{s:%Y%m}01_*.csv")))
+    if not files:
+        return ""
+    with open(files[-1], encoding="utf-8") as f:
+        return f.read()
+
+
+def download(s, e):
+    """下載一段期間；網路失敗回傳 None，期交所沒資料回傳空字串"""
     import requests
-    r = None
     for attempt in range(4):  # 期交所偶爾逾時，重試幾次
         try:
             r = requests.post(
@@ -63,22 +68,40 @@ def fetch_month(s, e, cache_dir, today):
                 timeout=90,
             )
             r.raise_for_status()
-            break
+            text = r.content.decode("big5", errors="ignore")
+            time.sleep(1.5)  # 對期交所客氣一點
+            return text if "日期" in text[:200] else ""
         except Exception as ex:
             print(f"  {s}~{e} 第 {attempt+1} 次失敗：{ex}")
-            r = None
             time.sleep(10 * (attempt + 1))
-    if r is None:
-        print(f"  {s}~{e} 下載失敗，先略過（下次執行會再補）")
-        return open(path, encoding="utf-8").read() if os.path.exists(path) else ""
-    text = r.content.decode("big5", errors="ignore")
-    if "日期" not in text[:200]:
-        print(f"  {s}~{e} 沒有資料或格式不同，略過")
-        return ""
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
-    time.sleep(1.5)  # 對期交所客氣一點
-    return text
+    return None
+
+
+def fetch_month(s, e, cache_dir, today):
+    os.makedirs(cache_dir, exist_ok=True)
+    cached = cached_month(cache_dir, s)
+    # 過去月份有快取就直接用
+    if cached and e < today.replace(day=1):
+        return cached
+    # 期交所遇到「結束日還沒有資料」（假日、半夜、尚未公布）會整段回空，
+    # 所以結束日往前退，直到抓到資料為止
+    end = e
+    for _ in range(10):
+        if end < s:
+            break
+        text = download(s, end)
+        if text is None:
+            print(f"  {s}~{end} 下載失敗，沿用上次的資料")
+            return cached
+        if text:
+            for old in glob.glob(os.path.join(cache_dir, f"TXO_{s:%Y%m}01_*.csv")):
+                os.remove(old)
+            with open(os.path.join(cache_dir, f"TXO_{s:%Y%m%d}_{end:%Y%m%d}.csv"), "w", encoding="utf-8") as f:
+                f.write(text)
+            return text
+        end -= dt.timedelta(days=1)
+    print(f"  {s}~{e} 沒有抓到資料，沿用上次的資料")
+    return cached
 
 
 # ---------------- 解析 ----------------
@@ -154,6 +177,8 @@ HTML = r"""<!DOCTYPE html>
  .tile .lb{font-size:12px;color:#6b7280}
  .tile .v{font-size:24px;font-weight:700;margin:6px 0 2px;font-variant-numeric:tabular-nums}
  .tile .ft{font-size:12px;color:#6b7280}
+ .tilenote{font-size:13px;line-height:1.7;color:#4b5563;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:10px 14px;margin:-4px 0 14px}
+ .tile .ft{line-height:1.5}
  .pos{color:#167a5a}.neg{color:#c0392b}
  h2{font-size:15px;margin:0 0 8px}
  .chartbox{position:relative;height:460px}
@@ -206,10 +231,11 @@ HTML = r"""<!DOCTYPE html>
  </div>
 </div>
 <div class="tiles">
- <div class="tile"><div class="lb">最新自營商波段差額</div><div class="v" id="t1"></div><div class="ft">看漲 / 看不漲</div></div>
- <div class="tile"><div class="lb">最新外資波段差額</div><div class="v" id="t2"></div><div class="ft">看漲 / 看不漲</div></div>
- <div class="tile"><div class="lb">區間自營商平均</div><div class="v" id="t3"></div><div class="ft">0 軸以上偏多，以下偏空</div></div>
+ <div class="tile"><div class="lb">自營商：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t1"></div><div class="ft" id="f1"></div></div>
+ <div class="tile"><div class="lb">外資：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t2"></div><div class="ft" id="f2"></div></div>
+ <div class="tile"><div class="lb">自營商的平常水準（區間平均）</div><div class="v" id="t3"></div><div class="ft" id="f3"></div></div>
 </div>
+<div class="tilenote">怎麼看：數字是法人在臺指選擇權上「押漲的錢」減「押跌的錢」，單位千元（1,000,000 = 10 億）。<b class="pos">綠色正數＝押漲多，偏多</b>；<b class="neg">紅色負數＝押跌多，偏空</b>。第三格是自營商在你選的期間裡的平均，用來判斷最新值比平常偏多還是保守。</div>
 <div class="card"><h2>行情判斷</h2>
 <div class="signal"><div class="light m" id="light">—</div><div class="sub" id="lightsub"></div></div>
 <ul class="why" id="why"></ul>
@@ -416,8 +442,14 @@ function render(){
   chart.data.datasets[2].data = tl; chart.data.datasets[2].hidden = !st.trust;
   chart.update();
   $('sub').textContent = `${ALL[idx0]} 到 ${ALL[idx1]}，共 ${idx1-idx0+1} 個交易日`;
-  setV('t1', dl[dl.length-1]); setV('t2', fl[fl.length-1]);
-  setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
+  const dv=dl[dl.length-1], fv=fl[fl.length-1], davg=dl.reduce((a,b)=>a+b,0)/dl.length;
+  setV('t1', dv); setV('t2', fv); setV('t3', davg);
+  document.querySelectorAll('.dt').forEach(e=>e.textContent=ALL[idx1].slice(5).replace('-','/'));
+  const side=v=> v>0?'押漲比押跌多 '+wan(v)+' → <b class="pos">偏多</b>':v<0?'押跌比押漲多 '+wan(-v)+' → <b class="neg">偏空</b>':'多空相當';
+  $('f1').innerHTML=side(dv);
+  $('f2').innerHTML=side(fv);
+  const diff=dv-davg;
+  $('f3').innerHTML=(davg>=0?'這段期間自營商整體偏多':'這段期間自營商整體偏空')+'；最新值'+(diff>=0?'比平常<b class="pos">高 '+wan(diff)+'，更偏多</b>':'比平常<b class="neg">低 '+wan(-diff)+'，較保守</b>');
   $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
   judge(dl, fl, sl(ALL));
   save();
@@ -468,6 +500,12 @@ def main():
     dates, series = build_series(rows, a.mode)
     data = {"dates": dates, "series": series, "box": a.box, "start": a.view_start}
     payload = json.dumps(data, ensure_ascii=False)
+    if os.path.exists(a.out) and not a.force:
+        m = re.search(r'"dates": \[(.*?)\]', open(a.out, encoding="utf-8").read())
+        old_n = m.group(1).count('"') // 2 if m else 0
+        if len(dates) < old_n:
+            print(f"警告：這次只有 {len(dates)} 天，比網頁上的 {old_n} 天少，可能是下載不完整，網頁不更新")
+            return
     if os.path.exists(a.out) and payload in open(a.out, encoding="utf-8").read() and not a.force:
         print("資料沒有變化，網頁不更新")
         return
