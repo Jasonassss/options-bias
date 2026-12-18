@@ -291,7 +291,7 @@ $('box').onchange=e=>{ st.box=e.target.value; render(); };
 render();
 
 // 自動更新：網頁開著或切回來時，每 10 分鐘檢查一次有沒有新資料，有就重新載入
-const BUILT = "2026-12-18";
+const BUILT = "555a83caa9893994";
 async function checkNew(){
   try{
     const r = await fetch(location.pathname + '?t=' + Date.now(), {cache:'no-store'});

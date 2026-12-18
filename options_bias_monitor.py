@@ -26,9 +26,11 @@ https://www.taifex.com.tw/cht/3/callsAndPutsDate
 import argparse
 import csv
 import datetime as dt
+import hashlib
 import io
 import json
 import os
+import re
 import sys
 import time
 
@@ -451,7 +453,7 @@ def main():
     ap.add_argument("--end", default=today.isoformat())
     ap.add_argument("--box", default="", help="藍框起始日，例如 2026-11-20")
     ap.add_argument("--view-start", default="", help="網頁預設顯示的起始日")
-    ap.add_argument("--force", action="store_true", help="資料沒變也重新產生網頁")
+    ap.add_argument("--force", action="store_true", help="資料與邏輯沒變也重新產生網頁")
     ap.add_argument("--mode", choices=["daily", "wave"], default="daily")
     ap.add_argument("--out", default="options_bias.html")
     ap.add_argument("--cache", default="cache")
@@ -468,12 +470,29 @@ def main():
     dates, series = build_series(rows, a.mode)
     data = {"dates": dates, "series": series, "box": a.box, "start": a.view_start}
     payload = json.dumps(data, ensure_ascii=False)
-    if os.path.exists(a.out) and payload in open(a.out, encoding="utf-8").read() and not a.force:
-        print("資料沒有變化，網頁不更新")
+    rendered = HTML.replace("__DATA__", payload)
+    # BUILT 是「資料＋網頁模板/判斷邏輯」的內容雜湊（不含更新時間）：
+    # 資料修正或只改邏輯，雜湊都會變；兩者都沒變，雜湊穩定，
+    # 已開著的頁面靠它偵測新版，排程也不會每小時產生無意義的 commit。
+    build_id = hashlib.sha256(
+        rendered.replace("__UPDATED__", "").replace("__BUILT__", "").encode("utf-8")
+    ).hexdigest()[:16]
+    existing = ""
+    if os.path.exists(a.out):
+        with open(a.out, encoding="utf-8") as f:
+            existing = f.read()
+    # 沿用既有檔案的更新時間組出候選內容再比對全文：
+    # 只有資料或模板真的不同才重寫，避免只因時間不同就一直更新。
+    m = re.search(r"資料更新：([^<]+)", existing)
+    candidate = rendered.replace(
+        "__UPDATED__", m.group(1).strip() if m else ""
+    ).replace("__BUILT__", build_id)
+    if existing and candidate == existing and not a.force:
+        print("資料與網頁邏輯都沒有變化，網頁不更新")
         return
     with open(a.out, "w", encoding="utf-8") as f:
         now = dt.datetime.utcnow() + dt.timedelta(hours=8)
-        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)).replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")).replace("__BUILT__", dates[-1] if dates else ""))
+        f.write(rendered.replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")).replace("__BUILT__", build_id))
     print(f"完成：{a.out}（{len(dates)} 個交易日）")
 
 
