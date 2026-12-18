@@ -139,6 +139,7 @@ def build_series(rows, mode):
 # ---------------- 產生網頁 ----------------
 HTML = r"""<!DOCTYPE html>
 <html lang="zh-Hant"><head><meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>法人選擇權多空偏向監控</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -427,6 +428,18 @@ $('to').onchange=e=>{ if(e.target.value){ st.to=e.target.value; st.quick=''; st.
 $('box').onchange=e=>{ st.box=e.target.value; render(); };
 ['dealer','foreign','trust'].forEach(k=>$('s_'+k).onchange=e=>{ st[k]=e.target.checked; render(); });
 render();
+
+// 自動更新：網頁開著或切回來時，每 10 分鐘檢查一次有沒有新資料，有就重新載入
+const BUILT = "__BUILT__";
+async function checkNew(){
+  try{
+    const r = await fetch(location.pathname + '?t=' + Date.now(), {cache:'no-store'});
+    const h = await r.text(); const m = h.match(/const BUILT = "([^"]+)"/);
+    if (m && m[1] !== BUILT) location.reload();
+  }catch(e){}
+}
+setInterval(()=>{ if(!document.hidden) checkNew(); }, 10*60*1000);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) checkNew(); });
 </script></body></html>
 """
 
@@ -438,6 +451,7 @@ def main():
     ap.add_argument("--end", default=today.isoformat())
     ap.add_argument("--box", default="", help="藍框起始日，例如 2026-11-20")
     ap.add_argument("--view-start", default="", help="網頁預設顯示的起始日")
+    ap.add_argument("--force", action="store_true", help="資料沒變也重新產生網頁")
     ap.add_argument("--mode", choices=["daily", "wave"], default="daily")
     ap.add_argument("--out", default="options_bias.html")
     ap.add_argument("--cache", default="cache")
@@ -453,9 +467,13 @@ def main():
 
     dates, series = build_series(rows, a.mode)
     data = {"dates": dates, "series": series, "box": a.box, "start": a.view_start}
+    payload = json.dumps(data, ensure_ascii=False)
+    if os.path.exists(a.out) and payload in open(a.out, encoding="utf-8").read() and not a.force:
+        print("資料沒有變化，網頁不更新")
+        return
     with open(a.out, "w", encoding="utf-8") as f:
         now = dt.datetime.utcnow() + dt.timedelta(hours=8)
-        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)).replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")))
+        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)).replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")).replace("__BUILT__", dates[-1] if dates else ""))
     print(f"完成：{a.out}（{len(dates)} 個交易日）")
 
 

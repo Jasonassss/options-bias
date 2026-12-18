@@ -1,11 +1,15 @@
 name: 更新法人選擇權監控
 on:
   schedule:
-    - cron: "13 9 * * 1-5"   # 台灣時間 17:13（期交所約 15:00 後公布）
-    - cron: "13 13 * * 1-5"  # 台灣時間 21:13 再補抓一次
+    # 台灣時間週一到週五 15:17 起每小時檢查一次，到 23:17（期交所約 15:00 後公布）
+    # 有新資料才會更新網頁；GitHub 排程偶爾延遲，多跑幾次確保不漏
+    - cron: "17 7-15 * * 1-5"
   workflow_dispatch: {}       # 可在 Actions 頁面手動執行
 permissions:
   contents: write
+concurrency:
+  group: update
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
