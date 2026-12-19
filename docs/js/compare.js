@@ -31,7 +31,7 @@
     const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
     const y = Chart.scale(lo, hi, H - pb, pt), bw = (W - pr - pl) / R.length, x = i => pl + i * bw + bw / 2;
     let g = `<svg width="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="height:${H}px" data-w="${W}" data-bw="${bw}" data-pl="${pl}">`;
-    for (const t of Chart.ticks(lo, hi, 4)) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${W - pr + 4}" y="${y(t) + 4}" class="ax">${fmt(t)}</text>`;
+    for (const t of Chart.ticks(lo, hi, 4)) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${W - pr + 4}" y="${y(t) + 4}" class="ax">${fmt(t + 0)}</text>`;
     if (zero || bars) g += `<line x1="${pl}" x2="${W - pr}" y1="${y(0)}" y2="${y(0)}" stroke="#9a9091" stroke-width="1"/>`;
     // 結算日底色
     R.forEach((r, i) => { if (r.settleDay) g += `<rect x="${x(i) - bw / 2}" y="${pt}" width="${bw}" height="${H - pt - pb}" fill="#f5c518" opacity=".10"/>` });
