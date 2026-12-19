@@ -105,6 +105,16 @@ class TestHttp(unittest.TestCase):
         self.assertEqual(body, [{"id": 1}])
         os.remove(os.path.join(srv.HERE, "data", "testplans.json"))
 
+    def test_config_problems_plain_language(self):
+        cfg = srv.load_config(None)
+        probs = srv.config_problems(cfg, os.path.join(srv.HERE, "config.example.json"))
+        self.assertTrue(any("capital_id" in x for x in probs))
+        cfg.update({"capital_id": "x", "capital_password": "y"})
+        self.assertEqual(srv.config_problems(cfg, os.path.join(srv.HERE, "config.example.json")), [])
+        cfg["mode"] = "mock"
+        cfg.update({"capital_id": "", "capital_password": ""})
+        self.assertEqual(srv.config_problems(cfg, "/nonexistent/config.json"), [])
+
     def test_config_example_has_no_secrets(self):
         ex = json.load(open(os.path.join(srv.HERE, "config.example.json"),
                             encoding="utf-8"))
