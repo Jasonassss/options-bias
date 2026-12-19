@@ -164,7 +164,16 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">${st.night ? '含�
     return `<p class="muted">資料：期交所台指期近月合約（日 K 取每天成交量最大的月合約日盤；分 K 由期交所每筆成交資料合成，每天盤後更新，網站從開始收集那天起累積）。白話說明只是幫你看懂，不是買賣建議。</p>`;
   }
 
-  P.kline = { render, tick(el) { if (st.tf === 'D') { const keep = $('kinfo2')?.innerHTML; render(el).then(() => { if (keep && $('kinfo2')) $('kinfo2').innerHTML = keep }) } } };
+  // 定時刷新：只有最新一根 K 棒真的變了（盤中即時）才重畫，避免一直重建畫面吃掉點擊
+  let sig = '';
+  const sigNow = () => { const k = S.market?.kline || [], b = k[k.length - 1]; return b ? [b.d, b.c, b.h, b.l, b.v].join() : '' };
+  P.kline = {
+    render(el) { sig = sigNow(); return render(el) },
+    tick(el) {
+      const now = sigNow(); if (now === sig || !['D', 'W', 'M'].includes(st.tf)) return; sig = now;
+      const keep = $('kinfo2')?.innerHTML; render(el).then(() => { if (keep && $('kinfo2')) $('kinfo2').innerHTML = keep });
+    },
+  };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
