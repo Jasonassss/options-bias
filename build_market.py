@@ -72,7 +72,14 @@ def monthly(kind, path, body, start, end, cache, today, must="日期"):
     for s, e in months(start, end):
         fn = os.path.join(cache, f"{kind}_{s:%Y%m}.csv")
         old = open(fn, encoding="utf-8").read() if os.path.exists(fn) else ""
-        if old and e < today.replace(day=1):
+        # 快取可能只存了月中以後（以前用比較短的起始日下載過），這次要的比它早就重抓
+        if old:
+            m0 = re.search(r"(\d{4})/(\d{1,2})/(\d{1,2})", old.split("\n", 2)[1] if old.count("\n") > 1 else "")
+            if m0 and (dt.date(int(m0[1]), int(m0[2]), int(m0[3])) - s).days > 6:
+                old_partial = True
+            else:
+                old_partial = False
+        if old and not old_partial and e < today.replace(day=1):
             texts.append(old)
             continue
         # 期交所遇到「結束日還沒有資料」（假日、還沒公布）有時會回錯誤頁，結束日往前退幾天再試
