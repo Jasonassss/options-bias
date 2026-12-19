@@ -88,9 +88,11 @@ window.Calc = (() => {
     for (const r of chain.rows) {
       cOI += r.c.oi || 0; pOI += r.p.oi || 0; cV += r.c.vol || 0; pV += r.p.vol || 0;
       cN += r.c.cum || 0; pN += r.p.cum || 0;
-      if (r.c.oi && (!maxC || r.c.oi > maxC.oi)) maxC = { k: r.k, oi: r.c.oi };
-      if (r.p.oi && (!maxP || r.p.oi > maxP.oi)) maxP = { k: r.k, oi: r.p.oi };
     }
+    // 壓力＝指數上方買權未平倉最多的履約價；支撐＝指數下方賣權未平倉最多的履約價
+    const F = chain.underlying?.price, pick = (sd, ok) => chain.rows.filter(r => r[sd].oi && ok(r.k)).reduce((m, r) => !m || r[sd].oi > m.oi ? { k: r.k, oi: r[sd].oi } : m, null);
+    maxC = pick('c', k => F == null || k >= F) || pick('c', () => true);
+    maxP = pick('p', k => F == null || k <= F) || pick('p', () => true);
     return { cOI, pOI, cV, pV, cN, pN, maxC, maxP, pcr: cOI ? pOI / cOI * 100 : null, pcrV: cV ? pV / cV * 100 : null };
   }
 
