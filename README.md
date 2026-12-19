@@ -9,6 +9,7 @@
 | 分頁 | 內容 |
 |---|---|
 | ① 總覽 | 一句話結論、壓力／支撐／最大痛點、台指 VIX、距結算、法人選擇權多空小卡、訊號 |
+| ① 送分題監控 | 跌停價以下、到期一定歸零的 Put 清單與歷史成交最高價；大台／小台／微台收盤價差 |
 | ① 法人選擇權多空 | 原本的「法人選擇權多空偏向監控」（`bias.html`），外資／自營商／投信押漲減押跌的走勢與判斷 |
 | ② K 線・交易計畫・期貨籌碼 | 台指期近月日 K、三大法人期貨淨部位 |
 | ③ T 字報價 | 最近到期合約的盤後 T 字（日盤結算價、最後買賣價、未平倉） |
@@ -24,6 +25,7 @@
 | `docs/bias.html` | `options_bias_monitor.py` | 選擇權買賣權分計－三大法人 |
 | `docs/data/market.json` | `build_market.py` | 期貨每日行情（台指期日 K）、三大法人期貨、P/C 比、台指 VIX，加上上面的法人選擇權 |
 | `docs/data/chain.json` | `build_market.py` | 選擇權每日行情（最近一個到期合約） |
+| `docs/data/edges.json` | `build_edges.py` | 選擇權每日行情（賣權）、大台／小台／微台期貨每日行情；歷史紀錄累積在 `cache/edges_put.json` |
 
 下載過的月份存在 `cache/`，過去的月份不會重抓。期交所的台指 VIX 只公開最近幾個月，所以 `cache/vix.json` 會每天累積，越用歷史越長。
 
@@ -33,6 +35,7 @@
 pip install requests
 python options_bias_monitor.py --start 2024-01-01 --out docs/bias.html
 python build_market.py --out docs/data
+python build_edges.py
 cd docs && python -m http.server 8000   # 打開 http://localhost:8000
 ```
 
