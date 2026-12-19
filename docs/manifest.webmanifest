@@ -1,0 +1,21 @@
+{
+ "name": "台指選擇權 T字報價",
+ "short_name": "T字報價",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#151012",
+ "theme_color": "#151012",
+ "lang": "zh-Hant",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

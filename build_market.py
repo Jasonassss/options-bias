@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+台指看盤網頁的盤後資料
+-------------------------------------------------
+從期交所公開資料下載，產生網頁用的兩個檔案：
+  docs/data/market.json  台指期日 K、三大法人期貨淨部位、P/C 比、法人選擇權部位、台指 VIX、法人選擇權多空偏向
+  docs/data/chain.json   最近一個到期合約的 T 字報價（盤後：日盤收盤價、最後買賣價、未平倉）
+
+來源（都是期交所「資料下載專區」，不用帳號）：
+  期貨每日交易行情      /cht/3/futDataDown
+  選擇權每日交易行情    /cht/3/optDataDown
+  三大法人－期貨契約    /cht/3/futContractsDateDown
+  P/C 比                /cht/3/pcRatioDown
+  台指 VIX 每日收盤     /file/taifex/Dailydownload/vix/log2data/YYYYMMnew.txt
+法人選擇權（買賣權分計）沿用 options_bias_monitor.py 下載的 cache/TXO_*.csv。
+
+用法：
+    python build_market.py                 # 預設抓最近 400 天
+    python build_market.py --days 600 --out docs/data
+下載過的月份存在 cache/，過去的月份不會重抓。
+"""
+import argparse
+import csv
+import datetime as dt
+import glob
+import io
+import json
+import os
+import re
+import time
+
+BASE = "https://www.taifex.com.tw"
+UA = {"User-Agent": "Mozilla/5.0"}
+
+
+# ---------------- 下載 ----------------
+def _req(method, url, data=None):
+    """回傳 big5 解碼後的文字；網路失敗回傳 None。"""
+    import requests
+    for attempt in range(4):
+        try:
+            r = requests.request(method, url, data=data, headers=UA, timeout=90)
+            if r.status_code == 404:
+                return ""
+            r.raise_for_status()
+            time.sleep(1.2)  # 對期交所客氣一點
+            return r.content.decode("big5", errors="ignore")
+        except Exception as ex:  # noqa: BLE001
+            print(f"  {url.split('/')[-1]} 第 {attempt + 1} 次失敗：{ex}")
+            time.sleep(8 * (attempt + 1))
+    return None
+
+
+def post(path, data):
+    return _req("POST", BASE + path, data)
+
+
+def months(start, end):
+    cur = start.replace(day=1)
+    while cur <= end:
+        nxt = (cur.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        yield max(cur, start), min(nxt - dt.timedelta(days=1), end)
+        cur = nxt
+
+
+def monthly(kind, path, body, start, end, cache, today, must="日期"):
+    """依月份下載並快取；過去的月份有快取就不重抓。body(s, e) 回傳 POST 參數。
+    must：正確的 CSV 第一行一定會有的欄名；期交所有時回 HTML 錯誤頁或「查無資料」，那種就不存。"""
+    texts = []
+    os.makedirs(cache, exist_ok=True)
+    for s, e in months(start, end):
+        fn = os.path.join(cache, f"{kind}_{s:%Y%m}.csv")
+        old = open(fn, encoding="utf-8").read() if os.path.exists(fn) else ""
+        if old and e < today.replace(day=1):
+            texts.append(old)
+            continue
+        # 期交所遇到「結束日還沒有資料」（假日、還沒公布）有時會回錯誤頁，結束日往前退幾天再試
+        end, ok, t = e, False, None
+        for _ in range(6):
+            t = post(path, body(s, end))
+            ok = bool(t) and must in t.split("\n", 1)[0] and t.count("\n") > 1
+            if ok or t is None or end <= s:
+                break
+            end -= dt.timedelta(days=1)
+        if t and not ok:
+            print(f"  {kind} {s:%Y-%m} 回應不是資料（{t[:80].strip()!r}），沿用快取")
+        if ok:
+            with open(fn, "w", encoding="utf-8") as f:
+                f.write(t)
+            texts.append(t)
+        else:
+            if t is None:
+                print(f"  {kind} {s:%Y-%m} 下載失敗，沿用快取")
+            texts.append(old)
+    return texts
+
+
+def rows_of(text):
+    r = list(csv.reader(io.StringIO(text)))
+    if not r:
+        return [], {}
+    head = [h.strip() for h in r[0]]
+    return r[1:], {h: i for i, h in enumerate(head)}
+
+
+def num(x):
+    x = (x or "").replace(",", "").replace("%", "").strip()
+    try:
+        return float(x)
+    except ValueError:
+        return None
+
+
+def iso(d):
+    return d.strip().replace("/", "-")
+
+
+def intish(v):
+    return None if v is None else (int(v) if float(v).is_integer() else v)
+
+
+# ---------------- 各項資料 ----------------
+def kline(texts):
+    """台指期近月（日盤）日 K：每天取成交量最大的月合約。"""
+    best = {}
+    for t in texts:
+        rows, H = rows_of(t)
+        if not all(k in H for k in ("交易日期", "契約", "到期月份(週別)", "收盤價", "成交量", "交易時段")):
+            continue
+        for r in rows:
+            if len(r) < len(H) - 2 or r[H["契約"]].strip() != "TX" or r[H["交易時段"]].strip() != "一般":
+                continue
+            if not re.fullmatch(r"\d{6}", r[H["到期月份(週別)"]].strip()):
+                continue
+            o, h, l, c, v = (num(r[H[k]]) for k in ("開盤價", "最高價", "最低價", "收盤價", "成交量"))
+            if c is None or v is None:
+                continue
+            d = iso(r[H["交易日期"]])
+            if d not in best or v > best[d]["v"]:
+                best[d] = {"d": d, "o": intish(o or c), "h": intish(h or c), "l": intish(l or c), "c": intish(c), "v": int(v),
+                           "chg": intish(num(r[H["漲跌價"]])), "m": r[H["到期月份(週別)"]].strip()}
+    return [best[d] for d in sorted(best)]
+
+
+def inst_fut(texts):
+    who = {"外資及陸資": "foreign", "外資": "foreign", "投信": "trust", "自營商": "dealer"}
+    out = {}
+    for t in texts:
+        rows, H = rows_of(t)
+        if not all(k in H for k in ("日期", "商品名稱", "身份別")):
+            continue
+        c_net = next((i for h, i in H.items() if "未平倉" in h and "口數" in h and "淨額" in h), None)
+        for r in rows:
+            if c_net is None or len(r) <= c_net or "臺股期貨" not in r[H["商品名稱"]]:
+                continue
+            k = who.get(r[H["身份別"]].strip())
+            v = num(r[c_net])
+            if k and v is not None:
+                out.setdefault(iso(r[H["日期"]]), {"d": iso(r[H["日期"]])})[k] = int(v)
+    return [out[d] for d in sorted(out) if len(out[d]) == 4]
+
+
+def pcr(texts):
+    out = {}
+    for t in texts:
+        rows, H = rows_of(t)
+        if "日期" not in H:
+            continue
+        cv = next((i for h, i in H.items() if "成交量比率" in h), None)
+        co = next((i for h, i in H.items() if "未平倉量比率" in h), None)
+        for r in rows:
+            if cv is None or co is None or len(r) <= co:
+                continue
+            d, a, b = iso(r[H["日期"]]), num(r[cv]), num(r[co])
+            if re.fullmatch(r"\d{4}-\d\d-\d\d", d) and a is not None and b is not None:
+                out[d] = {"d": d, "vol": a, "oi": b}
+    return [out[d] for d in sorted(out)]
+
+
+def inst_opt(cache):
+    """三大法人選擇權（買賣權分計）最新一天的未平倉口數，沿用 options_bias_monitor 的快取。"""
+    per = {}
+    for fn in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        rows, H = rows_of(open(fn, encoding="utf-8").read())
+        if not H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or ("臺指" not in r[H["商品名稱"]] and "台指" not in r[H["商品名稱"]]):
+                continue
+            raw = r[H["身份別"]].strip()
+            name = "外資" if raw.startswith("外資") else raw
+            if name not in ("外資", "投信", "自營商"):
+                continue
+            cp = "call" if "CALL" in r[H["買賣權別"]].upper() or "買" in r[H["買賣權別"]] else "put"
+            d = iso(r[H["日期"]])
+            x = per.setdefault(d, {}).setdefault(name, {"who": name})
+            x[cp + "_buy"] = int(num(r[H["買方未平倉口數"]]) or 0)
+            x[cp + "_sell"] = int(num(r[H["賣方未平倉口數"]]) or 0)
+    if not per:
+        return None
+    d = max(per)
+    return {"d": d, "rows": [per[d][k] for k in ("外資", "投信", "自營商") if k in per[d]]}
+
+
+def bias(cache, n=260):
+    """法人選擇權多空偏向（看漲差額，千元），給總覽小卡用。"""
+    try:
+        import options_bias_monitor as obm
+    except ImportError:
+        return None
+    rows = {}
+    for fn in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        obm.parse(open(fn, encoding="utf-8").read(), rows)
+    if not rows:
+        return None
+    dates, s = obm.build_series(rows, "daily")
+    return {"dates": dates[-n:], "foreign": s["外資"][-n:], "dealer": s["自營商"][-n:], "trust": s["投信"][-n:]}
+
+
+def vix(cache, today):
+    fn = os.path.join(cache, "vix.json")
+    data = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
+    for i in range(4):
+        y, mo = today.year, today.month - i
+        while mo <= 0:
+            y, mo = y - 1, mo + 12
+        t = _req("GET", f"{BASE}/file/taifex/Dailydownload/vix/log2data/{y}{mo:02d}new.txt")
+        for line in (t or "").splitlines():
+            p = line.split()
+            if len(p) >= 3 and re.fullmatch(r"\d{8}", p[0]) and num(p[2]):
+                data[f"{p[0][:4]}-{p[0][4:6]}-{p[0][6:]}"] = num(p[2])
+    data = dict(sorted(data.items()))
+    with open(fn, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    return [{"d": d, "v": v} for d, v in data.items()]
+
+
+def exp_label(code, d):
+    w = "週三" if "W" in code else "週五" if "F" in code else ""
+    kind = f"{w}週選（{code[-2:]}）" if w else "月選"
+    return f"{d.month}/{d.day} {kind}"
+
+
+def chain(date, under, max_rows=61):
+    """date 那天最近一個還沒到期的台指選擇權合約，日盤收盤的 T 字報價。"""
+    t = post("/cht/3/optDataDown", {"down_type": "1", "commodity_id": "TXO", "commodity_id2": "",
+                                     "queryStartDate": date.replace("-", "/"), "queryEndDate": date.replace("-", "/")})
+    if not t:
+        return None
+    rows, H = rows_of(t)
+    if not all(k in H for k in ("履約價", "買賣權", "收盤價", "結算價", "交易時段", "到期月份(週別)")):
+        print(f"  選擇權行情回應不是資料：{t[:80].strip()!r}")
+        return None
+    c_exp = next((i for h, i in H.items() if "到期日" in h and "契約" in h), None)
+    by = {}
+    for r in rows:
+        if len(r) < len(H) - 1 or r[H["交易時段"]].strip() != "一般":
+            continue
+        e = r[c_exp].strip() if c_exp is not None else ""
+        if not re.fullmatch(r"\d{8}", e) or e <= date.replace("-", ""):
+            continue   # 當天到期的已經結算
+        by.setdefault((e, r[H["到期月份(週別)"]].strip()), []).append(r)
+    if not by:
+        return None
+    (e, code), rr = min(by.items(), key=lambda x: x[0][0])
+    ed = dt.date(int(e[:4]), int(e[4:6]), int(e[6:]))
+    def px(r):   # 盤後用結算價（期交所算的合理價），沒有才用最後成交價
+        st = num(r[H["結算價"]])
+        return st if st and st > 0 else num(r[H["收盤價"]])
+    side = lambda r: {
+        "px": px(r), "last": num(r[H["收盤價"]]), "bid": num(r[H["最後最佳買價"]]), "ask": num(r[H["最後最佳賣價"]]),
+        "chg": num(r[H["漲跌價"]]), "pct": num(r[H["漲跌%"]]), "vol": intish(num(r[H["成交量"]])),
+        "oi": intish(num(r[H["未沖銷契約數"]])), "settle": num(r[H["結算價"]]), "cum": None, "net": None}
+    strikes = {}
+    for r in rr:
+        k = num(r[H["履約價"]])
+        cp = "c" if "買" in r[H["買賣權"]] else "p"
+        strikes.setdefault(k, {})[cp] = side(r)
+    ks = sorted(k for k in strikes if "c" in strikes[k] and "p" in strikes[k])
+    ks = sorted(sorted(ks, key=lambda k: abs(k - under["price"]))[:max_rows], reverse=True)
+    gaps = sorted({round(a - b) for a, b in zip(ks, ks[1:]) if a > b})
+    others = sorted({(x[0], x[1]) for x in by})[:6]
+    return {
+        "source": f"期交所盤後資料（{date} 日盤，價格用結算價）", "data_date": date, "eod": True, "demo": False,
+        "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
+        "product": "TXO", "code": code, "expiry": exp_label(code, ed), "expiry_date": ed.isoformat(),
+        "multiplier": 50, "step": gaps[0] if gaps else 50, "underlying": under,
+        "expiries": [{"code": c, "date": f"{x[:4]}-{x[4:6]}-{x[6:]}"} for x, c in others],
+        "rows": [{"k": intish(k), "c": strikes[k]["c"], "p": strikes[k]["p"]} for k in ks],
+    }
+
+
+def write_if_changed(fn, obj):
+    """只有內容變了才寫（忽略 updated 欄位），避免每小時無意義的 commit。"""
+    body = lambda o: json.dumps({k: v for k, v in o.items() if k != "updated"}, ensure_ascii=False, sort_keys=True)
+    if os.path.exists(fn):
+        try:
+            if body(json.load(open(fn, encoding="utf-8"))) == body(obj):
+                print(f"  {fn} 沒有變化")
+                return False
+        except ValueError:
+            pass
+    os.makedirs(os.path.dirname(fn), exist_ok=True)
+    with open(fn, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"  已更新 {fn}")
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=int, default=400)
+    ap.add_argument("--cache", default="cache")
+    ap.add_argument("--out", default="docs/data")
+    a = ap.parse_args()
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+    start = today - dt.timedelta(days=a.days)
+    q = lambda s, e: {"queryStartDate": f"{s:%Y/%m/%d}", "queryEndDate": f"{e:%Y/%m/%d}"}
+
+    print("台指期日 K")
+    K = kline(monthly("fut_TX", "/cht/3/futDataDown", lambda s, e: {"down_type": "1", "commodity_id": "TX", "commodity_id2": "", **q(s, e)}, start, today, a.cache, today, must="契約"))
+    print("三大法人期貨")
+    F = inst_fut(monthly("inst_TXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "TXF"}, start, today, a.cache, today, must="身份別"))
+    print("P/C 比")
+    P = pcr(monthly("pcr", "/cht/3/pcRatioDown", q, start, today, a.cache, today, must="比率"))
+    print("台指 VIX")
+    V = vix(a.cache, today)
+    if not K:
+        raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
+
+    flag = lambda x: "taifex" if x else "demo"
+    m = {
+        "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
+        "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "account": "demo"},
+    }
+    write_if_changed(os.path.join(a.out, "market.json"), m)
+
+    print("T 字報價（盤後）")
+    last = K[-1]
+    under = {"name": f"台指期近月（{last['m'][4:]}月）", "price": last["c"], "change": last.get("chg")}
+    c = chain(last["d"], under)
+    if c:
+        write_if_changed(os.path.join(a.out, "chain.json"), c)
+    else:
+        print("  沒有抓到選擇權行情，沿用上次的 chain.json")
+
+
+if __name__ == "__main__":
+    main()

@@ -212,8 +212,25 @@ HTML = r"""<!DOCTYPE html>
  .explain{font-size:14px;line-height:1.8;color:#374151}
  .explain p{margin:0 0 8px}
  @media(max-width:700px){.tiles{grid-template-columns:1fr}.chartbox{height:340px}}
-</style></head><body><div class="wrap">
-<div class="card"><h1>法人選擇權多空偏向監控</h1>
+ .back{float:right;font-size:13px;color:#2563eb;text-decoration:none}
+ /* 嵌在「台指選擇權看盤」裡時改成深色 */
+ html.embed body{background:transparent;color:#ece6e3}
+ html.embed .wrap{padding:8px 0}
+ html.embed .card,html.embed .tile,html.embed .tilenote{background:#1d1719;border-color:#3a2f31;color:#ece6e3}
+ html.embed h1,html.embed h2,html.embed details summary,html.embed details h3{color:#ece6e3}
+ html.embed .sub,html.embed .tile .lb,html.embed .tile .ft,html.embed .ctrl,html.embed .note,html.embed .warn,html.embed .tilenote,html.embed .explain,html.embed details{color:#c9c0bd}
+ html.embed .ctrl input[type=date]{background:#211a1c;color:#ece6e3;border-color:#3a2f31;color-scheme:dark}
+ html.embed .btns button{background:#211a1c;color:#c9c0bd;border-color:#3a2f31}
+ html.embed .btns button.on{background:#ece6e3;color:#151012;border-color:#ece6e3}
+ html.embed table.rule th,html.embed table.rule td{border-color:#3a2f31}html.embed table.rule th{background:#211a1c}
+ html.embed .pos{color:#35d07f}html.embed .neg{color:#ff6b6b}
+ html.embed .tag.bull{background:#143422;color:#6fe3a5}html.embed .tag.bear{background:#4a1b1c;color:#ff8a8b}html.embed .tag.mid{background:#2c2426;color:#c9c0bd}
+ html.embed .light.b{background:#143422;color:#6fe3a5}html.embed .light.m{background:#2c2426;color:#c9c0bd}html.embed .light.s{background:#4a1b1c;color:#ff8a8b}
+ html.embed .back{display:none}html.embed h1{font-size:17px}
+</style>
+<script>if (window.self !== window.top || /[?&]embed=1/.test(location.search)) document.documentElement.classList.add('embed')</script>
+</head><body><div class="wrap">
+<div class="card"><a class="back" href="./#overview">← 台指選擇權看盤</a><h1>法人選擇權多空偏向監控</h1>
 <div class="sub" id="sub"></div></div>
 <div class="card">
  <div class="ctrl">
@@ -353,6 +370,7 @@ const zeroLine = {id:'zero', beforeDatasetsDraw(ch){
   if(y<a.top||y>a.bottom) return;
   ctx.save(); ctx.strokeStyle='#374151'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(a.left,y); ctx.lineTo(a.right,y); ctx.stroke(); ctx.restore();
 }};
+if (document.documentElement.classList.contains('embed')) { Chart.defaults.color = '#c9c0bd'; Chart.defaults.borderColor = '#3a2f31' }
 const chart = new Chart($('c'), {
   type:'line',
   data:{labels:[], datasets:[ds('自營商','#2e8b6e'), ds('外資','#b83a32'), ds('投信','#d4a017',true)]},

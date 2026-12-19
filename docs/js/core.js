@@ -1,0 +1,250 @@
+/* 共用：狀態、格式、連線、儲存、對話框、路由、圖表小工具 */
+const $ = id => document.getElementById(id);
+const S = {
+  chain: null, market: null, account: null, src: null, mode: 'demo', err: 0,
+  openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
+  compact: matchMedia('(max-width:760px)').matches,
+  cfg: { api: '', token: '', ms: 1500, range: 0 },
+  params: {},
+};
+try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
+try { const c = localStorage.getItem('txo.compact'); if (c !== null) S.compact = c === '1' } catch (e) {}
+try { S.params = JSON.parse(localStorage.getItem('txo.params') || '{}') } catch (e) {}
+const save = (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} };
+
+/* ---------- 格式 ---------- */
+const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const s = (v, d = 0) => v == null || isNaN(v) ? '–' : (v > 0 ? '+' : '') + n(v, d);
+const cls = v => v == null ? '' : v > 0 ? 'r' : v < 0 ? 'g' : '';
+const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (v, m) => v == null ? '–' : Math.round(v * (m ?? S.chain?.multiplier ?? 50)).toLocaleString('en-US');
+const wan = v => v == null ? '–' : Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(2) + ' 億' : Math.abs(v) >= 1e4 ? (v / 1e4).toFixed(1) + ' 萬' : n(v);
+const tickOf = p => p < 10 ? 0.1 : p < 50 ? 0.5 : p < 500 ? 1 : p < 1000 ? 5 : 10;
+const roundT = p => { const t = tickOf(p); return +(Math.round(p / t) * t).toFixed(1) };
+let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
+const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
+
+/* ---------- 連線 ---------- */
+const apiBase = () => S.cfg.api.trim().replace(/\/$/, '');
+const authH = () => S.cfg.token ? { Authorization: 'Bearer ' + S.cfg.token } : {};
+async function getJSON(url, ms = 4000) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctl.signal, headers: authH(), cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!(r.headers.get('content-type') || '').includes('json')) throw new Error('不是 JSON');
+    return await r.json();
+  } finally { clearTimeout(t) }
+}
+
+function norm(c) {
+  c.multiplier = c.multiplier || 50; c.step = c.step || 50;
+  c.rows.sort((a, b) => b.k - a.k);
+  const U = c.underlying?.price;
+  if (c.atm == null && U != null) c.atm = c.rows.reduce((m, r) => Math.abs(r.k - U) < Math.abs(m - U) ? r.k : m, c.rows[0].k);
+  for (const r of c.rows) for (const sd of ['c', 'p']) {
+    const o = r[sd] || (r[sd] = {});
+    if (o.px != null && o.chg != null && o.ref == null) o.ref = +(o.px - o.chg).toFixed(1);
+  }
+  return c;
+}
+function seedTrends(c) {
+  for (const r of c.rows) for (const sd of ['c', 'p']) {
+    const o = r[sd]; if (o.trend || o.px == null) continue;
+    const end = o.px, start = Math.max(0.1, o.ref ?? end * .5); o.trend = [];
+    for (let i = 0; i < 30; i++) { const t = i / 29; o.trend.push(Math.max(0.1, start + (end - start) * t + (rnd() - .5) * Math.abs(end - start) * .18)) }
+    o.trend[29] = end;
+  }
+}
+// 示範合約的到期日：今天以後最近的週三
+function demoExpiry(c) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  while (d.getDay() !== 3) d.setDate(d.getDate() + 1);
+  c.expiry_date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  c.expiry = `${d.getMonth() + 1}/${d.getDate()} 週選（示範）`;
+}
+
+function simTick() {
+  const c = S.chain, dU = Math.round((rnd() - .5) * 26);
+  c.underlying.price += dU; c.underlying.change = (c.underlying.change || 0) + dU;
+  const U = c.underlying.price;
+  for (const r of c.rows) for (const sd of ['c', 'p']) {
+    const o = r[sd]; let d = 1 / (1 + Math.exp(-(U - r.k) / 180)); if (sd === 'p') d -= 1;
+    const base = o.px ?? (o.bid + o.ask) / 2, mv = d * dU + (rnd() - .5) * tickOf(base) * 1.2;
+    if (o.bid != null && o.ask != null) { const sp = o.ask - o.bid; o.bid = roundT(Math.max(0.1, o.bid + mv)); o.ask = roundT(Math.max(o.bid + tickOf(o.bid), o.bid + sp)) }
+    if (o.px != null) {
+      o.px = roundT(Math.max(0.1, o.px + mv));
+      if (o.ref) { o.chg = +(o.px - o.ref).toFixed(1); o.pct = +(o.chg / o.ref * 100).toFixed(1) }
+      (o.trend = o.trend || []).push(o.px); if (o.trend.length > 40) o.trend.shift();
+      if (rnd() < .4 && o.vol != null) {
+        const q = 1 + Math.floor(rnd() * rnd() * Math.max(3, o.vol / 300));
+        const sg = rnd() < (sd === 'c' ? (dU >= 0 ? .62 : .42) : (dU <= 0 ? .62 : .42)) ? 1 : -1;
+        o.vol += q; if (o.net != null) o.net += sg * q; if (o.cum != null) o.cum += sg * q;
+      }
+    }
+  }
+  c.atm = c.rows.reduce((m, r) => Math.abs(r.k - U) < Math.abs(m - U) ? r.k : m, c.rows[0].k);
+  c.updated = new Date().toISOString();
+}
+// 用即時價更新 K 線最後一根（示範：改最後一根；真實：今天的 K 棒）
+function liveBar() {
+  const k = S.market?.kline, U = S.chain?.underlying?.price; if (!k?.length || U == null) return;
+  if (S.chain.demo || S.src !== 'live') return;   // 示範／盤後報價不要畫進 K 線
+  let b = k[k.length - 1];
+  if (S.market.flags?.kline === 'taifex' && b.d < todayISO()) { b = { d: todayISO(), o: U, h: U, l: U, c: U, v: 0, live: true }; k.push(b) }
+  b.c = U; b.h = Math.max(b.h, U); b.l = Math.min(b.l, U);
+}
+
+async function loadMarket() {
+  try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true }
+  catch (e) {
+    // GitHub Pages：每天由 GitHub Actions 從期交所更新的盤後資料
+    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); S.market.live = false; S.market.eod = true }
+    catch (e1) { try { S.market = await getJSON('sample_market.json'); S.market.live = false } catch (e2) {} }
+  }
+  // 台指 VIX：後端有裝 extras 就用即時累積的資料，沒有就用快照
+  if (S.market?.live) {
+    try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex' } } catch (e) {}
+    if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix } catch (e) {} }
+  }
+}
+async function loadAccount() {
+  try { S.account = await getJSON(apiBase() + '/api/account') }
+  catch (e) { S.account = S.market?.account ? { ...S.market.account, demo: true, source: '示範資料' } : null }
+}
+
+async function connect() {
+  try { S.chain = norm(await getJSON(apiBase() + '/api/chain')); S.src = S.mode = 'live'; S.err = 0; seedTrends(S.chain) }
+  catch (e) {
+    let eod = null;
+    if (!S.cfg.api) { try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)) } catch (e1) {} }
+    if (eod) { S.chain = eod; S.src = 'eod' }
+    else if (S.src !== 'demo') {
+      try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
+      catch (e2) { $('pg').innerHTML = '<p class="empty">讀不到資料，請用後端網址開啟此頁。</p>'; return }
+    }
+    S.mode = S.src === 'eod' ? 'eod' : S.cfg.api ? 'err' : 'demo';
+  }
+  await loadMarket();
+  Store.cache = {};
+  renderAll(true); loop();
+}
+function loop() {
+  clearTimeout(S.t);
+  S.t = setTimeout(async () => {
+    if (!document.hidden) {
+      if (S.src === 'demo' && !S.cfg.api) simTick();
+      else if (S.src === 'eod') { if (Date.now() - (S.eodAt ||= Date.now()) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); await loadMarket() } catch (e) {} } }
+      else {
+        try {
+          const c = norm(await getJSON(apiBase() + '/api/chain'));
+          if (S.src === 'live') for (const r of c.rows) for (const sd of ['c', 'p']) {
+            const old = S.chain.rows.find(x => x.k === r.k)?.[sd];
+            if (!r[sd].trend && old?.trend) { r[sd].trend = old.trend.slice(-39); if (r[sd].px != null) r[sd].trend.push(r[sd].px) }
+          }
+          if (S.src !== 'live') { S.prev = {}; seedTrends(c); loadMarket() }
+          S.chain = c; S.src = S.mode = 'live'; S.err = 0;
+        } catch (e) { S.err++; if (S.err > 2 || S.src === 'demo') S.mode = 'err'; if (S.src === 'demo') simTick() }
+      }
+      liveBar();
+      renderAll();
+    }
+    loop();
+  }, Math.max(500, +S.cfg.ms || 1500));
+}
+setInterval(() => { if (!document.hidden && S.market?.live) loadMarket() }, 5 * 60 * 1000);
+
+/* ---------- 交易計畫、模擬單：有後端就存後端（電腦手機同步），沒有就存在這台裝置 ---------- */
+const Store = {
+  cache: {},
+  async load(name) {
+    if (this.cache[name]) return this.cache[name];
+    let v = null;
+    if (S.src === 'live') { try { v = await getJSON(apiBase() + '/api/store/' + name) } catch (e) {} }
+    if (!Array.isArray(v)) { try { v = JSON.parse(localStorage.getItem('txo.' + name) || '[]') } catch (e) { v = [] } }
+    return this.cache[name] = v;
+  },
+  async save(name, items) {
+    this.cache[name] = items;
+    save('txo.' + name, JSON.stringify(items));
+    if (S.src !== 'live') return;
+    try {
+      const r = await fetch(apiBase() + '/api/store/' + name, { method: 'PUT', headers: { ...authH(), 'Content-Type': 'application/json' }, body: JSON.stringify(items) });
+      if (!r.ok) throw 0;
+    } catch (e) { toast('沒有同步到後端，先存在這台裝置') }
+  },
+  where: () => S.src === 'live' ? '存在後端，電腦和手機會同步' : '目前存在這台裝置的瀏覽器裡；接上後端後會改存後端、跨裝置同步',
+};
+
+/* ---------- 對話框與提示 ---------- */
+let lastFocus = null;
+function open(title, html, k) {
+  lastFocus = document.activeElement; S.openK = k ?? null;
+  $('card').innerHTML = `<button class="x" aria-label="關閉">✕</button><h3>${title}</h3><div id="sbody">${html}</div>`;
+  $('sh').classList.add('on'); $('card').querySelector('.x').focus();
+}
+function close() { $('sh').classList.remove('on'); S.openK = null; lastFocus?.focus?.() }
+function toast(t) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600) }
+// 帶 data-x="主題" 的元素，點了顯示白話說明
+const X = {};
+document.addEventListener('click', e => { const el = e.target.closest('[data-x]'); if (el && X[el.dataset.x]) open(...X[el.dataset.x]) });
+
+/* ---------- 圖表小工具（SVG） ---------- */
+const Chart = {
+  W: el => Math.max(280, el.clientWidth || 320),
+  scale(lo, hi, a, b) { const r = hi - lo || 1; return v => a + (v - lo) / r * (b - a) },
+  ticks(lo, hi, n = 4) { const st = Math.pow(10, Math.floor(Math.log10((hi - lo) / n || 1))), m = [1, 2, 5, 10].find(x => (hi - lo) / (st * x) <= n) * st; const out = []; for (let v = Math.ceil(lo / m) * m; v <= hi; v += m) out.push(v); return out },
+  // 橫向長條：rows=[{label, v, cls}]
+  hbars(rows, { fmt = v => n(v), plain = false } = {}) {
+    const mx = Math.max(...rows.map(r => Math.abs(r.v)), 1);
+    return `<div class="hb">${rows.map(r => `<div class="hbr"><span class="hl">${r.label}</span><span class="ht"><i class="${r.cls || (r.v >= 0 ? 'pos' : 'neg')}" style="width:${Math.abs(r.v) / mx * 100}%"></i></span><b class="${plain ? '' : cls(r.v)}">${fmt(r.v)}</b></div>`).join('')}</div>`;
+  },
+};
+
+/* ---------- 路由 ---------- */
+const MAIN = [
+  ['ov', ['overview', 'bias']], ['k', ['kline', 'plan', 'futchip']], ['op', ['tquote', 'vix', 'endday', 'gamma', 'chips']],
+  ['sig', ['rank', 'paper', 'rules']], ['acc', ['account']],
+];
+const SUBN = { overview: '總覽', bias: '法人選擇權多空', kline: 'K 線・成本', plan: '交易計畫', futchip: '期貨籌碼', tquote: 'T 字報價', vix: '波動・恐慌指數', endday: '末日・結算', gamma: 'Gamma 監測', chips: '期權籌・莊家・C／P 曲線', rank: '排行榜', paper: '模擬單驗證', rules: '規則明細', account: '我的帳戶' };
+function route() {
+  if ($('sh').classList.contains('on')) close();
+  const h = location.hash.slice(1);
+  S.route = SUBN[h] ? h : 'overview';
+  const main = MAIN.find(m => m[1].includes(S.route));
+  document.querySelectorAll('#nav button').forEach(b => b.classList.toggle('on', b.dataset.m === main[0]));
+  $('sub').innerHTML = (main[1].length > 1 ? main[1].map(r => `<a class="tab${r === S.route ? ' on' : ''}" href="#${r}">${SUBN[r]}</a>`).join('') : `<span class="tab on">${SUBN[S.route]}</span>`)
+    + (S.route === 'tquote' ? '<button class="pill" id="expand">・全部展開</button><button class="pill" id="collapse">・全部收起</button><button class="pill" id="guide">新手教學</button>'
+      : `<button class="pill" data-x="page-${S.route}">這頁怎麼看</button>`);
+  document.body.dataset.route = S.route;
+  $('view').scrollTop = 0;
+  renderAll(true);
+}
+addEventListener('hashchange', route);
+$('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
+
+function renderBar() {
+  const c = S.chain; if (!c) return;
+  const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
+  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
+  $('uname').textContent = c.underlying.name || '台指期';
+  $('uprice').textContent = n(c.underlying.price);
+  const uc = $('uchg'); uc.textContent = c.underlying.change != null ? s(c.underlying.change) : ''; uc.className = cls(c.underlying.change);
+  $('exp').textContent = c.expiry ? '合約 ' + c.expiry : '';
+  const d = c.updated ? new Date(c.updated) : new Date();
+  $('upd').textContent = '更新 ' + d.toLocaleTimeString('zh-TW', { hour12: false });
+}
+function renderAll(full) {
+  if (!S.chain) return;
+  renderBar();
+  const isT = S.route === 'tquote';
+  $('tq').hidden = !isT; $('pg').hidden = isT;
+  if (isT) { P.tquote.render(full); return }
+  const p = P[S.route];
+  if (full) { p.render($('pg')); S.lastPageTick = Date.now() }
+  else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick($('pg')); S.lastPageTick = Date.now() }
+  if (S.openK != null && $('sh').classList.contains('on') && S.route === 'tquote') { }
+}
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.route !== 'tquote') renderAll(true) }, 250) });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
