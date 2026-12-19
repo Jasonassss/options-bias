@@ -69,8 +69,8 @@
  </div>
 </div>
 <div class="tiles">
- <div class="tile"><div class="lb">自營商：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t1"></div><div class="ft" id="f1"></div></div>
- <div class="tile"><div class="lb">外資：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t2"></div><div class="ft" id="f2"></div></div>
+ <div class="tile"><div class="lb">自營商：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t1"></div><div class="ft" id="f1"></div><div class="ft" id="p1"></div></div>
+ <div class="tile"><div class="lb">外資：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t2"></div><div class="ft" id="f2"></div><div class="ft" id="p2"></div></div>
  <div class="tile"><div class="lb">自營商的平常水準（區間平均）</div><div class="v" id="t3"></div><div class="ft" id="f3"></div></div>
 </div>
 <div class="tilenote">怎麼看：數字是法人在臺指選擇權上「押漲的錢」減「押跌的錢」，單位千元（1,000,000 = 10 億）。<b class="pos">綠色正數＝押漲多，偏多</b>；<b class="neg">紅色負數＝押跌多，偏空</b>。第三格是自營商在你選的期間裡的平均，用來判斷最新值比平常偏多還是保守。</div>
@@ -81,7 +81,7 @@
 </div>
 <div class="card"><h2>波段趨勢差額走勢</h2>
 <div class="chartbox"><canvas id="c"></canvas></div>
-<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2026-12-19 03:00</div>
+<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2026-12-19 14:22</div>
 </div>
 <div class="card"><h2>波段差額是什麼？怎麼用來判斷行情？</h2>
 <div class="explain">
@@ -204,6 +204,13 @@ const chart = new Chart($('c'), {
 
 function wan(v){ const a=Math.abs(v)*1000; return (v<0?'負 ':'')+(a>=1e8?(a/1e8).toFixed(1)+' 億':Math.round(a/1e4).toLocaleString()+' 萬')+'元'; }
 function pct(arr,v){ const s=[...arr].sort((a,b)=>a-b); let k=0; while(k<s.length&&s[k]<=v)k++; return Math.round(k/s.length*100); }
+// 百分位（小數一位）：區間內數值 <= 目前值的天數比例，看部位在歷史區間的位置
+function pctile(vals,v){ return (vals.filter(x=>x<=v).length/vals.length*100).toFixed(1); }
+function showPct(id,who,endIdx){
+  const arr=S[who].slice(0,endIdx+1), v=arr[arr.length-1], yr=ALL[endIdx].slice(0,4);
+  const ytd=arr.filter((_,i)=>ALL[i].slice(0,4)===yr);
+  $(id).textContent='百分位：今年 '+pctile(ytd,v)+' · '+ALL[0].slice(0,4)+'年以來 '+pctile(arr,v);
+}
 function describe(name, arr, dates){
   if(!arr.length) return '';
   const v=arr[arr.length-1], n=arr.length;
@@ -288,6 +295,7 @@ function render(){
   $('f2').innerHTML=side(fv);
   const diff=dv-davg;
   $('f3').innerHTML=(davg>=0?'這段期間自營商整體偏多':'這段期間自營商整體偏空')+'；最新值'+(diff>=0?'比平常<b class="pos">高 '+wan(diff)+'，更偏多</b>':'比平常<b class="neg">低 '+wan(-diff)+'，較保守</b>');
+  showPct('p1','自營商',idx1); showPct('p2','外資',idx1);
   $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
   judge(dl, fl, sl(ALL));
   save();
@@ -300,7 +308,7 @@ $('box').onchange=e=>{ st.box=e.target.value; render(); };
 render();
 
 // 自動更新：網頁開著或切回來時，每 10 分鐘檢查一次有沒有新資料，有就重新載入
-const BUILT = "2026-12-18";
+const BUILT = "0119d8f334c1e792";
 async function checkNew(){
   try{
     const r = await fetch(location.pathname + '?t=' + Date.now(), {cache:'no-store'});

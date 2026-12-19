@@ -28,6 +28,7 @@ import csv
 import glob
 import re
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -231,8 +232,8 @@ HTML = r"""<!DOCTYPE html>
  </div>
 </div>
 <div class="tiles">
- <div class="tile"><div class="lb">自營商：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t1"></div><div class="ft" id="f1"></div></div>
- <div class="tile"><div class="lb">外資：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t2"></div><div class="ft" id="f2"></div></div>
+ <div class="tile"><div class="lb">自營商：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t1"></div><div class="ft" id="f1"></div><div class="ft" id="p1"></div></div>
+ <div class="tile"><div class="lb">外資：押漲 − 押跌（<span class="dt"></span>）</div><div class="v" id="t2"></div><div class="ft" id="f2"></div><div class="ft" id="p2"></div></div>
  <div class="tile"><div class="lb">自營商的平常水準（區間平均）</div><div class="v" id="t3"></div><div class="ft" id="f3"></div></div>
 </div>
 <div class="tilenote">怎麼看：數字是法人在臺指選擇權上「押漲的錢」減「押跌的錢」，單位千元（1,000,000 = 10 億）。<b class="pos">綠色正數＝押漲多，偏多</b>；<b class="neg">紅色負數＝押跌多，偏空</b>。第三格是自營商在你選的期間裡的平均，用來判斷最新值比平常偏多還是保守。</div>
@@ -366,6 +367,13 @@ const chart = new Chart($('c'), {
 
 function wan(v){ const a=Math.abs(v)*1000; return (v<0?'負 ':'')+(a>=1e8?(a/1e8).toFixed(1)+' 億':Math.round(a/1e4).toLocaleString()+' 萬')+'元'; }
 function pct(arr,v){ const s=[...arr].sort((a,b)=>a-b); let k=0; while(k<s.length&&s[k]<=v)k++; return Math.round(k/s.length*100); }
+// 百分位（小數一位）：區間內數值 <= 目前值的天數比例，看部位在歷史區間的位置
+function pctile(vals,v){ return (vals.filter(x=>x<=v).length/vals.length*100).toFixed(1); }
+function showPct(id,who,endIdx){
+  const arr=S[who].slice(0,endIdx+1), v=arr[arr.length-1], yr=ALL[endIdx].slice(0,4);
+  const ytd=arr.filter((_,i)=>ALL[i].slice(0,4)===yr);
+  $(id).textContent='百分位：今年 '+pctile(ytd,v)+' · '+ALL[0].slice(0,4)+'年以來 '+pctile(arr,v);
+}
 function describe(name, arr, dates){
   if(!arr.length) return '';
   const v=arr[arr.length-1], n=arr.length;
@@ -450,6 +458,7 @@ function render(){
   $('f2').innerHTML=side(fv);
   const diff=dv-davg;
   $('f3').innerHTML=(davg>=0?'這段期間自營商整體偏多':'這段期間自營商整體偏空')+'；最新值'+(diff>=0?'比平常<b class="pos">高 '+wan(diff)+'，更偏多</b>':'比平常<b class="neg">低 '+wan(-diff)+'，較保守</b>');
+  showPct('p1','自營商',idx1); showPct('p2','外資',idx1);
   $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
   judge(dl, fl, sl(ALL));
   save();
@@ -483,7 +492,7 @@ def main():
     ap.add_argument("--end", default=today.isoformat())
     ap.add_argument("--box", default="", help="藍框起始日，例如 2026-11-20")
     ap.add_argument("--view-start", default="", help="網頁預設顯示的起始日")
-    ap.add_argument("--force", action="store_true", help="資料沒變也重新產生網頁")
+    ap.add_argument("--force", action="store_true", help="資料與邏輯沒變也重新產生網頁")
     ap.add_argument("--mode", choices=["daily", "wave"], default="daily")
     ap.add_argument("--out", default="options_bias.html")
     ap.add_argument("--cache", default="cache")
@@ -506,12 +515,29 @@ def main():
         if len(dates) < old_n:
             print(f"警告：這次只有 {len(dates)} 天，比網頁上的 {old_n} 天少，可能是下載不完整，網頁不更新")
             return
-    if os.path.exists(a.out) and payload in open(a.out, encoding="utf-8").read() and not a.force:
-        print("資料沒有變化，網頁不更新")
+    rendered = HTML.replace("__DATA__", payload)
+    # BUILT 是「資料＋網頁模板/判斷邏輯」的內容雜湊（不含更新時間）：
+    # 資料修正或只改邏輯，雜湊都會變；兩者都沒變，雜湊穩定，
+    # 已開著的頁面靠它偵測新版，排程也不會每小時產生無意義的 commit。
+    build_id = hashlib.sha256(
+        rendered.replace("__UPDATED__", "").replace("__BUILT__", "").encode("utf-8")
+    ).hexdigest()[:16]
+    existing = ""
+    if os.path.exists(a.out):
+        with open(a.out, encoding="utf-8") as f:
+            existing = f.read()
+    # 沿用既有檔案的更新時間組出候選內容再比對全文：
+    # 只有資料或模板真的不同才重寫，避免只因時間不同就一直更新。
+    m = re.search(r"資料更新：([^<]+)", existing)
+    candidate = rendered.replace(
+        "__UPDATED__", m.group(1).strip() if m else ""
+    ).replace("__BUILT__", build_id)
+    if existing and candidate == existing and not a.force:
+        print("資料與網頁邏輯都沒有變化，網頁不更新")
         return
     with open(a.out, "w", encoding="utf-8") as f:
         now = dt.datetime.utcnow() + dt.timedelta(hours=8)
-        f.write(HTML.replace("__DATA__", json.dumps(data, ensure_ascii=False)).replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")).replace("__BUILT__", dates[-1] if dates else ""))
+        f.write(rendered.replace("__UPDATED__", now.strftime("%Y-%m-%d %H:%M")).replace("__BUILT__", build_id))
     print(f"完成：{a.out}（{len(dates)} 個交易日）")
 
 
