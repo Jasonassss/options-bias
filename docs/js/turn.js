@@ -42,17 +42,24 @@ ${a.detail ? `<p class="muted">${esc(a.date)}：${esc(a.detail)}${a.strong ? '�
 <p class="muted">看多久：${esc(a.horizon)}・${esc(GRADE[a.grade] || '')}</p></div>`;
   };
 
+  const CYC = [['short', '短週期轉折', '看 1 天～1 個月'], ['long', '大週期轉折', '看 1 個月～1 年']];
+  function block(list, cyc) {
+    const [, name, span] = CYC.find(c => c[0] === cyc);
+    const reg = list.find(a => a.kind === 'regime');
+    const act = list.filter(a => a.kind !== 'regime');
+    const strong = act.filter(a => a.kind === 'bottom' && a.grade !== 'C');
+    const head = strong.length ? '有低點／轉強訊號' : act.some(a => a.kind === 'risk') ? '有風險警示'
+      : act.some(a => a.kind === 'bottom') ? '有偏多訊號（證據較弱）' : act.length ? '季節性提醒' : reg ? '空頭格局，還沒有轉折訊號' : '沒有訊號';
+    return `<h3 class="cyc">${name}<small>${span}</small>：${head}</h3>
+${reg ? `<p><span class="bd">${esc(reg.title)}</span> ${esc(reg.detail || '')}：${esc(reg.plain)}</p>` : ''}
+${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="muted">這個週期今天沒有出現回測有效的訊號。</p>'}`;
+  }
   function ovCard() {
     if (!D) { load(); return '' }
     if (D.error) return '';
-    const act = D.alerts.filter(a => a.kind !== 'regime');
-    const reg = D.alerts.find(a => a.kind === 'regime');
-    const strong = act.filter(a => a.kind === 'bottom' && a.grade !== 'C');
-    const head = strong.length ? '有低點／轉強訊號' : act.some(a => a.kind === 'risk') ? '有風險警示'
-      : act.some(a => a.kind === 'bottom') ? '只有證據較弱的偏多訊號' : act.length ? '季節性提醒' : '目前沒有轉折訊號';
-    return `<section class="sec turn"><h2>轉折警示：${head}</h2>
-${reg ? `<p><span class="bd">${esc(reg.title)}</span> ${esc(reg.detail || '')}：${esc(reg.plain)}</p>` : ''}
-${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="muted">回測有效的低點訊號和風險警示，今天都沒有出現。</p>'}
+    const cyc = a => a.cycle || (D.strategies[a.id]?.cycle) || 'short';
+    return `<section class="sec turn"><h2>轉折警示</h2>
+${CYC.map(([c]) => block(D.alerts.filter(a => cyc(a) === c), c)).join('')}
 <p class="muted">${esc(D.data_date || '')} 盤後計算。<a href="#turn">看全部策略、歷史紀錄、開啟通知 →</a></p></section>`;
   }
 
@@ -61,7 +68,7 @@ ${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="
     if (D.error) { el.innerHTML = '<p class="muted">還沒有轉折警示資料（data/signals.json），等下一次盤後更新。</p>'; return }
     const on = new Set(D.alerts.map(a => a.id));
     const lastHit = id => [...(D.history || [])].reverse().find(h => h.id === id)?.d;
-    const strat = Object.entries(D.strategies).map(([id, x]) => {
+    const stratOf = cyc => Object.entries(D.strategies).filter(([, x]) => (x.cycle || 'short') === cyc).map(([id, x]) => {
       const [kname, kc] = KIND[x.kind] || ['', ''];
       const lh = lastHit(id);
       return `<div class="sig"><div><b>${esc(x.title)}</b><span class="bd ${on.has(id) ? 'up' : ''}">${on.has(id) ? '觸發中' : '未觸發'}</span></div>
@@ -69,8 +76,9 @@ ${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="
 <p><b>條件：</b>${esc(x.rule)}</p><p>${esc(x.plain)}</p><p class="muted"><b>回測：</b>${esc(x.stats)}</p>
 <p class="muted">看多久：${esc(x.horizon)}${lh ? `・最近一次：${esc(lh)}` : ''}</p></div>`;
     }).join('');
+    const strat = CYC.map(([c, name, span]) => `<h3 class="cyc">${name}<small>${span}</small></h3><div class="sigs">${stratOf(c)}</div>`).join('');
     const hist = (D.history || []).slice().reverse().slice(0, 40)
-      .map(h => `<tr><td>${esc(h.d)}</td><td>${esc(D.strategies[h.id]?.title || h.id)}</td></tr>`).join('');
+      .map(h => `<tr><td>${esc(h.d)}</td><td>${(D.strategies[h.id]?.cycle === 'long') ? '大週期' : '短週期'}</td><td>${esc(D.strategies[h.id]?.title || h.id)}</td></tr>`).join('');
     const perm = !('Notification' in window) ? '這個瀏覽器不支援通知。iPhone 要先「加入主畫面」，從主畫面打開才能開通知。'
       : Notification.permission === 'granted' ? '已開啟：之後打開這個網頁時，有新的警示會跳系統通知。'
       : Notification.permission === 'denied' ? '通知被封鎖了，要到瀏覽器設定裡把這個網站的通知打開。' : '';
@@ -80,15 +88,15 @@ ${ovCard().replace('<a href="#turn">看全部策略、歷史紀錄、開啟通�
 ${'Notification' in window && Notification.permission === 'default' ? '<button class="pill" id="turnNotify">開啟通知</button>' : ''}
 <p class="muted">網頁本身沒辦法在你沒打開時主動推播；要手機背景推播，需要另外接推播服務。</p></section>
 <section class="sec"><h2>高點／轉空訊號</h2><p>${esc(D.no_top_note || '')}</p></section>
-<section class="sec"><h2>全部策略（${Object.keys(D.strategies).length} 條）</h2><div class="sigs">${strat}</div></section>
-<section class="sec"><h2>最近一年觸發紀錄</h2>${hist ? `<div class="scroll"><table class="mini"><tr><th>日期</th><th>訊號</th></tr>${hist}</table></div>` : '<p class="muted">最近一年沒有觸發。</p>'}</section>
+<section class="sec"><h2>全部策略（${Object.keys(D.strategies).length} 條）</h2>${strat}</section>
+<section class="sec"><h2>最近一年觸發紀錄</h2>${hist ? `<div class="scroll"><table class="mini"><tr><th>日期</th><th>週期</th><th>訊號</th></tr>${hist}</table></div>` : '<p class="muted">最近一年沒有觸發。</p>'}</section>
 <p class="muted">資料：加權指數 ${esc(D.sources?.taiex)}、台指 VIX 與外資選擇權 ${esc(D.sources?.vix)}、外資現貨買賣超 ${esc(D.sources?.foreign_spot)}。策略來源與完整回測在 GitHub 專案的 STRATEGIES.md。</p>`;
     const b = el.querySelector('#turnNotify');
     if (b) b.onclick = async () => { await Notification.requestPermission(); page(el) };
   }
 
   P.turn = { render: page };
-  X['page-turn'] = ['轉折警示怎麼看', '<ul><li>最上面是今天觸發的警示：「低點／轉強訊號」代表歷史上之後比較常漲，「風險警示」代表要小心追高或假突破。</li><li>「目前格局」看指數在年線之上或之下，年線下的偏多訊號要打折看。</li><li>每條策略都寫了條件、回測數字和適合看多久。</li><li>「證據弱」的只當提醒，不要單獨拿來下單。</li></ul>'];
+  X['page-turn'] = ['轉折警示怎麼看', '<ul><li>分成「短週期」（看 1 天～1 個月）和「大週期」（看 1 個月～1 年）兩區，同一天兩邊可能方向不同，例如大週期還在空頭格局、短週期出現反彈訊號。</li><li>最上面是今天觸發的警示：「低點／轉強訊號」代表歷史上之後比較常漲，「風險警示」代表要小心追高或假突破。</li><li>「目前格局」看指數在年線之上或之下，年線下的偏多訊號要打折看。</li><li>每條策略都寫了條件、回測數字和適合看多久。</li><li>「證據弱」的只當提醒，不要單獨拿來下單。</li></ul>'];
   load();
   return { ovCard, load };
 })();

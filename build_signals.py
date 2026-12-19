@@ -11,70 +11,84 @@ import argparse, datetime as dt, json, os, sys, time
 
 STRATS = {
     "vix_div": {
-        "kind": "bottom", "title": "台指 VIX 背離（低點可能接近）",
+        "cycle": "long", "kind": "bottom", "title": "台指 VIX 背離（低點可能接近）",
         "rule": "加權指數收盤跌破前一波低點（往回 5～40 天內的最低收盤），而且是近 20 天新低；但台指 VIX 比前一波低點時的高點至少低 10%。",
         "plain": "指數還在破底，恐慌指數卻沒有跟著創高，代表賣壓已經不像上次那麼慌。",
         "stats": "2010–2026 共 10 次：60 天後上漲 90%、平均 +6.0%（平常 67%、+2.9%）。5～20 天內跟平常差不多，不是馬上止跌。",
         "horizon": "1～3 個月", "grade": "B",
     },
     "fsell": {
-        "kind": "bottom", "title": "外資現貨賣超創一年最大（恐慌賣壓）",
+        "cycle": "long", "kind": "bottom", "title": "外資現貨賣超創一年最大（恐慌賣壓）",
         "rule": "外資當天現貨賣超金額是近 250 個交易日最大。",
         "plain": "外資一口氣倒貨，常是情緒最差的時候；短線可能還會跌，但 3 個月後多半比較高。",
         "stats": "2010–2026 共 17 次：60 天後上漲 81%、平均 +8.2%（平常 68%、+3.5%）；但 20 天內再跌 5% 以上的機率 29%（平常 19%），短線常常還沒到底。",
         "horizon": "1～3 個月", "grade": "B-",
     },
     "opt_put": {
-        "kind": "bottom", "title": "外資賣權淨未平倉轉負且再減",
+        "cycle": "short", "kind": "bottom", "title": "外資賣權淨未平倉轉負且再減",
         "rule": "外資臺指選擇權 Put 淨未平倉 < 0 且比前一天更少（避開月結算當天與隔天）；Call 淨未平倉同時增加算加強。",
         "plain": "外資在賣 Put（等於押不會大跌）、同時加碼 Call，短線偏多。",
         "stats": "2024–2026 條件成立日 T+5 上漲 70%、平均 +1.3%（同期平常 62%、+0.6%）。只有約 10 段獨立事件，樣本少。",
         "horizon": "1 週", "grade": "C",
     },
     "retail_short": {
-        "kind": "bottom", "title": "小台散戶多空比偏空到極端",
+        "cycle": "short", "kind": "bottom", "title": "小台散戶多空比偏空到極端",
         "rule": "小台指散戶淨部位（＝ −三大法人淨未平倉 ÷ 全市場未平倉）落在近 250 天最低的 20%。",
         "plain": "散戶一面倒做空時，反向來看常是低點附近；散戶一面倒做多時則沒有參考價值。",
         "stats": "2024–2026：之後 20 天上漲 76%、平均 +4.6%（同期平常 66%、+2.1%）。散戶極端偏多時跟平常一樣，不能當高點訊號。只有 3 年資料。",
         "horizon": "2～4 週", "grade": "C",
     },
     "deep_dd": {
-        "kind": "bottom", "title": "大回檔區（離一年高點跌 25% 以上）",
+        "cycle": "long", "kind": "bottom", "title": "大回檔區（離一年高點跌 25% 以上）",
         "rule": "加權指數收盤比近 250 個交易日的最高收盤低 25% 以上。",
         "plain": "台股近年幾次大回檔多在 25～32% 止跌（2011、2015、2020、2022、2025），但 2000、2002、2008 都跌到 40～57%。進這個區間代表長線勝率提高，不代表馬上見底。",
         "stats": "1997 年以來第一次進入的 11 次：1 年後上漲 70%、平均 +21.8%（中位 +10.9%；平常 67%、+8.6%）；但之後一年內再跌的中位數 −8%、最慘 −46%。",
         "horizon": "半年～1 年", "grade": "C",
     },
+    "weekly_turn": {
+        "cycle": "short", "kind": "bottom", "title": "跌深後週 K 止跌",
+        "rule": "加權從一年高點跌超過 20%，而且這週收盤站上前一週最高，或收出長下影線（下影線佔整週振幅一半以上、收盤不低於開盤）。",
+        "plain": "跌深之後，週線第一次出現明顯的止跌型態。",
+        "stats": "2005–2026（只算跌 20% 以上的期間）共 8 次：20 天後上漲 88%、+3.3%；60 天後 62%、+7.5%（同期間任意一天 60 天後 72%、+5.9%）。短線比較準，樣本很少。",
+        "horizon": "2～4 週", "grade": "C",
+    },
+    "usd_weak": {
+        "cycle": "long", "kind": "bottom", "title": "跌深後美元轉弱",
+        "rule": "加權從一年高點跌超過 20%，而且台幣 20 天內升值超過 1%，或美元指數由上往下跌破 50 日線。",
+        "plain": "國際資金回流新興市場的跡象，常出現在大跌之後的低點附近。",
+        "stats": "2005–2026（只算跌 20% 以上的期間）共 10 次：20 天後上漲 70%、+5.4%；60 天後 90%、+10.5%（同期間任意一天 72%、+5.9%）。樣本很少。",
+        "horizon": "1～3 個月", "grade": "C",
+    },
     "trend_up": {
-        "kind": "bottom", "title": "突破下降趨勢線（年線之上）",
+        "cycle": "short", "kind": "bottom", "title": "突破下降趨勢線（年線之上）",
         "rule": "收盤站上由兩個遞減高點連成的下降壓力線，而且指數在 200 日線之上。",
         "plain": "年線之上的下降線突破，歷史上多半是真突破。",
         "stats": "約 25 檔指數與權值股合計：20 天超額報酬 +1.5%、勝率 67%，帶不帶量沒差；加權指數本身 6 次，20 天後上漲 83%、平均 +4.4%。",
         "horizon": "2～4 週", "grade": "B",
     },
     "trend_trap": {
-        "kind": "risk", "title": "年線之下的突破（假突破風險）",
+        "cycle": "short", "kind": "risk", "title": "年線之下的突破（假突破風險）",
         "rule": "收盤突破下降壓力線，但指數還在 200 日線之下。",
         "plain": "年線下的突破歷史上常常是假突破，追進去要小心；帶大量的反而更差。",
         "stats": "約 25 檔指數與權值股合計：20 天平均比平常差 1.8%；帶量（≥1.5 倍均量）的 60 天平均 −9.8%。但只看加權指數本身 8 次，沒有出現這個現象，所以只當提醒。",
         "horizon": "2～8 週", "grade": "C",
     },
     "hot": {
-        "kind": "risk", "title": "年線乖離過大（波動警示，不是賣訊）",
+        "cycle": "short", "kind": "risk", "title": "年線乖離過大（波動警示，不是賣訊）",
         "rule": "加權指數高於 200 日線 17% 以上（歷史前 10%）。",
         "plain": "漲太快離年線太遠，接下來 20 天內出現 5% 以上回檔的機率變高；但歷史上之後的報酬仍然是正的，所以是「別追高加碼、設好停利」，不是放空訊號。",
         "stats": "2010–2026 乖離前 10% 的日子：20 天內跌超過 5% 的機率 29%（平常 18%），但每段過熱只算第一天時（5 次）就跟平常差不多；60 天後平均仍 +8% 以上。證據弱，只當提醒。",
         "horizon": "1 個月", "grade": "C",
     },
     "below200": {
-        "kind": "regime", "title": "指數在 200 日線（年線）之下",
+        "cycle": "long", "kind": "regime", "title": "指數在 200 日線（年線）之下",
         "rule": "加權指數收盤低於 200 日均線。",
         "plain": "空頭格局：突破訊號容易失敗，偏多的訊號要打折看。",
         "stats": "用來過濾其他訊號，本身不是買賣點。",
         "horizon": "—", "grade": "—",
     },
     "santa": {
-        "kind": "season", "title": "耶誕行情期間",
+        "cycle": "short", "kind": "season", "title": "耶誕行情期間",
         "rule": "12 月最後 5 個交易日＋1 月前 2 個交易日（約 12/24～1/5）。",
         "plain": "季節性偏多。美股最明顯；加權有一點；費半、SOXL 沒有。",
         "stats": "S&P 1950 年起上漲 76%、平均 +1.25%（平常 7 天 58%、+0.25%）；加權 2005 年起 67%、+1.6%。",
@@ -100,7 +114,7 @@ def third_wed(y, m):
     return d + dt.timedelta(days=(2 - d.weekday()) % 7 + 14)
 
 
-def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10, retail=None):
+def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10, retail=None, week=None, usd=None):
     """每個交易日算出觸發的策略 id。輸入都是跟 dates 對齊的 list（缺值放 None）。回傳 list[set]。"""
     n = len(px)
     ma = sma(px, 200)
@@ -155,6 +169,10 @@ def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10, retail=No
         if retail and retail[t] is not None:
             w = [x for x in retail[max(0, t - 249):t + 1] if x is not None]
             if len(w) >= 120 and sum(x < retail[t] for x in w) / len(w) <= 0.2: hits[t].add("retail_short")
+        # 跌深（離一年高點 20% 以上）後的週 K 止跌、美元轉弱
+        deep = px[t] <= max(px[max(0, t - 249):t + 1]) * 0.8
+        if deep and week and week[t]: hits[t].add("weekly_turn")
+        if deep and usd and usd[t]: hits[t].add("usd_weak")
         # 耶誕行情
         y, m, dd = map(int, d.split("-"))
         if (m == 12 and dd >= 23) or (m == 1 and dd <= 5): hits[t].add("santa")
@@ -204,6 +222,75 @@ def mtx_retail(cache, start, today):
     return {d: round(-inst[d] / oi[d] * 100, 2) for d in oi if d in inst and oi[d]}
 
 
+def taiex_ohlc(cache, start, today):
+    """加權指數每日開高低收（證交所 MI_5MINS_HIST，每月一包，過去月份快取）。"""
+    import requests
+    os.makedirs(cache, exist_ok=True)
+    out, cur = {}, start.replace(day=1)
+    while cur <= today:
+        fn = os.path.join(cache, f"twse_ohlc_{cur:%Y%m}.json")
+        rows = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else None
+        if rows is None or (cur.year, cur.month) == (today.year, today.month):
+            try:
+                j = requests.get("https://www.twse.com.tw/rwd/zh/TAIEX/MI_5MINS_HIST", params={"date": f"{cur:%Y%m}01", "response": "json"},
+                                 headers={"User-Agent": "Mozilla/5.0"}, timeout=60).json()
+                if j.get("stat") == "OK":
+                    rows = {}
+                    for r in j.get("data", []):
+                        y, m, d = r[0].strip().split("/")
+                        rows[f"{int(y) + 1911}-{int(m):02d}-{int(d):02d}"] = [float(x.replace(",", "")) for x in r[1:5]]
+                    json.dump(rows, open(fn, "w", encoding="utf-8"))
+            except Exception as ex:  # noqa: BLE001
+                print(f"  加權開高低收 {cur:%Y-%m} 失敗：{ex}")
+            time.sleep(2.5)
+        out.update(rows or {})
+        cur = (cur.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+    return out
+
+
+def week_flags(dates, ohlc):
+    """每週最後一個交易日標記：週收盤站上前週最高，或週線長下影。只看已經走完的週。"""
+    flags = [False] * len(dates)
+    wk = {}
+    for i, d in enumerate(dates):
+        if d in ohlc: wk.setdefault(dt.date.fromisoformat(d).isocalendar()[:2], []).append(i)
+    keys = sorted(wk)
+    for n_, k in enumerate(keys):
+        idx = wk[k]; last = idx[-1]
+        done = n_ < len(keys) - 1 or dt.date.fromisoformat(dates[last]).weekday() == 4
+        if not done or n_ == 0: continue
+        o = ohlc[dates[idx[0]]][0]; h = max(ohlc[dates[i]][1] for i in idx); l = min(ohlc[dates[i]][2] for i in idx); c = ohlc[dates[last]][3]
+        ph = max(ohlc[dates[i]][1] for i in wk[keys[n_ - 1]])
+        rng = h - l
+        flags[last] = c > ph or (rng > 0 and min(o, c) - l >= 0.5 * rng and c >= o * 0.99)
+    return flags
+
+
+def yahoo_close(sym):
+    import requests
+    j = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}", params={"range": "2y", "interval": "1d"},
+                     headers={"User-Agent": "Mozilla/5.0"}, timeout=60).json()["chart"]["result"][0]
+    tz = dt.timezone(dt.timedelta(hours=8))
+    return {dt.datetime.fromtimestamp(ts, tz).date().isoformat(): c for ts, c in zip(j["timestamp"], j["indicators"]["quote"][0]["close"]) if c}
+
+
+def usd_flags(dates, twd, dxy):
+    """台幣 20 個交易日升值超過 1%，或美元指數由上往下跌破 50 日線。"""
+    def ff(src):
+        out, last = [], None
+        for d in dates:
+            last = src.get(d, last); out.append(last)
+        return out
+    tw, dx = ff(twd), ff(dxy)
+    ma = sma([x if x is not None else 0 for x in dx], 50)
+    flags = []
+    for t in range(len(dates)):
+        a = t >= 20 and tw[t] and tw[t - 20] and tw[t] / tw[t - 20] - 1 < -0.01
+        b = t >= 51 and dx[t] and dx[t - 1] and ma[t] and ma[t - 1] and dx[t] < ma[t] and dx[t - 1] >= ma[t - 1] and dx[t - 50]
+        flags.append(bool(a or b))
+    return flags
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--market", default="docs/data/market.json")
@@ -223,18 +310,27 @@ def main():
         rt = mtx_retail(a.cache, dt.date.fromisoformat(dates[0]), dt.date.fromisoformat(dates[-1]) + dt.timedelta(days=1))
     except Exception as ex:  # noqa: BLE001
         print(f"  小台散戶多空比失敗：{ex}"); rt = {}
+    try:
+        week = week_flags(dates, taiex_ohlc(a.cache, dt.date.fromisoformat(dates[-1]) - dt.timedelta(days=120), dt.date.fromisoformat(dates[-1])))
+    except Exception as ex:  # noqa: BLE001
+        print(f"  週 K 失敗：{ex}"); week = None
+    try:
+        twd, dxy = yahoo_close("TWD=X"), yahoo_close("DX-Y.NYB")
+        usd = usd_flags(dates, twd, dxy)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  美元資料失敗：{ex}"); usd, twd, dxy = None, {}, {}
     hits = compute(dates, px, [vx.get(d) for d in dates], [fs.get(d) for d in dates] if fs else None,
                    [oi[d]["put"] if d in oi else None for d in dates], [oi[d]["call"] if d in oi else None for d in dates],
-                   retail=[rt.get(d) for d in dates] if rt else None)
+                   retail=[rt.get(d) for d in dates] if rt else None, week=week, usd=usd)
     ma = sma(px, 200)
     last = len(dates) - 1
-    LOOK = {"deep_dd": 0, "retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
+    LOOK = {"weekly_turn": 5, "usd_weak": 5, "deep_dd": 0, "retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
     alerts = []
     for sid, s in STRATS.items():
         recent = [t for t in range(max(0, last - LOOK[sid]), last + 1) if sid in hits[t]]
         if not recent: continue
         t = recent[-1]
-        al = {"id": sid, **{k: s[k] for k in ("kind", "title", "plain", "rule", "stats", "horizon", "grade")},
+        al = {"id": sid, **{k: s[k] for k in ("cycle", "kind", "title", "plain", "rule", "stats", "horizon", "grade")},
               "date": dates[t], "fresh": t == last}
         if sid == "opt_put":
             al["strong"] = "opt_put+" in hits[t]
@@ -244,6 +340,9 @@ def main():
             al["detail"] = f"加權 {px[t]:,.0f}、台指 VIX {vx.get(dates[t])}"
         if sid == "deep_dd":
             hi = max(px[max(0, t - 249):t + 1]); al["detail"] = f"加權 {px[t]:,.0f}，離一年高點 {hi:,.0f} 跌 {px[t] / hi - 1:.1%}"
+        if sid == "usd_weak":
+            tw = [twd[d] for d in sorted(twd) if d <= dates[t]]
+            al["detail"] = f"美元兌台幣 {tw[-1]:.2f}" + (f"（20 天 {tw[-1] / tw[-21] - 1:+.1%}）" if len(tw) > 21 else "")
         if sid == "retail_short":
             al["detail"] = f"小台散戶淨部位 {rt.get(dates[t], 0):+.1f}%"
         if sid == "fsell":
@@ -258,7 +357,8 @@ def main():
         "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "data_date": dates[last], "taiex": px[last], "ma200": round(ma[last], 2),
         "alerts": alerts, "history": hist, "strategies": STRATS, "no_top_note": NO_TOP_NOTE,
-        "sources": {"taiex": "證交所", "vix": "期交所", "opt_oi": "期交所", "foreign_spot": "FinMind" if fs else "無資料", "retail": "期交所" if rt else "無資料"},
+        "sources": {"taiex": "證交所", "vix": "期交所", "opt_oi": "期交所", "foreign_spot": "FinMind" if fs else "無資料", "retail": "期交所" if rt else "無資料",
+                    "ohlc": "證交所" if week else "無資料", "usd": "Yahoo Finance" if usd else "無資料"},
         "retail_now": rt.get(dates[last]) if rt else None,
     }
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
