@@ -261,6 +261,7 @@ def main():
     fut = {
         "latest": [r for r in sp if r["d"] == last_d],
         "flagged": [r for r in sp if r["flag"]][-30:],
+        "recent": [{k: v for k, v in r.items() if k != "flag"} for r in sp[-250:]],   # 網頁用自訂門檻重新篩選
         "stats": {"since": sp[0]["d"] if sp else None, "n": len(sp), "flagged": sum(r["flag"] for r in sp),
                   "tmf_mid_p50": pct(absm, .5), "tmf_mid_p90": pct(absm, .9), "tmf_mid_p99": pct(absm, .99)},
         "thresholds": {"mid": SPREAD_MID, "close": SPREAD_CLOSE},

@@ -34,7 +34,7 @@
 <td class="f${cd} ${cls(C.cum)}${bg(C.cum)}">${s(C.cum)}</td>
 <td class="f${cd} ${cls(C.net)}${bg(C.net)}">${s(C.net)}</td>
 ${chg(C, cd)}${px(C, 'c', cd)}
-<td class="k">${n(r.k)}${edge ? '<small>±500</small>' : ''}${typeof Edge !== 'undefined' && Edge.zeroPut(c, r.k) ? '<small class="z" title="到期前指數跌不到這裡，這檔 Put 到期一定歸零">P 必歸零</small>' : ''}</td>
+<td class="k">${n(r.k)}${edge ? '<small>±500</small>' : ''}${typeof Edge !== 'undefined' && Edge.zeroPut(c, r.k) ? (Edge.best(Pp) >= Edge.th().x ? `<small class="z hot" title="到期前指數跌不到這裡，這檔 Put 到期一定歸零，但買價或成交價還有 ${n(Edge.best(Pp), 1)} 點">P 歸零 ${n(Edge.best(Pp), 1)}</small>` : '<small class="z" title="到期前指數跌不到這裡，這檔 Put 到期一定歸零">P 必歸零</small>') : ''}</td>
 ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 <td class="f${pd} ${cls(Pp.net)}${bg(Pp.net)}">${s(Pp.net)}</td>
 <td class="f${pd} ${cls(Pp.cum)}${bg(Pp.cum)}">${s(Pp.cum)}</td>
