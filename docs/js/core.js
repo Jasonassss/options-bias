@@ -246,5 +246,6 @@ function renderAll(full) {
   else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick($('pg')); S.lastPageTick = Date.now() }
   if (S.openK != null && $('sh').classList.contains('on') && S.route === 'tquote') { }
 }
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (S.route !== 'tquote') renderAll(true) }, 250) });
+// 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
+let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true) }, 250) });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
