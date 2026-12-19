@@ -52,7 +52,7 @@ body:not([data-route=tquote]) .tqb{display:none}
 </style>
 <header>
 <nav class="top scroll" id="nav">
-  <button data-m="ov"><b>① 總覽</b><small>訊號・法人多空・籌碼・結算</small></button>
+  <button data-m="ov"><b>① 總覽</b><small>訊號・法人多空・期權對照・結算</small></button>
   <button data-m="k"><b>② K 線</b><small>交易計畫・成本・期貨籌碼</small></button>
   <button data-m="op" class="on"><b>③ 選擇權</b><small>T 字・VIX・末日・Gamma・莊家</small></button>
   <button data-m="sig"><b>④ 訊號驗證</b><small>排行榜・模擬單驗證・規則明細</small></button>
@@ -185,6 +185,7 @@ i.pos{background:var(--red)}i.neg{background:var(--grn)}i.mid{background:var(--b
 .lg i{display:inline-block;width:12px;height:3px;margin-right:4px;vertical-align:middle}
 .seg{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
 .seg button{background:#2a2124;border:1px solid var(--line);border-radius:8px;padding:5px 12px;min-height:36px}
+.cmp-why{margin:4px 0;padding-left:20px;line-height:1.75}.cmp-p h2{font-size:15px}
 .seg button.on{background:#3b4a7a;border-color:#6c86d9}
 .kinfo{font-size:13px;color:#d3cbc8;min-height:22px;margin:4px 0}
 .dt{border-collapse:collapse;width:100%;font-size:13px}
@@ -266,6 +267,7 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 <script src="js/tquote.js"></script>
 <script src="js/pages.js"></script>
 <script src="js/vol.js"></script>
+<script src="js/compare.js"></script>
 <script>
 {
   $('sh').addEventListener('click', e => { if (e.target === $('sh') || e.target.closest('.x')) close() });

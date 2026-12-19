@@ -140,6 +140,21 @@ def kline(texts):
             if d not in best or v > best[d]["v"]:
                 best[d] = {"d": d, "o": intish(o or c), "h": intish(h or c), "l": intish(l or c), "c": intish(c), "v": int(v),
                            "chg": intish(num(r[H["漲跌價"]])), "m": r[H["到期月份(週別)"]].strip()}
+                st = num(r[H["結算價"]]) if "結算價" in H else None
+                if st:
+                    best[d]["s"] = intish(st)
+        # 另外記「最近月」合約（含結算日當天到期的那一口）的收盤與結算價，給期現貨對照圖用
+        for r in rows:
+            if len(r) < len(H) - 2 or r[H["契約"]].strip() != "TX" or r[H["交易時段"]].strip() != "一般":
+                continue
+            mo = r[H["到期月份(週別)"]].strip()
+            if not re.fullmatch(r"\d{6}", mo):
+                continue
+            d = iso(r[H["交易日期"]])
+            c = num(r[H["收盤價"]])
+            st = num(r[H["結算價"]]) if "結算價" in H else None
+            if d in best and (c or st) and ("nm" not in best[d] or mo < best[d]["nm"]):
+                best[d]["nm"], best[d]["nc"], best[d]["ns"] = mo, intish(c or st), intish(st or c)
     return [best[d] for d in sorted(best)]
 
 
@@ -216,6 +231,64 @@ def bias(cache, n=260):
         return None
     dates, s = obm.build_series(rows, "daily")
     return {"dates": dates[-n:], "foreign": s["外資"][-n:], "dealer": s["自營商"][-n:], "trust": s["投信"][-n:]}
+
+
+def opt_oi(cache):
+    """外資臺指選擇權每天的未平倉淨口數：Call 留倉、Put 留倉（買方 − 賣方，口）。"""
+    per = {}
+    for fn in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        rows, H = rows_of(open(fn, encoding="utf-8").read())
+        if not H or "買方未平倉口數" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or ("臺指" not in r[H["商品名稱"]] and "台指" not in r[H["商品名稱"]]):
+                continue
+            if not r[H["身份別"]].strip().startswith("外資"):
+                continue
+            cp = "call" if "CALL" in r[H["買賣權別"]].upper() or "買" in r[H["買賣權別"]] else "put"
+            d = iso(r[H["日期"]])
+            per.setdefault(d, {"d": d})[cp] = int((num(r[H["買方未平倉口數"]]) or 0) - (num(r[H["賣方未平倉口數"]]) or 0))
+    return [per[d] for d in sorted(per) if "call" in per[d] and "put" in per[d]]
+
+
+def taiex(cache, start, today):
+    """加權指數每日收盤（證交所 FMTQIK，每月一包），算期現貨價差用。"""
+    import requests
+    os.makedirs(cache, exist_ok=True)
+    out = {}
+    for s, e in months(start, today):
+        fn = os.path.join(cache, f"twse_{s:%Y%m}.json")
+        rows = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else None
+        if rows is None or e >= today.replace(day=1):
+            got = None
+            for attempt in range(3):
+                try:
+                    r = requests.get("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK",
+                                     params={"date": f"{s:%Y%m}01", "response": "json"}, headers=UA, timeout=60)
+                    j = r.json()
+                    if j.get("stat") == "OK":
+                        f = j["fields"]
+                        di = f.index("日期")
+                        ci = next(i for i, x in enumerate(f) if "加權" in x)
+                        got = {}
+                        for row in j.get("data", []):
+                            y, m_, dd = row[di].strip().split("/")
+                            v = num(row[ci])
+                            if v:
+                                got[f"{int(y) + 1911}-{int(m_):02d}-{int(dd):02d}"] = v
+                    else:
+                        got = {}
+                    break
+                except Exception as ex:  # noqa: BLE001
+                    print(f"  證交所 {s:%Y-%m} 第 {attempt + 1} 次失敗：{ex}")
+                    time.sleep(6 * (attempt + 1))
+            time.sleep(2.5)  # 證交所對頻繁查詢很敏感
+            if got:
+                rows = got
+                with open(fn, "w", encoding="utf-8") as f_:
+                    json.dump(rows, f_, ensure_ascii=False)
+        out.update(rows or {})
+    return [{"d": d, "v": round(v, 2)} for d, v in sorted(out.items())]
 
 
 def vix(cache, today):
@@ -326,6 +399,13 @@ def main():
     P = pcr(monthly("pcr", "/cht/3/pcRatioDown", q, start, today, a.cache, today, must="比率"))
     print("台指 VIX")
     V = vix(a.cache, today)
+    print("加權指數（證交所）")
+    try:
+        T = taiex(a.cache, start, today)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  加權指數失敗：{ex}")
+        T = []
+    O = opt_oi(a.cache)
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -333,7 +413,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 
