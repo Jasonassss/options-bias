@@ -103,7 +103,7 @@ ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L
   function head() {
     const needM = !['D', 'W', 'M'].includes(st.tf);
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
-${needM ? `<button data-night class="${st.night ? 'on' : ''}">${st.night ? '含夜盤' : '只看日盤'}</button>` : ''}</div>
+${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
 <div class="seg"><span class="muted">均線</span>${MAS.map(([p, c]) => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${c}">${p}</button>`).join('')}
 <button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COST_COL}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button></div>`;
