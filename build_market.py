@@ -75,8 +75,14 @@ def monthly(kind, path, body, start, end, cache, today, must="日期"):
         if old and e < today.replace(day=1):
             texts.append(old)
             continue
-        t = post(path, body(s, e))
-        ok = bool(t) and must in t.split("\n", 1)[0] and t.count("\n") > 1
+        # 期交所遇到「結束日還沒有資料」（假日、還沒公布）有時會回錯誤頁，結束日往前退幾天再試
+        end, ok, t = e, False, None
+        for _ in range(6):
+            t = post(path, body(s, end))
+            ok = bool(t) and must in t.split("\n", 1)[0] and t.count("\n") > 1
+            if ok or t is None or end <= s:
+                break
+            end -= dt.timedelta(days=1)
         if t and not ok:
             print(f"  {kind} {s:%Y-%m} 回應不是資料（{t[:80].strip()!r}），沿用快取")
         if ok:
