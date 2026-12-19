@@ -1,0 +1,3 @@
+# 群益 SKCOM 是 Windows COM 元件；Python 位元數要與元件一致（建議 64 位元）
+comtypes
+pywin32

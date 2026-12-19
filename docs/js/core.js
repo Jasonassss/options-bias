@@ -115,10 +115,16 @@ async function loadAccount() {
 }
 
 async function connect() {
-  try { S.chain = norm(await getJSON(apiBase() + '/api/chain')); S.src = S.mode = 'live'; S.err = 0; seedTrends(S.chain) }
+  try {
+    const c = norm(await getJSON(apiBase() + '/api/chain'));
+    S.chain = c; S.err = 0; seedTrends(S.chain);
+    // 後端有回應但群益即時報價還沒連上（live:false）→ 顯示盤後，不要假裝即時
+    if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
+  }
   catch (e) {
+    // 後端離線（或沒設定）：退回期交所盤後資料，不要跳示範資料
     let eod = null;
-    if (!S.cfg.api) { try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)) } catch (e1) {} }
+    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)) } catch (e1) {}
     if (eod) { S.chain = eod; S.src = 'eod' }
     else if (S.src !== 'demo') {
       try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
@@ -135,7 +141,17 @@ function loop() {
   S.t = setTimeout(async () => {
     if (!document.hidden) {
       if (S.src === 'demo' && !S.cfg.api) simTick();
-      else if (S.src === 'eod') { if (Date.now() - (S.eodAt ||= Date.now()) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); await loadMarket() } catch (e) {} } }
+      else if (S.src === 'eod') {
+        // 有設後端但目前盤後：每 15 秒試一次後端，群益連上就自動切即時
+        if (S.cfg.api && Date.now() - (S.beAt ||= 0) > 15000) {
+          S.beAt = Date.now();
+          try {
+            const c = norm(await getJSON(apiBase() + '/api/chain'));
+            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; seedTrends(c); loadMarket() }
+            else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
+          } catch (e) {}
+        } else if (Date.now() - (S.eodAt ||= Date.now()) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); await loadMarket() } catch (e) {} }
+      }
       else {
         try {
           const c = norm(await getJSON(apiBase() + '/api/chain'));
@@ -227,7 +243,7 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('button'); 
 function renderBar() {
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
-  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
+  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
   $('uname').textContent = c.underlying.name || '台指期';
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); uc.textContent = c.underlying.change != null ? s(c.underlying.change) : ''; uc.className = cls(c.underlying.change);

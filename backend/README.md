@@ -1,0 +1,67 @@
+# 本機後端：串群益 API 即時報價
+
+GitHub Pages 是靜態網站，連不了群益 API。群益 SKCOM 是 **Windows COM 元件**
+（官方 FAQ：API 僅適用 Windows、每台電腦需申請 WebCA 憑證），必須在你自己的
+Windows 電腦上跑這支後端，網頁再連後端拿即時報價：
+
+```
+網頁（GitHub Pages 或後端同源）→ 本機後端（這支）→ 群益 SKCOM → 即時報價
+後端沒開／群益沒連上 → 網頁自動退回期交所盤後資料，徽章會標「盤後資料」
+```
+
+後端只讀行情、**不下單**。帳密只存在本機 `config.json`（已被 `.gitignore`
+保護），絕不要 commit 或貼到聊天。
+
+## 你需要先準備（群益那邊）
+
+1. 群益證券／期貨帳戶，開通 API：金融網 → 軟體下載 → API 下單 →
+   完成 **API 連線測試**，線上簽署 **API 同意書（期貨）**（要期貨行情就簽期貨；
+   簽署後立即生效）。
+2. 下載安裝 **群益 API 元件（SKCOM.dll）**，位元數與 Python 一致（建議 64 位元），
+   以系統管理員註冊元件。
+3. 在這台電腦安裝 **WebCA 憑證**（可透過策略王安裝；每台電腦都要）。
+4. Windows + 64 位元 Python，`pip install -r requirements-windows.txt`
+   （comtypes、pywin32）。
+
+官方入口：<https://www.capital.com.tw/apiforum/faqs>（申請、安裝、連線 FAQ）
+
+## 啟動
+
+1. 複製 `config.example.json` 為 `config.json`，填 `capital_id` /
+   `capital_password`（或用環境變數 `CAPITAL_ID` / `CAPITAL_PASSWORD`）。
+2. 雙擊 `run_backend.bat`，或 `python server.py`。
+3. 網頁右上「⚙ 設定」→ 後端網址填 `http://127.0.0.1:8765` → 測試連線。
+   手機要用：`config.json` 的 `host` 改 `0.0.0.0`、務必設 `token`
+   （網頁設定也要填同一組存取密碼），手機與電腦同 Wi-Fi，
+   後端網址填 `http://<電腦區網IP>:8765`。
+   注意：GitHub Pages 是 https，瀏覽器可能擋 http 區網連線（mixed content）；
+   被擋時改用後端同源開網頁（`http://<電腦IP>:8765/`），後端會直接供網頁。
+
+## 後端提供什麼
+
+| 路徑 | 內容 |
+|---|---|
+| `GET /api/health` | 後端與群益連線狀態（state/detail、已訂閱檔數、代碼驗證不過清單） |
+| `GET /api/chain` | T 字報價：群益即時價併進盤後 chain；沒連上就回盤後並標 `live:false` |
+| `GET /api/market` | 籌碼/K 線盤後資料，台指即時價更新最後一根日 K |
+| `GET /api/quote` | 目前所有即時報價快照（除錯用） |
+| `GET/PUT /api/store/<name>` | 交易計畫/模擬單跨裝置同步（存 `backend/data/`，已 gitignore） |
+
+訂閱方式：登入 → `SKQuoteLib_EnterMonitorLONG` → 等 `OnConnection` 3003 →
+`SKQuoteLib_RequestStocks` 快照層訂閱台指期近月（`TX00`）與最近到期選擇權
+全部履約價（每 100 檔一批）。訂閱前逐一用 `SKQuoteLib_GetStockByNoLONG`
+驗代碼，驗不過的列在 `/api/health` 的 `invalid_codes`——如果整批都驗不過，
+代表群益代碼格式與預設模板不同，改 `config.json` 的
+`option_code_template`（可用變數：`{root}` `{strike}` `{month_code}`
+`{year_digit}` `{year}` `{month}` `{side}`）。
+
+## 測試（不用群益帳號）
+
+```bash
+python server.py --mode mock     # 示範報價，網頁徽章會標「示範報價（後端）」
+python -m unittest test_backend -v
+```
+
+mock 只是驗證介面與前端切換，數字不是真實行情。
+真正的群益連線只能在你的 Windows 電腦上驗證；第一次跑請看後端視窗與
+`/api/health` 的 `detail`，把錯誤代碼/訊息貼回來（不要貼帳密）就能調整。

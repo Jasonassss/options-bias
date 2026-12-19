@@ -268,23 +268,23 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/calc.js"></script>
-<script src="js/core.js?v=5"></script>
+<script src="js/core.js?v=6"></script>
 <script src="js/tquote.js?v=3"></script>
 <script src="js/pages.js?v=3"></script>
 <script src="js/turn.js?v=2"></script>
 <script src="js/edge.js?v=3"></script>
 <script src="js/vol.js"></script>
 <script src="js/compare.js?v=3"></script>
-<script src="js/kchart.js?v=5"></script>
+<script src="js/kchart.js?v=6"></script>
 <script>
 {
   $('sh').addEventListener('click', e => { if (e.target === $('sh') || e.target.closest('.x')) close() });
   addEventListener('keydown', e => { if (e.key === 'Escape') close() });
   $('cfgBtn').onclick = () => {
     open('連線設定', `
-<p>接上自己的後端後，所有分頁都會改用真資料：T 字報價來自券商，未平倉、法人籌碼、K 線來自期交所公開資料。沒設定時顯示示範資料。</p>
+<p>接上自己電腦的本機後端（repo 的 backend/，串群益 API）後，T 字報價與台指期改用群益即時報價，未平倉、法人籌碼、K 線仍來自期交所公開資料。後端沒開或群益沒連上時，自動退回盤後資料並標示。群益 SKCOM 只能在 Windows 跑，設定方式看 backend/README.md。</p>
 <label for="cApi">後端網址（留空＝跟這個網頁同一個網址）</label>
-<input id="cApi" inputmode="url" autocomplete="off" placeholder="例如 https://txo.你的網域.com" value="${esc(S.cfg.api)}">
+<input id="cApi" inputmode="url" autocomplete="off" placeholder="例如 http://127.0.0.1:8765" value="${esc(S.cfg.api)}">
 <label for="cTok">存取密碼（後端有設 TXO_TOKEN 才需要）</label>
 <input id="cTok" type="password" autocomplete="off" value="${esc(S.cfg.token)}">
 <label for="cMs">更新頻率</label>
@@ -292,11 +292,11 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 <label for="cRg">T 字報價顯示範圍</label>
 <select id="cRg">${[[0, '全部履約價'], [12, '價平上下各 12 檔'], [8, '價平上下各 8 檔'], [5, '價平上下各 5 檔']].map(([v, t]) => `<option value="${v}"${+S.cfg.range === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
 <div class="row"><button id="cTest">測試連線</button><button id="cSave" class="pri">儲存</button></div>
-<p class="msg" id="cMsg">在 claude.ai 裡開這頁時，瀏覽器的安全限制會擋掉連到外部網址，所以要看真資料，請用你自己後端的網址打開這頁（說明在專案的 README）。</p>`);
+<p class="msg" id="cMsg">GitHub Pages 是 https，連 http://127.0.0.1 後端可能被瀏覽器擋（mixed content）；被擋時改用後端網址直接開網頁（後端會供同一個網站）。說明在 backend/README.md。</p>`);
     const read = () => ({ api: $('cApi').value, token: $('cTok').value, ms: +$('cMs').value, range: +$('cRg').value });
     $('cTest').onclick = async () => {
       const m = $('cMsg'), old = S.cfg; S.cfg = { ...S.cfg, ...read() }; m.textContent = '測試中…';
-      try { const c = await getJSON(apiBase() + '/api/chain'); m.textContent = `連線成功：${c.rows?.length || 0} 個履約價，來源 ${c.source || '後端'}。` }
+      try { const c = await getJSON(apiBase() + '/api/chain'); m.textContent = `連線成功：${c.rows?.length || 0} 個履約價，來源 ${c.source || '後端'}${c.live === false ? '（群益即時報價尚未連上，先顯示盤後）' : ''}。` }
       catch (e) { m.textContent = '連不上：' + (e.name === 'AbortError' ? '逾時' : e.message) + '。請確認後端有開、網址與密碼正確。' }
       S.cfg = old;
     };

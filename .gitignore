@@ -1,1 +1,4 @@
 __pycache__/
+backend/config.json
+backend/data/
+backend/*.log

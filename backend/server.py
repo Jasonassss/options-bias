@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""options-bias 本機後端：靜態網頁 + 群益 API 即時報價轉接。
+
+為什麼要後端：GitHub Pages 是靜態網站，連不了群益 SKCOM（Windows COM 元件，
+需要帳密登入與憑證）。後端跑在使用者自己的 Windows 電腦上：
+  網頁（Pages 或後端同源）→ 本機後端 → 群益 API → 即時報價
+後端沒開或群益沒連上時，網頁自動退回期交所盤後資料並標示來源。
+
+用法（Windows）：
+  1. 複製 config.example.json 為 config.json，填群益帳密（此檔已 gitignore）
+  2. pip install comtypes pywin32（位元數要與 SKCOM 元件一致，建議 64 位元）
+  3. python server.py        # 或雙擊 run_backend.bat
+  4. 網頁「⚙ 設定」後端網址填 http://127.0.0.1:8765
+     （手機要用：電腦與手機同網段，填 http://<電腦區網IP>:8765，
+      並把 config 的 host 改 0.0.0.0、務必設 token）
+
+只用 Python 標準函式庫（群益轉接層除外），Linux 也能跑 mock/盤後模式測試。
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import sys
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from capital_adapter import (CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
+                             chain_root, merge_live_chain, option_code)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DOCS = os.path.join(ROOT, "docs")
+TW = dt.timezone(dt.timedelta(hours=8))
+
+
+def load_config(path):
+    cfg = {"host": "127.0.0.1", "port": 8765, "token": "", "mode": "capital",
+           "capital_id": "", "capital_password": "", "tx_code": "TX00",
+           "option_code_template": "{root}{strike}{month_code}{year_digit}"}
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            cfg.update(json.load(f))
+    cfg["token"] = os.environ.get("TXO_TOKEN", cfg["token"])
+    return cfg
+
+
+def read_json(path, default=None):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:  # noqa: BLE001
+        return default
+
+
+class Backend:
+    def __init__(self, cfg):
+        self.cfg = cfg
+        self.store = QuoteStore()
+        self.template = cfg["option_code_template"]
+
+    def eod_chain(self):
+        return read_json(os.path.join(DOCS, "data", "chain.json"), {"rows": []})
+
+    def start_adapter(self):
+        mode = self.cfg.get("mode", "capital")
+        chain = self.eod_chain()
+        if mode == "mock":
+            MockAdapter(self.store, chain, self.template).start()
+        elif mode == "off":
+            self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
+        else:
+            root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
+            codes = [self.cfg["tx_code"]] + [
+                option_code(root, r["k"], expiry, side, self.template)
+                for r in chain.get("rows", []) for side in ("c", "p")]
+            CapitalAdapter(self.store, self.cfg, codes).start()
+
+    def chain(self):
+        out = merge_live_chain(self.eod_chain(), self.store, self.template,
+                               self.cfg["tx_code"])
+        if self.cfg.get("mode") == "mock" and out["live"]:
+            out["demo"] = True
+            out["source"] = "示範報價（後端 mock，不是真實行情）"
+        out["backend_status"] = dict(self.store.status)
+        return out
+
+    def market(self):
+        m = read_json(os.path.join(DOCS, "data", "market.json"), {})
+        tx = self.store.get(self.cfg["tx_code"])
+        if tx and tx.get("price") and m.get("kline"):
+            today = dt.datetime.now(TW).date().isoformat()
+            k = m["kline"]
+            if k[-1]["d"] < today:
+                k.append({"d": today, "o": tx["price"], "h": tx["price"],
+                          "l": tx["price"], "c": tx["price"], "v": tx.get("vol") or 0,
+                          "live": True})
+            else:
+                b = k[-1]
+                b["c"] = tx["price"]
+                b["h"] = max(b["h"], tx["price"])
+                b["l"] = min(b["l"], tx["price"])
+                b["live"] = True
+            m["source"] = ("示範報價（後端 mock）＋期交所盤後籌碼" if self.cfg.get("mode") == "mock"
+                           else "群益 API 即時報價（本機後端）＋期交所盤後籌碼")
+            m["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        return m
+
+
+def make_handler(backend):
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, directory=DOCS, **kw)
+
+        def log_message(self, fmt, *args):
+            sys.stderr.write("[backend] " + (fmt % args) + "\n")
+
+        def _cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+
+        def _json(self, obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self._cors()
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _authed(self):
+            tok = backend.cfg.get("token") or ""
+            return not tok or self.headers.get("Authorization") == "Bearer " + tok
+
+        def do_OPTIONS(self):
+            self.send_response(204)
+            self._cors()
+            self.end_headers()
+
+        def do_GET(self):
+            path = urlparse(self.path).path
+            if path == "/api/health":
+                return self._json({"ok": True, "mode": backend.cfg.get("mode"),
+                                   "capital": backend.store.status})
+            if path.startswith("/api/") and not self._authed():
+                return self._json({"error": "unauthorized"}, 401)
+            if path == "/api/chain":
+                return self._json(backend.chain())
+            if path == "/api/market":
+                return self._json(backend.market())
+            if path == "/api/quote":
+                return self._json({"quotes": backend.store.snapshot(),
+                                   "status": backend.store.status})
+            if path == "/api/vix":
+                m = read_json(os.path.join(DOCS, "data", "market.json"), {})
+                return self._json({"vix": m.get("vix", [])})
+            if path == "/api/account":
+                return self._json({"error": "帳戶查詢未啟用（只讀行情，不下單）"}, 404)
+            m = re.fullmatch(r"/api/store/([a-z0-9_-]+)", path)
+            if m:
+                data = read_json(os.path.join(HERE, "data", m.group(1) + ".json"), [])
+                return self._json(data)
+            if path.startswith("/api/"):
+                return self._json({"error": "not found"}, 404)
+            return super().do_GET()
+
+        def do_PUT(self):
+            path = urlparse(self.path).path
+            m = re.fullmatch(r"/api/store/([a-z0-9_-]+)", path)
+            if not m:
+                return self._json({"error": "not found"}, 404)
+            if not self._authed():
+                return self._json({"error": "unauthorized"}, 401)
+            try:
+                items = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                assert isinstance(items, list)
+            except Exception:  # noqa: BLE001
+                return self._json({"error": "body 必須是 JSON 陣列"}, 400)
+            os.makedirs(os.path.join(HERE, "data"), exist_ok=True)
+            with open(os.path.join(HERE, "data", m.group(1) + ".json"), "w",
+                      encoding="utf-8") as f:
+                json.dump(items, f, ensure_ascii=False)
+            return self._json({"ok": True, "count": len(items)})
+
+    return Handler
+
+
+def main():
+    ap = argparse.ArgumentParser(description="options-bias 本機後端（群益 API 轉接）")
+    ap.add_argument("--config", default=os.path.join(HERE, "config.json"))
+    ap.add_argument("--mode", choices=["capital", "mock", "off"],
+                    help="覆寫 config 的 mode（mock=示範報價，只供測試）")
+    ap.add_argument("--port", type=int)
+    a = ap.parse_args()
+    cfg = load_config(a.config)
+    if a.mode:
+        cfg["mode"] = a.mode
+    if a.port:
+        cfg["port"] = a.port
+    backend = Backend(cfg)
+    backend.start_adapter()
+    srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(backend))
+    print(f"後端啟動：http://{cfg['host']}:{cfg['port']}  mode={cfg['mode']}")
+    print(f"群益狀態：{backend.store.status['detail']}")
+    print("網頁「⚙ 設定」後端網址填上面這個網址；Ctrl+C 結束。")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
