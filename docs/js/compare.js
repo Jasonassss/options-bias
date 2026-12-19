@@ -14,7 +14,7 @@
     return [...K.keys()].sort().map(d => {
       const k = K.get(d), px = k.ns ?? k.s ?? k.c, close = k.nc ?? k.c, sp = T.get(d);
       return { d, px, nm: k.nm, fut: F.get(d), call: O.get(d)?.call, put: O.get(d)?.put,
-               basis: sp != null && close != null ? Math.round((close - sp) * 10) / 10 : null, spot: sp };
+               basis: sp != null && px != null ? Math.round((px - sp) * 10) / 10 : null, spot: sp };
     }).map((r, i, a) => (r.settleDay = !!(r.nm && a[i + 1]?.nm && a[i + 1].nm !== r.nm), r));
   }
 
@@ -90,7 +90,7 @@
 
 <section class="sec cmp-p"><h2>期現貨價差：${r.basis == null ? '–' : `<span class="${cls(r.basis)}">${sg(r.basis)} 點</span>${r.basis < 0 ? '（逆價差）' : '（正價差）'}`}</h2>
 ${hasSpot ? `<div class="chart" data-p="3">${panel(R, { key: 'basis', bars: true, fmt: v => sg(Math.round(v)) }, W)}</div>` : '<p class="muted">加權指數還沒抓到，下次更新後就會出現。</p>'}
-<p class="muted">台指期近月收盤 − 加權指數收盤。<b>紅柱正價差</b>＝期貨比現貨貴，市場願意付溢價押漲，偏樂觀；<b>綠柱逆價差</b>＝期貨比現貨便宜，偏保守或避險多。逆價差擴大常出現在急跌、恐慌時；除息旺季（6～9 月）期貨會自然逆價差，那段要打折看。</p></section>
+<p class="muted">台指期近月結算價 − 加權指數收盤。<b>紅柱正價差</b>＝期貨比現貨貴，市場願意付溢價押漲，偏樂觀；<b>綠柱逆價差</b>＝期貨比現貨便宜，偏保守或避險多。逆價差擴大常出現在急跌、恐慌時；除息旺季（6～9 月）期貨會自然逆價差，那段要打折看。</p></section>
 
 <section class="sec"><h2>${r.d} 白話總結</h2><ul class="cmp-why">
 <li>${dpx == null ? '' : `台指期${dpx >= 0 ? '上漲' : '下跌'} ${n(Math.abs(dpx))} 點。`}${sync.replace(/<\/?b>/g, '')}</li>
