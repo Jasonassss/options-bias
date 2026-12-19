@@ -33,6 +33,7 @@
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
     return `<section class="hero"><h1 class="${cls(ch)}">${head}</h1><p>${sub}</p></section>
+${typeof Turn !== 'undefined' ? Turn.ovCard() : ''}
 <div class="kpis">
 ${kpi('ov-press', '上方壓力', sum.maxC ? n(sum.maxC.k) : '–', sum.maxC ? `買權未平倉 ${n(sum.maxC.oi)} 口` : '無資料')}
 ${kpi('ov-supp', '下方支撐', sum.maxP ? n(sum.maxP.k) : '–', sum.maxP ? `賣權未平倉 ${n(sum.maxP.oi)} 口` : '無資料')}

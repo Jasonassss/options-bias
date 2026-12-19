@@ -52,7 +52,7 @@ body:not([data-route=tquote]) .tqb{display:none}
 </style>
 <header>
 <nav class="top scroll" id="nav">
-  <button data-m="ov"><b>① 總覽</b><small>訊號・法人多空・期權對照・結算</small></button>
+  <button data-m="ov"><b>① 總覽</b><small>轉折警示・訊號・法人多空・結算</small></button>
   <button data-m="k"><b>② K 線</b><small>交易計畫・成本・期貨籌碼</small></button>
   <button data-m="op" class="on"><b>③ 選擇權</b><small>T 字・VIX・末日・Gamma・莊家</small></button>
   <button data-m="sig"><b>④ 訊號驗證</b><small>排行榜・模擬單驗證・規則明細</small></button>
@@ -164,6 +164,8 @@ body[data-route=bias] main{overflow:auto}.bframe{display:block;width:100%;border
 .sec h2{font-size:17px;margin:0 0 8px}
 .sec p{margin:6px 0}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:0 10px}
+table.mini{border-collapse:collapse;font-size:13px;width:100%}table.mini td,table.mini th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left}
+.sec.turn{border-color:#6a5a2c}
 .sigs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
 .sig{background:#251e20;border-radius:8px;padding:8px 10px}
 .sig div{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -263,9 +265,10 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/calc.js"></script>
-<script src="js/core.js?v=3"></script>
+<script src="js/core.js?v=4"></script>
 <script src="js/tquote.js"></script>
-<script src="js/pages.js"></script>
+<script src="js/pages.js?v=2"></script>
+<script src="js/turn.js?v=1"></script>
 <script src="js/vol.js"></script>
 <script src="js/compare.js?v=3"></script>
 <script src="js/kchart.js?v=4"></script>

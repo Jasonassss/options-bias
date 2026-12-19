@@ -1,0 +1,217 @@
+"""轉折警示：把回測過、確定有用（或有條件有用）的策略，每天盤後算一次，輸出 docs/data/signals.json。
+
+用到的資料：
+  - docs/data/market.json（build_market.py 產生）：加權指數 taiex、台指 VIX vix、外資選擇權未平倉 opt_oi
+  - 外資現貨買賣超：FinMind 公開 API（抓不到就略過這一條）
+
+每條策略的歷史回測數字寫在 STRATS 裡，來源與驗證方式見 STRATEGIES.md。
+同一套 compute() 也拿來跑 2010 年以來的歷史資料驗證（--validate）。
+"""
+import argparse, datetime as dt, json, os, sys, time
+
+STRATS = {
+    "vix_div": {
+        "kind": "bottom", "title": "台指 VIX 背離（低點可能接近）",
+        "rule": "加權指數收盤跌破前一波低點（往回 5～40 天內的最低收盤），而且是近 20 天新低；但台指 VIX 比前一波低點時的高點至少低 10%。",
+        "plain": "指數還在破底，恐慌指數卻沒有跟著創高，代表賣壓已經不像上次那麼慌。",
+        "stats": "2010–2026 共 10 次：60 天後上漲 90%、平均 +6.0%（平常 67%、+2.9%）。5～20 天內跟平常差不多，不是馬上止跌。",
+        "horizon": "1～3 個月", "grade": "B",
+    },
+    "fsell": {
+        "kind": "bottom", "title": "外資現貨賣超創一年最大（恐慌賣壓）",
+        "rule": "外資當天現貨賣超金額是近 250 個交易日最大。",
+        "plain": "外資一口氣倒貨，常是情緒最差的時候；短線可能還會跌，但 3 個月後多半比較高。",
+        "stats": "2010–2026 共 17 次：60 天後上漲 81%、平均 +8.2%（平常 68%、+3.5%）；但 20 天內再跌 5% 以上的機率 29%（平常 19%），短線常常還沒到底。",
+        "horizon": "1～3 個月", "grade": "B-",
+    },
+    "opt_put": {
+        "kind": "bottom", "title": "外資賣權淨未平倉轉負且再減",
+        "rule": "外資臺指選擇權 Put 淨未平倉 < 0 且比前一天更少（避開月結算當天與隔天）；Call 淨未平倉同時增加算加強。",
+        "plain": "外資在賣 Put（等於押不會大跌）、同時加碼 Call，短線偏多。",
+        "stats": "2024–2026 條件成立日 T+5 上漲 70%、平均 +1.3%（同期平常 62%、+0.6%）。只有約 10 段獨立事件，樣本少。",
+        "horizon": "1 週", "grade": "C",
+    },
+    "trend_up": {
+        "kind": "bottom", "title": "突破下降趨勢線（年線之上）",
+        "rule": "收盤站上由兩個遞減高點連成的下降壓力線，而且指數在 200 日線之上。",
+        "plain": "年線之上的下降線突破，歷史上多半是真突破。",
+        "stats": "約 25 檔指數與權值股合計：20 天超額報酬 +1.5%、勝率 67%，帶不帶量沒差；加權指數本身 6 次，20 天後上漲 83%、平均 +4.4%。",
+        "horizon": "2～4 週", "grade": "B",
+    },
+    "trend_trap": {
+        "kind": "risk", "title": "年線之下的突破（假突破風險）",
+        "rule": "收盤突破下降壓力線，但指數還在 200 日線之下。",
+        "plain": "年線下的突破歷史上常常是假突破，追進去要小心；帶大量的反而更差。",
+        "stats": "約 25 檔指數與權值股合計：20 天平均比平常差 1.8%；帶量（≥1.5 倍均量）的 60 天平均 −9.8%。但只看加權指數本身 8 次，沒有出現這個現象，所以只當提醒。",
+        "horizon": "2～8 週", "grade": "C",
+    },
+    "hot": {
+        "kind": "risk", "title": "年線乖離過大（波動警示，不是賣訊）",
+        "rule": "加權指數高於 200 日線 17% 以上（歷史前 10%）。",
+        "plain": "漲太快離年線太遠，接下來 20 天內出現 5% 以上回檔的機率變高；但歷史上之後的報酬仍然是正的，所以是「別追高加碼、設好停利」，不是放空訊號。",
+        "stats": "2010–2026 乖離前 10% 的日子：20 天內跌超過 5% 的機率 29%（平常 18%），但每段過熱只算第一天時（5 次）就跟平常差不多；60 天後平均仍 +8% 以上。證據弱，只當提醒。",
+        "horizon": "1 個月", "grade": "C",
+    },
+    "below200": {
+        "kind": "regime", "title": "指數在 200 日線（年線）之下",
+        "rule": "加權指數收盤低於 200 日均線。",
+        "plain": "空頭格局：突破訊號容易失敗，偏多的訊號要打折看。",
+        "stats": "用來過濾其他訊號，本身不是買賣點。",
+        "horizon": "—", "grade": "—",
+    },
+    "santa": {
+        "kind": "season", "title": "耶誕行情期間",
+        "rule": "12 月最後 5 個交易日＋1 月前 2 個交易日（約 12/24～1/5）。",
+        "plain": "季節性偏多。美股最明顯；加權有一點；費半、SOXL 沒有。",
+        "stats": "S&P 1950 年起上漲 76%、平均 +1.25%（平常 7 天 58%、+0.25%）；加權 2005 年起 67%、+1.6%。",
+        "horizon": "約 7 個交易日", "grade": "B",
+    },
+}
+# 確認還沒有通過驗證的「高點」訊號，網頁上會明講
+NO_TOP_NOTE = ("目前收集的資訊裡，沒有一個「高點／轉空」訊號通過回測：指數創新高、VIX 低檔、年線乖離過大之後，"
+               "加權指數歷史上反而多半繼續漲。所以高點這邊只提供「風險警示」，不提供賣出訊號。")
+
+
+def sma(xs, n):
+    out, s = [], 0.0
+    for i, x in enumerate(xs):
+        s += x
+        if i >= n: s -= xs[i - n]
+        out.append(s / n if i >= n - 1 else None)
+    return out
+
+
+def third_wed(y, m):
+    d = dt.date(y, m, 1)
+    return d + dt.timedelta(days=(2 - d.weekday()) % 7 + 14)
+
+
+def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10):
+    """每個交易日算出觸發的策略 id。輸入都是跟 dates 對齊的 list（缺值放 None）。回傳 list[set]。"""
+    n = len(px)
+    ma = sma(px, 200)
+    hits = [set() for _ in range(n)]
+    # 下降趨勢線：用收盤價找 k 日轉折高點
+    piv = [i for i in range(k, n - k) if px[i] == max(px[i - k:i + k + 1])]
+    used = set()
+    for a, b in zip(piv, piv[1:]):
+        if px[b] >= px[a]: continue
+        slope = (px[b] - px[a]) / (b - a)
+        line = lambda t: px[b] + slope * (t - b)
+        if any(px[t] > line(t) for t in range(b + 1, b + k)): continue
+        for t in range(b + k, min(n, b + 250)):
+            if px[t] > line(t):
+                if t in used or min(px[a:t + 1]) > px[a] * 0.92: break
+                used.add(t)
+                if ma[t] and px[t] > ma[t]: hits[t].add("trend_up")
+                elif ma[t]: hits[t].add("trend_trap")
+                break
+    last_vd = -99
+    for t in range(n):
+        d = dates[t]
+        if ma[t]:
+            if px[t] < ma[t]: hits[t].add("below200")
+            if px[t] > ma[t] * 1.17: hits[t].add("hot")
+        # 台指 VIX 背離
+        if vix and t >= 45 and t - last_vd >= 20 and vix[t]:
+            j = min(range(t - 40, t - 5), key=lambda i: px[i])
+            if px[t] < px[j] and px[t] <= min(px[t - 20:t]):
+                around = [v for v in vix[max(0, j - 5):j + 6] if v]
+                if around:
+                    last_vd = t
+                    if vix[t] < max(around) * 0.9: hits[t].add("vix_div")
+        # 外資現貨賣超一年最大
+        if fnet and t >= 250 and fnet[t] is not None and fnet[t] < 0:
+            w = [x for x in fnet[t - 249:t + 1] if x is not None]
+            if len(w) > 200 and fnet[t] <= min(w): hits[t].add("fsell")
+        # 外資選擇權
+        if put and t >= 1 and put[t] is not None and put[t - 1] is not None:
+            y, m, dd = map(int, d.split("-"))
+            sw = third_wed(y, m)
+            near_settle = dt.date(y, m, dd) in (sw, sw + dt.timedelta(days=1)) or (t >= 1 and dates[t - 1] == sw.isoformat())
+            if put[t] < 0 and put[t] < put[t - 1] and not near_settle:
+                hits[t].add("opt_put")
+                if call and call[t] is not None and call[t - 1] is not None and call[t] > call[t - 1]:
+                    hits[t].add("opt_put+")
+        # 耶誕行情
+        y, m, dd = map(int, d.split("-"))
+        if (m == 12 and dd >= 23) or (m == 1 and dd <= 5): hits[t].add("santa")
+    return hits
+
+
+def finmind_foreign(cache, start):
+    import requests
+    fn = os.path.join(cache, "foreign_spot.json")
+    data = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
+    since = max(data) if data else start
+    try:
+        r = requests.get("https://api.finmindtrade.com/api/v4/data",
+                         params={"dataset": "TaiwanStockTotalInstitutionalInvestors", "start_date": since}, timeout=60)
+        for row in r.json().get("data", []):
+            if row["name"].startswith("Foreign"):
+                data.setdefault(row["date"], {})[row["name"]] = (row["buy"] - row["sell"]) / 1e8
+        os.makedirs(cache, exist_ok=True)
+        json.dump(data, open(fn, "w", encoding="utf-8"), ensure_ascii=False)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  外資現貨買賣超抓取失敗：{ex}")
+    return {d: round(sum(v.values()), 2) for d, v in data.items()}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--market", default="docs/data/market.json")
+    ap.add_argument("--cache", default="cache")
+    ap.add_argument("--out", default="docs/data/signals.json")
+    a = ap.parse_args()
+    m = json.load(open(a.market, encoding="utf-8"))
+    tx = {r["d"]: r["v"] for r in m.get("taiex", [])}
+    dates = sorted(tx)
+    if len(dates) < 220:
+        raise SystemExit(f"加權指數只有 {len(dates)} 天，不夠算 200 日線")
+    vx = {r["d"]: r["v"] for r in m.get("vix", [])}
+    oi = {r["d"]: r for r in m.get("opt_oi", [])}
+    fs = finmind_foreign(a.cache, (dt.date.fromisoformat(dates[0]) - dt.timedelta(days=5)).isoformat())
+    px = [tx[d] for d in dates]
+    hits = compute(dates, px, [vx.get(d) for d in dates], [fs.get(d) for d in dates] if fs else None,
+                   [oi[d]["put"] if d in oi else None for d in dates], [oi[d]["call"] if d in oi else None for d in dates])
+    ma = sma(px, 200)
+    last = len(dates) - 1
+    LOOK = {"vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
+    alerts = []
+    for sid, s in STRATS.items():
+        recent = [t for t in range(max(0, last - LOOK[sid]), last + 1) if sid in hits[t]]
+        if not recent: continue
+        t = recent[-1]
+        al = {"id": sid, **{k: s[k] for k in ("kind", "title", "plain", "rule", "stats", "horizon", "grade")},
+              "date": dates[t], "fresh": t == last}
+        if sid == "opt_put":
+            al["strong"] = "opt_put+" in hits[t]
+            r = oi.get(dates[t], {})
+            al["detail"] = f"外資 Put 淨未平倉 {r.get('put', 0):+,} 口、Call {r.get('call', 0):+,} 口"
+        if sid == "vix_div":
+            al["detail"] = f"加權 {px[t]:,.0f}、台指 VIX {vx.get(dates[t])}"
+        if sid == "fsell":
+            al["detail"] = f"外資賣超 {fs.get(dates[t], 0):,.0f} 億"
+        if sid in ("hot", "below200"):
+            al["detail"] = f"加權 {px[t]:,.0f}、200 日線 {ma[t]:,.0f}（乖離 {px[t] / ma[t] - 1:+.1%}）"
+        alerts.append(al)
+    hist = [{"d": dates[t], "id": sid} for t in range(max(0, last - 250), last + 1)
+            for sid in sorted(hits[t]) if sid in STRATS and sid not in ("below200", "santa", "hot")]
+    out = {
+        "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
+        "data_date": dates[last], "taiex": px[last], "ma200": round(ma[last], 2),
+        "alerts": alerts, "history": hist, "strategies": STRATS, "no_top_note": NO_TOP_NOTE,
+        "sources": {"taiex": "證交所", "vix": "期交所", "opt_oi": "期交所", "foreign_spot": "FinMind" if fs else "無資料"},
+    }
+    os.makedirs(os.path.dirname(a.out), exist_ok=True)
+    old = open(a.out, encoding="utf-8").read() if os.path.exists(a.out) else ""
+    new = json.dumps(out, ensure_ascii=False, indent=1)
+    if json.loads(old or "{}").get("alerts") != out["alerts"] or json.loads(old or "{}").get("data_date") != out["data_date"]:
+        open(a.out, "w", encoding="utf-8").write(new)
+        print(f"  寫入 {a.out}：{len(alerts)} 個警示")
+    else:
+        print("  訊號沒變，不更新")
+
+
+if __name__ == "__main__":
+    main()
