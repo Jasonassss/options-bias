@@ -208,8 +208,8 @@ HTML = r"""<!DOCTYPE html>
  </div>
 </div>
 <div class="tiles">
- <div class="tile"><div class="lb">最新自營商波段差額</div><div class="v" id="t1"></div><div class="ft">看漲 / 看不漲</div></div>
- <div class="tile"><div class="lb">最新外資波段差額</div><div class="v" id="t2"></div><div class="ft">看漲 / 看不漲</div></div>
+ <div class="tile"><div class="lb">最新自營商波段差額</div><div class="v" id="t1"></div><div class="ft">看漲 / 看不漲<br><span id="p1"></span></div></div>
+ <div class="tile"><div class="lb">最新外資波段差額</div><div class="v" id="t2"></div><div class="ft">看漲 / 看不漲<br><span id="p2"></span></div></div>
  <div class="tile"><div class="lb">區間自營商平均</div><div class="v" id="t3"></div><div class="ft">0 軸以上偏多，以下偏空</div></div>
 </div>
 <div class="card"><h2>行情判斷</h2>
@@ -342,6 +342,13 @@ const chart = new Chart($('c'), {
 
 function wan(v){ const a=Math.abs(v)*1000; return (v<0?'負 ':'')+(a>=1e8?(a/1e8).toFixed(1)+' 億':Math.round(a/1e4).toLocaleString()+' 萬')+'元'; }
 function pct(arr,v){ const s=[...arr].sort((a,b)=>a-b); let k=0; while(k<s.length&&s[k]<=v)k++; return Math.round(k/s.length*100); }
+// 百分位（小數一位）：區間內數值 <= 目前值的天數比例，看部位在歷史區間的位置
+function pctile(vals,v){ return (vals.filter(x=>x<=v).length/vals.length*100).toFixed(1); }
+function showPct(id,who,endIdx){
+  const arr=S[who].slice(0,endIdx+1), v=arr[arr.length-1], yr=ALL[endIdx].slice(0,4);
+  const ytd=arr.filter((_,i)=>ALL[i].slice(0,4)===yr);
+  $(id).textContent='百分位：今年 '+pctile(ytd,v)+' · '+ALL[0].slice(0,4)+'年以來 '+pctile(arr,v);
+}
 function describe(name, arr, dates){
   if(!arr.length) return '';
   const v=arr[arr.length-1], n=arr.length;
@@ -419,6 +426,7 @@ function render(){
   chart.update();
   $('sub').textContent = `${ALL[idx0]} 到 ${ALL[idx1]}，共 ${idx1-idx0+1} 個交易日`;
   setV('t1', dl[dl.length-1]); setV('t2', fl[fl.length-1]);
+  showPct('p1','自營商',idx1); showPct('p2','外資',idx1);
   setV('t3', dl.reduce((a,b)=>a+b,0)/dl.length);
   $('verdict').innerHTML = verdict(dl, fl, sl(ALL));
   judge(dl, fl, sl(ALL));
