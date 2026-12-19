@@ -31,6 +31,13 @@ STRATS = {
         "stats": "2024–2026 條件成立日 T+5 上漲 70%、平均 +1.3%（同期平常 62%、+0.6%）。只有約 10 段獨立事件，樣本少。",
         "horizon": "1 週", "grade": "C",
     },
+    "retail_short": {
+        "kind": "bottom", "title": "小台散戶多空比偏空到極端",
+        "rule": "小台指散戶淨部位（＝ −三大法人淨未平倉 ÷ 全市場未平倉）落在近 250 天最低的 20%。",
+        "plain": "散戶一面倒做空時，反向來看常是低點附近；散戶一面倒做多時則沒有參考價值。",
+        "stats": "2024–2026：之後 20 天上漲 76%、平均 +4.6%（同期平常 66%、+2.1%）。散戶極端偏多時跟平常一樣，不能當高點訊號。只有 3 年資料。",
+        "horizon": "2～4 週", "grade": "C",
+    },
     "trend_up": {
         "kind": "bottom", "title": "突破下降趨勢線（年線之上）",
         "rule": "收盤站上由兩個遞減高點連成的下降壓力線，而且指數在 200 日線之上。",
@@ -86,7 +93,7 @@ def third_wed(y, m):
     return d + dt.timedelta(days=(2 - d.weekday()) % 7 + 14)
 
 
-def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10):
+def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10, retail=None):
     """每個交易日算出觸發的策略 id。輸入都是跟 dates 對齊的 list（缺值放 None）。回傳 list[set]。"""
     n = len(px)
     ma = sma(px, 200)
@@ -133,6 +140,10 @@ def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10):
                 hits[t].add("opt_put")
                 if call and call[t] is not None and call[t - 1] is not None and call[t] > call[t - 1]:
                     hits[t].add("opt_put+")
+        # 小台散戶多空比極端偏空
+        if retail and retail[t] is not None:
+            w = [x for x in retail[max(0, t - 249):t + 1] if x is not None]
+            if len(w) >= 120 and sum(x < retail[t] for x in w) / len(w) <= 0.2: hits[t].add("retail_short")
         # 耶誕行情
         y, m, dd = map(int, d.split("-"))
         if (m == 12 and dd >= 23) or (m == 1 and dd <= 5): hits[t].add("santa")
@@ -157,6 +168,31 @@ def finmind_foreign(cache, start):
     return {d: round(sum(v.values()), 2) for d, v in data.items()}
 
 
+def mtx_retail(cache, start, today):
+    """小台指散戶淨部位比例（%）＝ −三大法人淨未平倉 ÷ 全市場未平倉（日盤各月合計）。"""
+    import build_market as BM
+    q = lambda s, e: {"queryStartDate": f"{s:%Y/%m/%d}", "queryEndDate": f"{e:%Y/%m/%d}"}
+    T = BM.monthly("fut_MTX", "/cht/3/futDataDown", lambda s, e: {"down_type": "1", "commodity_id": "MTX", "commodity_id2": "", **q(s, e)}, start, today, cache, today, must="契約")
+    I = BM.monthly("inst_MXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "MXF"}, start, today, cache, today, must="身份別")
+    oi, inst = {}, {}
+    for t in T:
+        rows, H = BM.rows_of(t)
+        if "未沖銷契約數" not in H: continue
+        for r in rows:
+            if len(r) < len(H) - 2 or r[H["契約"]].strip() != "MTX" or r[H["交易時段"]].strip() != "一般": continue
+            v = BM.num(r[H["未沖銷契約數"]])
+            if v: d = BM.iso(r[H["交易日期"]]); oi[d] = oi.get(d, 0) + v
+    for t in I:
+        rows, H = BM.rows_of(t)
+        c = next((i for h, i in H.items() if "未平倉" in h and "口數" in h and "淨額" in h), None)
+        if c is None: continue
+        for r in rows:
+            if len(r) <= c: continue
+            v = BM.num(r[c])
+            if v is not None: d = BM.iso(r[H["日期"]]); inst[d] = inst.get(d, 0) + v
+    return {d: round(-inst[d] / oi[d] * 100, 2) for d in oi if d in inst and oi[d]}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--market", default="docs/data/market.json")
@@ -172,11 +208,16 @@ def main():
     oi = {r["d"]: r for r in m.get("opt_oi", [])}
     fs = finmind_foreign(a.cache, (dt.date.fromisoformat(dates[0]) - dt.timedelta(days=5)).isoformat())
     px = [tx[d] for d in dates]
+    try:
+        rt = mtx_retail(a.cache, dt.date.fromisoformat(dates[0]), dt.date.fromisoformat(dates[-1]) + dt.timedelta(days=1))
+    except Exception as ex:  # noqa: BLE001
+        print(f"  小台散戶多空比失敗：{ex}"); rt = {}
     hits = compute(dates, px, [vx.get(d) for d in dates], [fs.get(d) for d in dates] if fs else None,
-                   [oi[d]["put"] if d in oi else None for d in dates], [oi[d]["call"] if d in oi else None for d in dates])
+                   [oi[d]["put"] if d in oi else None for d in dates], [oi[d]["call"] if d in oi else None for d in dates],
+                   retail=[rt.get(d) for d in dates] if rt else None)
     ma = sma(px, 200)
     last = len(dates) - 1
-    LOOK = {"vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
+    LOOK = {"retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
     alerts = []
     for sid, s in STRATS.items():
         recent = [t for t in range(max(0, last - LOOK[sid]), last + 1) if sid in hits[t]]
@@ -190,6 +231,8 @@ def main():
             al["detail"] = f"外資 Put 淨未平倉 {r.get('put', 0):+,} 口、Call {r.get('call', 0):+,} 口"
         if sid == "vix_div":
             al["detail"] = f"加權 {px[t]:,.0f}、台指 VIX {vx.get(dates[t])}"
+        if sid == "retail_short":
+            al["detail"] = f"小台散戶淨部位 {rt.get(dates[t], 0):+.1f}%"
         if sid == "fsell":
             al["detail"] = f"外資賣超 {fs.get(dates[t], 0):,.0f} 億"
         if sid in ("hot", "below200"):
@@ -201,7 +244,8 @@ def main():
         "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "data_date": dates[last], "taiex": px[last], "ma200": round(ma[last], 2),
         "alerts": alerts, "history": hist, "strategies": STRATS, "no_top_note": NO_TOP_NOTE,
-        "sources": {"taiex": "證交所", "vix": "期交所", "opt_oi": "期交所", "foreign_spot": "FinMind" if fs else "無資料"},
+        "sources": {"taiex": "證交所", "vix": "期交所", "opt_oi": "期交所", "foreign_spot": "FinMind" if fs else "無資料", "retail": "期交所" if rt else "無資料"},
+        "retail_now": rt.get(dates[last]) if rt else None,
     }
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     old = open(a.out, encoding="utf-8").read() if os.path.exists(a.out) else ""
