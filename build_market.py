@@ -64,8 +64,9 @@ def months(start, end):
         cur = nxt
 
 
-def monthly(kind, path, body, start, end, cache, today):
-    """依月份下載並快取；過去的月份有快取就不重抓。body(s, e) 回傳 POST 參數。"""
+def monthly(kind, path, body, start, end, cache, today, must="日期"):
+    """依月份下載並快取；過去的月份有快取就不重抓。body(s, e) 回傳 POST 參數。
+    must：正確的 CSV 第一行一定會有的欄名；期交所有時回 HTML 錯誤頁或「查無資料」，那種就不存。"""
     texts = []
     os.makedirs(cache, exist_ok=True)
     for s, e in months(start, end):
@@ -75,7 +76,10 @@ def monthly(kind, path, body, start, end, cache, today):
             texts.append(old)
             continue
         t = post(path, body(s, e))
-        if t and t.count("\n") > 1:
+        ok = bool(t) and must in t.split("\n", 1)[0] and t.count("\n") > 1
+        if t and not ok:
+            print(f"  {kind} {s:%Y-%m} 回應不是資料（{t[:80].strip()!r}），沿用快取")
+        if ok:
             with open(fn, "w", encoding="utf-8") as f:
                 f.write(t)
             texts.append(t)
@@ -116,6 +120,8 @@ def kline(texts):
     best = {}
     for t in texts:
         rows, H = rows_of(t)
+        if not all(k in H for k in ("交易日期", "契約", "到期月份(週別)", "收盤價", "成交量", "交易時段")):
+            continue
         for r in rows:
             if len(r) < len(H) - 2 or r[H["契約"]].strip() != "TX" or r[H["交易時段"]].strip() != "一般":
                 continue
@@ -136,6 +142,8 @@ def inst_fut(texts):
     out = {}
     for t in texts:
         rows, H = rows_of(t)
+        if not all(k in H for k in ("日期", "商品名稱", "身份別")):
+            continue
         c_net = next((i for h, i in H.items() if "未平倉" in h and "口數" in h and "淨額" in h), None)
         for r in rows:
             if c_net is None or len(r) <= c_net or "臺股期貨" not in r[H["商品名稱"]]:
@@ -151,6 +159,8 @@ def pcr(texts):
     out = {}
     for t in texts:
         rows, H = rows_of(t)
+        if "日期" not in H:
+            continue
         cv = next((i for h, i in H.items() if "成交量比率" in h), None)
         co = next((i for h, i in H.items() if "未平倉量比率" in h), None)
         for r in rows:
@@ -233,6 +243,9 @@ def chain(date, under, max_rows=61):
     if not t:
         return None
     rows, H = rows_of(t)
+    if not all(k in H for k in ("履約價", "買賣權", "收盤價", "結算價", "交易時段", "到期月份(週別)")):
+        print(f"  選擇權行情回應不是資料：{t[:80].strip()!r}")
+        return None
     c_exp = next((i for h, i in H.items() if "到期日" in h and "契約" in h), None)
     by = {}
     for r in rows:
@@ -295,16 +308,16 @@ def main():
     ap.add_argument("--cache", default="cache")
     ap.add_argument("--out", default="docs/data")
     a = ap.parse_args()
-    today = (dt.datetime.utcnow() + dt.timedelta(hours=8)).date()
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
     start = today - dt.timedelta(days=a.days)
     q = lambda s, e: {"queryStartDate": f"{s:%Y/%m/%d}", "queryEndDate": f"{e:%Y/%m/%d}"}
 
     print("台指期日 K")
-    K = kline(monthly("fut_TX", "/cht/3/futDataDown", lambda s, e: {"down_type": "1", "commodity_id": "TX", "commodity_id2": "", **q(s, e)}, start, today, a.cache, today))
+    K = kline(monthly("fut_TX", "/cht/3/futDataDown", lambda s, e: {"down_type": "1", "commodity_id": "TX", "commodity_id2": "", **q(s, e)}, start, today, a.cache, today, must="契約"))
     print("三大法人期貨")
-    F = inst_fut(monthly("inst_TXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "TXF"}, start, today, a.cache, today))
+    F = inst_fut(monthly("inst_TXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "TXF"}, start, today, a.cache, today, must="身份別"))
     print("P/C 比")
-    P = pcr(monthly("pcr", "/cht/3/pcRatioDown", q, start, today, a.cache, today))
+    P = pcr(monthly("pcr", "/cht/3/pcRatioDown", q, start, today, a.cache, today, must="比率"))
     print("台指 VIX")
     V = vix(a.cache, today)
     if not K:
