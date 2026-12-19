@@ -73,7 +73,7 @@ const Edge = (() => {
     const h = (p.history || []).slice().reverse().slice(0, 15);
     if (!h.length) return '<p class="muted">還沒有紀錄。</p>';
     return `<div class="scroll"><table class="mini"><tr><th>到期</th><th>時段</th><th>跌停價以下</th><th>成交最高</th><th>收盤最高買價</th></tr>${h.map(x =>
-      `<tr><td>${dd(x.exp)}</td><td>${x.sess === '夜盤' ? '前一晚夜盤' : '到期日日盤'}</td><td>${n(x.floor)} 以下 ${x.n} 檔</td><td class="${x.hi >= 5 ? 'r' : ''}"><b>${n(x.hi, 1)}</b> 點（${n(x.hi_k)}）</td><td>${n(x.bid, 1)}</td></tr>`).join('')}</table></div>`;
+      `<tr><td>${dd(x.exp)}</td><td>${x.sess === '夜盤' ? '前一晚夜盤' : '到期日日盤'}</td><td>${n(x.floor)} 以下 ${x.n} 檔</td><td class="${x.hi >= TH().x ? 'r' : ''}"><b>${n(x.hi, 1)}</b> 點（${n(x.hi_k)}）</td><td>${n(x.bid, 1)}</td></tr>`).join('')}</table></div>`;
   };
 
   const sessTxt = r => r.sess === '夜盤' ? `${dd(r.d)} 前一晚夜盤` : `${dd(r.d)} 日盤`;
