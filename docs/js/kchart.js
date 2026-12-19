@@ -10,6 +10,9 @@
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
   let pat = Object.assign({ cloud: true, ma50200: true, levels: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
+  // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
+  let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
+  const CHAN_COL = { up: '#ff8a3d', down: '#6c9cff', mid: '#9aa0a6' };
   const PAT_COL = { ma50: '#ff6b6b', ma200: '#4dd0e1', neck: '#f5c518', head: '#ff8a3d', left: '#c77dff', target: '#35d07f' };
   const cacheD = { d: null, m5: null, loading: {} };
 
@@ -83,7 +86,8 @@
       : (Math.max(...bars.slice(i - p + 1, i + 1).map(x => x.h)) + Math.min(...bars.slice(i - p + 1, i + 1).map(x => x.l))) / 2;
     const ten = bars.map((_, i) => mid(i, 9)), kij = bars.map((_, i) => mid(i, 26));
     const cloudA = bars.map((_, i) => i < 26 || ten[i - 26] == null || kij[i - 26] == null ? null : (ten[i - 26] + kij[i - 26]) / 2);
-    const cloudB = bars.map((_, i) => i < 26 ? null : mid(i - 26, 52));
+    const spanB = bars.map((_, i) => mid(i, 52));
+    const cloudB = bars.map((_, i) => i < 26 ? null : spanB[i - 26]);
     let cross = null;
     for (let i = 1; i < bars.length; i++) {
       if (ma50[i - 1] == null || ma200[i - 1] == null || ma50[i] == null || ma200[i] == null) continue;
@@ -91,7 +95,7 @@
       if (a > 0 && b <= 0) cross = { t: bars[i].t, type: '死亡交叉' };
       if (a < 0 && b >= 0) cross = { t: bars[i].t, type: '黃金交叉' };
     }
-    return { bars, ma50, ma200, kd, ten, kij, cloudA, cloudB, cross };
+    return { bars, ma50, ma200, kd, ten, kij, cloudA, cloudB, spanB, cross };
   }
   const addWeekdays = (iso, cnt) => {
     const d = new Date(iso + 'T00:00:00Z'); let left = cnt;
@@ -113,6 +117,82 @@
     const target = head && neck && head > neck ? neck - (head - neck) : null;
     return { left, head, neck, target };
   };
+
+  // ---------- 上升／下降通道（可動態調整） ----------
+  // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
+  // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
+  // 下降通道用前後半段各一個波段高點；另一軌距離取期間內價格離基準線的
+  // 90 百分位距離，避免單一極端值把通道撐太寬。這不是精準預測，只是把
+  // 「平行線」畫法變成可調整的工具。
+  function autoChannel(bars, mode) {
+    const avg = a => a.reduce((s, b) => s + b.c, 0) / a.length;
+    const dir = mode === 'up' || mode === 'down' ? mode
+      : (avg(bars.slice(-20)) >= avg(bars.slice(-90, -70)) ? 'up' : 'down');
+    const N = dir === 'up' ? 45 : 90;   // 上升通道看近段反彈低點，下降通道看較長波段高點
+    const w = bars.slice(-N), half = Math.floor(w.length / 2);
+    const pick = (arr, off, minIdx) => arr.reduce((m, b, i) => {
+      if (off + i < minIdx) return m;
+      const v = dir === 'up' ? b.l : b.h, mv = dir === 'up' ? m.b.l : m.b.h;
+      return (dir === 'up' ? v < mv : v > mv) ? { b, i: off + i } : m;
+    }, { b: arr[Math.max(0, minIdx - off)] || arr[0], i: Math.max(off, minIdx) });
+    const A = pick(w.slice(0, half), 0, 0);
+    const B = pick(w.slice(half), half, A.i + 20);   // 錨點至少隔 20 根，斜率才不會被相鄰極值扭曲
+    const pa = dir === 'up' ? A.b.l : A.b.h, pb = dir === 'up' ? B.b.l : B.b.h;
+    const slope = (pb - pa) / Math.max(1, B.i - A.i);
+    const dists = w.map((b, i) => (dir === 'up' ? b.h : b.l) - (pa + slope * (i - A.i)))
+      .map(v => dir === 'up' ? v : -v).sort((x, y) => x - y);
+    const width = Math.max(100, dists[Math.floor(dists.length * 0.75)] || 100);
+    return { mode: dir, a: { t: A.b.t, p: Math.round(pa) }, b: { t: B.b.t, p: Math.round(pb) },
+             offset: Math.round(dir === 'up' ? width : -width), auto: true };
+  }
+  const chanIdx = (bars, t) => { const i = bars.findIndex(b => b.t >= t); return i < 0 ? bars.length - 1 : i };
+  // 通道在第 gi 根（可為未來根數）的上下軌與中線
+  function channelAt(bars, ch, gi) {
+    const ai = chanIdx(bars, ch.a.t), bi = chanIdx(bars, ch.b.t);
+    const slope = (ch.b.p - ch.a.p) / Math.max(1, bi - ai);
+    const base = ch.a.p + slope * (gi - ai), other = base + ch.offset;
+    return { slope, base, upper: Math.max(base, other), lower: Math.min(base, other),
+             mid: (base + other) / 2, ai, bi };
+  }
+  function ensureChan(bars) {
+    if (!chan.a || !chan.b || chan.offset == null) {
+      const ac = autoChannel(bars, chan.mode);
+      chan = { ...chan, mode: ac.mode, a: ac.a, b: ac.b, offset: ac.offset };
+    }
+    return chan;
+  }
+  function channelSection(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1;
+    if (!L || bars.length < 90) return '';
+    ensureChan(bars);
+    const at = channelAt(bars, chan, i), fut = channelAt(bars, chan, i + 20);
+    const pos = (L.c - at.lower) / Math.max(1, at.upper - at.lower) * 100;
+    const dirTxt = at.slope > 0 ? '上升通道' : at.slope < 0 ? '下降通道' : '水平通道';
+    const state = pos > 100 ? '已突破上軌' : pos < 0 ? '已跌破下軌'
+      : pos >= 80 ? '接近上軌' : pos <= 20 ? '接近下軌' : '在通道中段';
+    return `<section class="sec" id="channel-ind"><h2>上升／下降通道（可動態調整）</h2>
+<p>目前是<b>${dirTxt}</b>（斜率 ${s(at.slope, 1)} 點／日），現價 <b>${n(L.c)}</b> 在通道
+<b>${pos.toFixed(0)}%</b> 位置（0%＝下軌、100%＝上軌），<b>${state}</b>。
+上軌 ${n(at.upper)}、中線 ${n(at.mid)}、下軌 ${n(at.lower)}；
+照目前斜率延伸 20 個交易日後，上軌約 ${n(fut.upper)}、下軌約 ${n(fut.lower)}（圖上已畫出延伸段）。
+通道只是把平行線畫法工具化，突破／跌破不代表一定續漲續跌。</p>
+<div class="seg"><span class="muted">自動抓</span>
+<button data-chan-auto="auto">自動方向</button><button data-chan-auto="up">上升通道</button>
+<button data-chan-auto="down">下降通道</button>
+<button data-chan-edit class="${chan.edit ? 'on' : ''}">拖曳調整：${chan.edit ? '開（拖圖上圓點）' : '關'}</button></div>
+<form class="form" id="chanForm"><div class="g3">
+<label>錨點 A 日期<input id="chanAt" type="date" max="${L.t}" value="${esc(chan.a.t)}"></label>
+<label>錨點 A 價位<input id="chanAp" type="number" inputmode="numeric" step="1" value="${Math.round(chan.a.p)}"></label>
+<label>錨點 B 日期<input id="chanBt" type="date" max="${L.t}" value="${esc(chan.b.t)}"></label>
+</div><div class="g3">
+<label>錨點 B 價位<input id="chanBp" type="number" inputmode="numeric" step="1" value="${Math.round(chan.b.p)}"></label>
+<label>斜率（點／日）<input id="chanSlope" type="number" inputmode="decimal" step="0.1" value="${at.slope.toFixed(1)}"></label>
+<label>通道寬度（點）<input id="chanWidth" type="number" inputmode="numeric" min="10" step="10" value="${Math.round(Math.abs(chan.offset))}"></label>
+</div>
+<div class="seg"><button type="submit" class="pri">套用調整</button>
+<span class="muted">改斜率會自動換算錨點 B 價位；設定存在這台裝置。開「拖曳調整」後，圖上 A／B 圓點改斜率與位置、另一軌圓點改寬度，拖的時候即時重繪；關閉時滑動 K 棒照常看價。</span></div></form>
+<ul class="cmp-why"><li><b>自動通道算法：</b>下降通道取最近 90 根、上升通道取最近 45 根，連前後半段波段高／低點（錨點至少隔 20 根），另一軌距離取期間 75 百分位距離。它只是初始值，趨勢轉折時要自己拖曳或重抓，不要當精準支撐壓力。</li></ul></section>`;
+  }
   function patternSection(ind) {
     const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1;
     if (!L || bars.length < 200) return `<section class="sec" id="pattern-ind"><h2>型態指標：50/200 日線・一目均衡・KD</h2><p class="muted">台指期日 K 不足 200 根，還算不出 200 日線。</p></section>`;
@@ -187,6 +267,7 @@ ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
 ${patternSection(ind)}
+${channelSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
@@ -207,6 +288,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.ma50}">50/200 日線</button>
 <button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.neck}">關鍵價位</button>
+<button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${CHAN_COL.down}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>`;
   }
   function bind(el) {
@@ -225,6 +307,26 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
       sv('txo.pattern.v1', pat); render(el);
     };
     el.querySelector('#patClear')?.addEventListener('click', () => { pat.left = pat.head = pat.neck = pat.fibStart = ''; sv('txo.pattern.v1', pat); render(el) });
+    el.querySelector('[data-chan-on]')?.addEventListener('click', () => { chan.on = !chan.on; sv('txo.channel.v1', chan); render(el) });
+    el.querySelectorAll('[data-chan-auto]').forEach(b => b.onclick = () => {
+      const ac = autoChannel(dailyBars(), b.dataset.chanAuto);
+      chan = { ...chan, on: true, mode: ac.mode, a: ac.a, b: ac.b, offset: ac.offset };
+      sv('txo.channel.v1', chan); render(el);
+    });
+    el.querySelector('[data-chan-edit]')?.addEventListener('click', () => { chan.edit = !chan.edit; chan.on = true; sv('txo.channel.v1', chan); render(el) });
+    const cf = el.querySelector('#chanForm');
+    if (cf) cf.onsubmit = e => {
+      e.preventDefault();
+      const bars = dailyBars(), at = el.querySelector('#chanAt').value, bt = el.querySelector('#chanBt').value;
+      const ap = +el.querySelector('#chanAp').value, slope = +el.querySelector('#chanSlope').value;
+      const width = Math.max(10, +el.querySelector('#chanWidth').value || 10);
+      const ai = chanIdx(bars, at), bi = chanIdx(bars, bt);
+      // 斜率欄位與錨點 B 價位連動：以斜率為準換算 B（使用者改哪個都一致）
+      const bp = Math.round(ap + slope * Math.max(1, bi - ai));
+      chan = { ...chan, on: true, a: { t: at, p: ap }, b: { t: bt, p: bp },
+               offset: (chan.offset < 0 ? -width : width), mode: slope >= 0 ? 'up' : 'down' };
+      sv('txo.channel.v1', chan); render(el);
+    };
     el.querySelector('[data-klast]')?.addEventListener('click', () => { st.off = 0; re() });
     const r = el.querySelector('#koff'); if (r) r.onchange = () => { st.off = +r.max - +r.value; re() };
   }
@@ -244,11 +346,17 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
       ...(showPat && pat.ma50200 ? [seg(ind.ma50), seg(ind.ma200)] : []),
       ...(showPat && pat.cloud ? [seg(ind.cloudA), seg(ind.cloudB)] : [])];
     const inView = shown.flat().filter(v => v != null);
+    // 通道與雲帶往未來延伸 20 根（雲帶未來值今天就已知：先行帶往後移 26 根）
+    const FUT = showPat && (chan.on || pat.cloud) ? 20 : 0;
+    const ch = showPat && chan.on ? ensureChan(ind.bars) : null;
+    const chanVals = ch ? [s0, s0 + k.length + FUT - 1].flatMap(gi => {
+      const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
+    }) : [];
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
     // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
-    const span = hi - lo; for (const v of [...inView, ...lines]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
+    const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
     const pad = (hi - lo) * .05; lo -= pad; hi += pad;
-    const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / k.length, x = i => i * bw + bw / 2;
+    const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / (k.length + FUT), x = i => i * bw + bw / 2;
     const vmax = Math.max(...k.map(b => b.v), 1), vy = v => H + VH - v / vmax * (VH - 6);
     let g = `<svg width="${W}" height="${H + VH + 18}" role="img" aria-label="台指期 K 線圖"><defs><clipPath id="kclip"><rect x="0" y="0" width="${W - padR}" height="${H}"/></clipPath></defs>`;
     for (const t of Chart.ticks(lo, hi, 5)) g += `<line x1="0" x2="${W - padR}" y1="${y(t)}" y2="${y(t)}" class="grid"/><text x="${W - padR + 4}" y="${y(t) + 4}" class="ax">${n(t)}</text>`;
@@ -262,7 +370,13 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     const path = (a, col, wd = 1.4, dash = '') => { const p = a.map((v, i) => v == null ? null : `${x(i).toFixed(1)},${y(v).toFixed(1)}`).filter(Boolean); return p.length > 1 ? `<polyline clip-path="url(#kclip)" points="${p.join(' ')}" fill="none" stroke="${col}" stroke-width="${wd}" ${dash}/>` : '' };
     if (showPat && pat.cloud) {
       // 雲帶：先行帶 A 在 B 上方填淡紅（偏多）、下方填淡綠（偏空），依台灣紅漲綠跌
-      const A = seg(ind.cloudA), B = seg(ind.cloudB); let run = [];
+      // 未來雲帶：gi 超過最後一根時，用 26 根前的轉換/基準/52 中點（今天已知的先行帶）
+      const cloudAt = gi => gi < ind.bars.length
+        ? [ind.cloudA[gi], ind.cloudB[gi]]
+        : [ind.ten[gi - 26] == null || ind.kij[gi - 26] == null ? null : (ind.ten[gi - 26] + ind.kij[gi - 26]) / 2,
+           ind.spanB[gi - 26]];
+      const AB = Array.from({ length: k.length + FUT }, (_, i) => cloudAt(s0 + i));
+      const A = AB.map(v => v[0]), B = AB.map(v => v[1]); let run = [];
       const flush = () => {
         if (run.length > 1) {
           const upCloud = A[run[0]] >= B[run[0]];
@@ -285,6 +399,38 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     if (showPat && pat.ma50200) g += path(seg(ind.ma50), PAT_COL.ma50, 1.8) + path(seg(ind.ma200), PAT_COL.ma200, 1.8);
     for (const [v, col, t] of patLines) if (v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     for (const p of plans) for (const [v, col, t] of [[p.entry, '#f5c518', '進場'], [p.stop, '#9aa0a6', '停損'], [p.target, '#ff8a3d', '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
+    let handles = [];
+    if (ch) {
+      const at0 = channelAt(ind.bars, ch, s0), col = at0.slope >= 0 ? CHAN_COL.up : CHAN_COL.down;
+      const rail = key => {
+        const pts = [];
+        for (let i = 0; i < k.length + FUT; i++) pts.push(`${x(i).toFixed(1)},${y(channelAt(ind.bars, ch, s0 + i)[key]).toFixed(1)}`);
+        return `<polyline clip-path="url(#kclip)" points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="${key === 'mid' ? 1 : 1.8}" ${key === 'mid' ? 'stroke-dasharray="4 4" opacity=".7"' : ''}/>`;
+      };
+      // 通道底色
+      const topPts = [], botPts = [];
+      for (let i = 0; i < k.length + FUT; i++) {
+        const at = channelAt(ind.bars, ch, s0 + i);
+        topPts.push(`${x(i).toFixed(1)},${y(at.upper).toFixed(1)}`);
+        botPts.unshift(`${x(i).toFixed(1)},${y(at.lower).toFixed(1)}`);
+      }
+      g += `<polygon clip-path="url(#kclip)" points="${[...topPts, ...botPts].join(' ')}" fill="${col}" opacity=".07"/>`;
+      g += rail('upper') + rail('lower') + rail('mid');
+      const atL = channelAt(ind.bars, ch, s0 + k.length - 1);
+      g += `<text x="${x(k.length - 1) - 4}" y="${y(atL.upper) - 4}" class="ax" text-anchor="end" fill="${col}">通道上軌 ${n(atL.upper)}</text>`;
+      g += `<text x="${x(k.length - 1) - 4}" y="${y(atL.lower) + 13}" class="ax" text-anchor="end" fill="${col}">下軌 ${n(atL.lower)}</text>`;
+      if (chan.edit) {
+        const ai = chanIdx(ind.bars, ch.a.t), bi = chanIdx(ind.bars, ch.b.t);
+        const wi = Math.min(s0 + k.length - 1, Math.max(s0, Math.round((ai + bi) / 2)));
+        const wat = channelAt(ind.bars, ch, wi);
+        handles = [
+          { type: 'a', x: x(ai - s0), y: y(ch.a.p), label: 'A' },
+          { type: 'b', x: x(bi - s0), y: y(ch.b.p), label: 'B' },
+          { type: 'w', x: x(wi - s0), y: y(wat.base + ch.offset), label: '寬' },
+        ].filter(hd => hd.x >= 0 && hd.x <= W - padR);
+        for (const hd of handles) g += `<circle cx="${hd.x}" cy="${hd.y}" r="11" fill="#1a1300" stroke="#f5c518" stroke-width="2"/><text x="${hd.x}" y="${hd.y + 4}" class="ax" text-anchor="middle" fill="#f5c518">${hd.label}</text>`;
+      }
+    }
     const Lb = k[k.length - 1];
     g += `<rect x="${W - padR + 1}" y="${y(Lb.c) - 9}" width="${padR - 2}" height="18" rx="3" fill="#f5c518"/><text x="${W - padR + 4}" y="${y(Lb.c) + 4}" class="ax" fill="#1a1300">${n(Lb.c)}</text>`;
     g += `<text x="0" y="${H + VH + 14}" class="ax">${lab(k[0])}</text><text x="${W - padR}" y="${H + VH + 14}" class="ax" text-anchor="end">${lab(Lb)}</text>`;
@@ -303,8 +449,47 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
         : '';
       $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COST_COL}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
     };
-    hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show);
+    drawCtx = { box, k, s0, mas, cost, plans, ind, bw, lo, hi, H, padT, handles };
+    hit.addEventListener('pointermove', e => { if (!dragHandle) show(e) });
+    hit.addEventListener('pointerdown', e => {
+      if (chan.edit && handles.length) {
+        const r = hit.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+        const hd = handles.find(h => Math.hypot(h.x - px, h.y - py) < 26);
+        if (hd) { dragHandle = hd.type; e.preventDefault(); return }
+      }
+      show(e);
+    });
   }
+  // 通道拖曳：掛在 window 上，圖重繪換掉 SVG 也不會斷；放開才存檔並更新狀態區
+  let drawCtx = null, dragHandle = null;
+  addEventListener('pointermove', e => {
+    if (!dragHandle || !drawCtx) return;
+    const { box, k, s0, mas, cost, plans, ind, bw, lo, hi, H, padT } = drawCtx;
+    const r = box.querySelector('svg')?.getBoundingClientRect(); if (!r) return;
+    const px = e.clientX - r.left, py = e.clientY - r.top;
+    const gi = Math.max(0, Math.min(ind.bars.length - 1, s0 + Math.floor(px / bw)));
+    const price = Math.round(lo + (py - (H - 4)) / (padT - H + 4) * (hi - lo));
+    if (dragHandle === 'a') chan.a = { t: ind.bars[gi].t, p: price };
+    else if (dragHandle === 'b') chan.b = { t: ind.bars[gi].t, p: price };
+    else {
+      const at = channelAt(ind.bars, chan, gi);
+      let off = price - at.base; if (Math.abs(off) < 10) off = (off < 0 ? -10 : 10);
+      chan.offset = Math.round(off);
+    }
+    chan.mode = channelAt(ind.bars, chan, ind.bars.length - 1).slope >= 0 ? 'up' : 'down';
+    draw(box, k, s0, mas, cost, plans, ind);
+    const set = (id, v) => { const el = $(id); if (el) el.value = v };
+    set('chanAt', chan.a.t); set('chanAp', Math.round(chan.a.p));
+    set('chanBt', chan.b.t); set('chanBp', Math.round(chan.b.p));
+    set('chanWidth', Math.round(Math.abs(chan.offset)));
+    set('chanSlope', channelAt(ind.bars, chan, ind.bars.length - 1).slope.toFixed(1));
+    e.preventDefault();
+  });
+  addEventListener('pointerup', () => {
+    if (!dragHandle) return;
+    dragHandle = null; sv('txo.channel.v1', chan);
+    const pg = $('pg'); if (pg && S.route === 'kline') render(pg);
+  });
   function srcNote() {
     return `<p class="muted">資料：期交所台指期近月合約（日 K 取每天成交量最大的月合約日盤；分 K 由期交所每筆成交資料合成，每天盤後更新，網站從開始收集那天起累積）。白話說明只是幫你看懂，不是買賣建議。</p>`;
   }
@@ -319,10 +504,12 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
       const keep = $('kinfo2')?.innerHTML; render(el).then(() => { if (keep && $('kinfo2')) $('kinfo2').innerHTML = keep });
     },
   };
+  // 給本機測試用（node 載入驗算公式），不影響畫面
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>左肩／頭部／頸線</b>要自己判斷填入，系統不自動認定頭肩頂；填好會算距頸線、標準測量目標（頸線 −（頭部 − 頸線））與失效條件（突破站穩頭部）。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>左肩／頭部／頸線</b>要自己判斷填入，系統不自動認定頭肩頂；填好會算距頸線、標準測量目標（頸線 −（頭部 − 頸線））與失效條件（突破站穩頭部）。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；粉紅虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與可自訂的關鍵價位（左肩／頭部／頸線），在圖下方「型態指標」區看數值與填價位。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();

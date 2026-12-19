@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""群益 API（SKCOM）轉接層：只讀行情，不下單。
+
+架構限制（群益官方 FAQ）：SKCOM 是 Windows COM 元件，API 僅適用 Windows，
+每台電腦需申請 WebCA 憑證，並完成 API 連線測試、線上簽署 API 同意書（期貨）。
+所以這支只能在使用者自己的 Windows 電腦上真正連上；Linux 上會回報
+unavailable，後端改用盤後資料（mock 模式除外，mock 只供測試介面）。
+
+登入帳密只從本機 backend/config.json（已 gitignore）或環境變數讀，
+絕不寫進 repo。config 欄位見 config.example.json。
+
+行情流程（依群益官方元件說明）：
+  SKCenterLib_Login → SKQuoteLib_EnterMonitorLONG
+  → 等 OnConnection 收到 3003（STOCKS_READY）→ SKQuoteLib_RequestStocks 訂閱
+  → OnNotifyQuoteLONG(market, index) → SKQuoteLib_GetStockByIndexLONG 取快照
+  價格為整數，除以 10**sDecimal。
+訂閱不存在的代碼不會報錯、只會沒資料，所以訂閱前先用
+SKQuoteLib_GetStockByNoLONG 驗代碼，驗不過的記在 status.invalid_codes。
+"""
+import datetime as dt
+import os
+import platform
+import threading
+import time
+
+TW = dt.timezone(dt.timedelta(hours=8))
+# 台指選擇權到期月份碼：買權 A–L（1–12 月）、賣權 M–X
+CALL_MONTH = "ABCDEFGHIJKL"
+PUT_MONTH = "MNOPQRSTUVWX"
+
+
+def option_code(root, strike, expiry_date, side, template="{root}{strike}{month_code}{year_digit}"):
+    """組台指選擇權商品代碼。root 例：TXO（月選）/ TX4（第 4 週週選）。
+
+    注意：這是期交所代碼格式；群益訂閱代碼若不同，用 config 的
+    option_code_template 覆寫，後端訂閱前會逐一驗證、驗不過會列出來。
+    """
+    y, m, _ = (int(x) for x in expiry_date.split("-"))
+    mc = (CALL_MONTH if side == "c" else PUT_MONTH)[m - 1]
+    return template.format(root=root, strike=int(strike), month_code=mc,
+                           year_digit=str(y)[-1], year=y, month=m, side=side)
+
+
+def chain_root(chain_code):
+    """chain.json 的 code（例 202612W4）→ 商品根碼（TX4）；月選（202701）→ TXO。"""
+    code = str(chain_code or "")
+    if "W" in code:
+        return "TX" + code.split("W")[-1][:1]
+    if "F" in code:  # 週五週選 TXU/TXV/TXX/TXY/TXZ
+        return "TX" + "UVXYZ"[int(code.split("F")[-1][:1]) - 1]
+    return "TXO"
+
+
+class QuoteStore:
+    """thread-safe 報價快照：code -> {price,bid,ask,vol,ref,open,high,low,updated}"""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._q = {}
+        self.status = {"state": "off", "detail": "尚未啟動", "invalid_codes": [],
+                       "subscribed": 0, "last_quote_at": None}
+
+    def put(self, code, q):
+        q = dict(q)
+        q["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        with self._lock:
+            self._q[code] = q
+            self.status["last_quote_at"] = q["updated"]
+
+    def get(self, code):
+        with self._lock:
+            q = self._q.get(code)
+            return dict(q) if q else None
+
+    def snapshot(self):
+        with self._lock:
+            return {k: dict(v) for k, v in self._q.items()}
+
+    def set_status(self, **kw):
+        with self._lock:
+            self.status.update(kw)
+
+
+def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_digit}",
+                     tx_code="TX00"):
+    """把即時報價併進盤後 chain（深拷貝後回傳，不改原資料）。
+
+    有任一即時報價才標 live=True；完全沒有就原樣回傳並標
+    live=False、source 加註，給前端退回盤後顯示。
+    """
+    import copy
+    out = copy.deepcopy(chain)
+    root = chain_root(out.get("code"))
+    expiry = out.get("expiry_date") or ""
+    hit = 0
+    tx = store.get(tx_code)
+    if tx and tx.get("price"):
+        out["underlying"] = dict(out.get("underlying") or {})
+        out["underlying"]["price"] = tx["price"]
+        if tx.get("ref"):
+            out["underlying"]["change"] = round(tx["price"] - tx["ref"], 1)
+        hit += 1
+    for row in out.get("rows", []):
+        for side in ("c", "p"):
+            code = option_code(root, row["k"], expiry, side, template)
+            q = store.get(code)
+            if not q or q.get("price") is None:
+                continue
+            o = row.setdefault(side, {})
+            o["px"] = o["last"] = q["price"]
+            if q.get("bid") is not None:
+                o["bid"] = q["bid"]
+            if q.get("ask") is not None:
+                o["ask"] = q["ask"]
+            if q.get("vol") is not None:
+                o["vol"] = q["vol"]
+            if q.get("ref"):
+                o["ref"] = q["ref"]
+                o["chg"] = round(q["price"] - q["ref"], 1)
+                o["pct"] = round(o["chg"] / q["ref"] * 100, 1) if q["ref"] else None
+            hit += 1
+    out["live"] = hit > 0
+    out["live_hits"] = hit
+    if hit:
+        out["source"] = "群益 API 即時報價（本機後端）"
+        out["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        out["eod"] = False
+        out["demo"] = False
+    else:
+        out["source"] = (out.get("source") or "期交所盤後資料") + "（群益即時報價尚未連上，顯示盤後）"
+    return out
+
+
+class MockAdapter:
+    """測試用：把盤後價加小幅跳動當即時報價，source 會標明示範。"""
+
+    def __init__(self, store, chain, template):
+        self.store, self.chain, self.template = store, chain, template
+        self._stop = threading.Event()
+
+    def start(self):
+        self.store.set_status(state="mock", detail="示範模式（mock），不是真實行情")
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        import random
+        rnd = random.Random(7)
+        root, expiry = chain_root(self.chain.get("code")), self.chain.get("expiry_date") or ""
+        base = (self.chain.get("underlying") or {}).get("price") or 0
+        while not self._stop.is_set():
+            base += rnd.randint(-8, 8)
+            self.store.put("TX00", {"price": base, "bid": base - 1, "ask": base + 1,
+                                    "vol": 0, "ref": base})
+            for row in self.chain.get("rows", []):
+                for side in ("c", "p"):
+                    o = row.get(side) or {}
+                    if o.get("px") is None:
+                        continue
+                    px = max(0.1, round(o["px"] * (1 + rnd.uniform(-0.01, 0.01)), 1))
+                    code = option_code(root, row["k"], expiry, side, self.template)
+                    self.store.put(code, {"price": px, "bid": max(0.1, px - 0.5),
+                                          "ask": px + 0.5, "vol": o.get("vol"),
+                                          "ref": o.get("ref")})
+            self._stop.wait(2)
+
+
+class CapitalAdapter:
+    """Windows + SKCOM 真連線。Linux/macOS 直接回報 unavailable，不假裝連上。"""
+
+    def __init__(self, store, cfg, codes):
+        self.store, self.cfg, self.codes = store, cfg, codes
+
+    def start(self):
+        if platform.system() != "Windows":
+            self.store.set_status(state="unavailable",
+                                  detail="群益 SKCOM 僅支援 Windows；這台不是 Windows，顯示盤後資料")
+            return False
+        uid = self.cfg.get("capital_id") or os.environ.get("CAPITAL_ID", "")
+        pwd = self.cfg.get("capital_password") or os.environ.get("CAPITAL_PASSWORD", "")
+        if not uid or not pwd:
+            self.store.set_status(state="unconfigured",
+                                  detail="尚未填群益帳密（backend/config.json），顯示盤後資料")
+            return False
+        threading.Thread(target=self._run, args=(uid, pwd), daemon=True).start()
+        return True
+
+    # 以下 COM 流程無法在 Linux 驗證，欄位讀取採防禦式 getattr；
+    # 第一次在 Windows 跑若欄位名不同，看 backend.log 的 status detail 調整。
+    def _run(self, uid, pwd):
+        try:
+            import comtypes.client
+            from comtypes import COMObject
+        except Exception as e:  # noqa: BLE001
+            self.store.set_status(state="error",
+                                  detail=f"缺 comtypes/pywin32，請先 pip install comtypes pywin32（{e}）")
+            return
+        store, codes = self.store, self.codes
+        try:
+            center = comtypes.client.CreateObject("SKCOM.SKCenterLib")
+            quote = comtypes.client.CreateObject("SKCOM.SKQuoteLib")
+            reply = comtypes.client.CreateObject("SKCOM.SKReplyLib")
+        except Exception as e:  # noqa: BLE001
+            self.store.set_status(state="error",
+                                  detail=f"SKCOM 元件未註冊，請先安裝群益 API 元件並註冊 SKCOM.dll（{e}）")
+            return
+
+        ready = threading.Event()
+
+        class ReplySink(COMObject):
+            def OnReplyMessage(self, user_id, msg):
+                return -1  # 官方約定：回 -1 表示已確認
+
+        class QuoteSink(COMObject):
+            def OnConnection(self, kind, code):
+                if code == 3003:  # SK_SUBJECT_CONNECTION_STOCKS_READY
+                    ready.set()
+                    store.set_status(state="connected", detail="行情連線就緒（3003）")
+
+            def OnNotifyQuoteLONG(self, market_no, index):
+                try:
+                    stock, rc = quote.SKQuoteLib_GetStockByIndexLONG(market_no, index)
+                except Exception:  # noqa: BLE001
+                    return
+                q = _stock_to_quote(stock)
+                if q and q.get("code"):
+                    store.put(q.pop("code"), q)
+
+        try:
+            comtypes.client.GetEvents(reply, ReplySink())
+            comtypes.client.GetEvents(quote, QuoteSink())
+            rc = center.SKCenterLib_Login(uid, pwd)
+            if rc != 0:
+                store.set_status(state="error",
+                                 detail=f"群益登入失敗，代碼 {rc}（檢查帳密、憑證、API 同意書）")
+                return
+            store.set_status(state="logging_in", detail="已登入，建立行情連線中")
+            quote.SKQuoteLib_EnterMonitorLONG()
+            if not ready.wait(30):
+                store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
+                return
+            valid, invalid = [], []
+            for code in codes:
+                try:
+                    _s, rc = quote.SKQuoteLib_GetStockByNoLONG(code)
+                    (valid if rc == 0 else invalid).append(code)
+                except Exception:  # noqa: BLE001
+                    invalid.append(code)
+            page = 1
+            for i in range(0, len(valid), 100):  # 快照層一次最多 100 檔
+                quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + 100]))
+                page += 1
+            store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
+                             detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else ""))
+            while True:  # COM 事件泵
+                comtypes.client.PumpWaitingMessages()
+                time.sleep(0.05)
+        except Exception as e:  # noqa: BLE001
+            store.set_status(state="error", detail=f"群益 API 例外：{e}")
+
+
+def _stock_to_quote(stock):
+    """SKSTOCKLONG → dict。價格整數除以 10**sDecimal；欄位名防禦式讀取。"""
+    g = lambda *names: next((getattr(stock, n) for n in names if hasattr(stock, n)), None)
+    dec = g("sDecimal") or 0
+    div = 10 ** int(dec)
+    px = lambda *names: (lambda v: None if v is None else v / div)(g(*names))
+    code = g("bstrStockNo", "StockNo", "caStockNo")
+    if not code:
+        return None
+    return {"code": str(code).strip(), "price": px("nClose", "nPrice"),
+            "bid": px("nBid"), "ask": px("nAsk"), "ref": px("nRef"),
+            "open": px("nOpen"), "high": px("nHigh"), "low": px("nLow"),
+            "vol": g("nTotalQty", "nTQty")}
