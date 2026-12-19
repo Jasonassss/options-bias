@@ -38,6 +38,13 @@ STRATS = {
         "stats": "2024–2026：之後 20 天上漲 76%、平均 +4.6%（同期平常 66%、+2.1%）。散戶極端偏多時跟平常一樣，不能當高點訊號。只有 3 年資料。",
         "horizon": "2～4 週", "grade": "C",
     },
+    "deep_dd": {
+        "kind": "bottom", "title": "大回檔區（離一年高點跌 25% 以上）",
+        "rule": "加權指數收盤比近 250 個交易日的最高收盤低 25% 以上。",
+        "plain": "台股近年幾次大回檔多在 25～32% 止跌（2011、2015、2020、2022、2025），但 2000、2002、2008 都跌到 40～57%。進這個區間代表長線勝率提高，不代表馬上見底。",
+        "stats": "1997 年以來第一次進入的 11 次：1 年後上漲 70%、平均 +21.8%（中位 +10.9%；平常 67%、+8.6%）；但之後一年內再跌的中位數 −8%、最慘 −46%。",
+        "horizon": "半年～1 年", "grade": "C",
+    },
     "trend_up": {
         "kind": "bottom", "title": "突破下降趨勢線（年線之上）",
         "rule": "收盤站上由兩個遞減高點連成的下降壓力線，而且指數在 200 日線之上。",
@@ -140,6 +147,10 @@ def compute(dates, px, vix=None, fnet=None, put=None, call=None, k=10, retail=No
                 hits[t].add("opt_put")
                 if call and call[t] is not None and call[t - 1] is not None and call[t] > call[t - 1]:
                     hits[t].add("opt_put+")
+        # 大回檔區
+        if t >= 1:
+            hi250 = max(px[max(0, t - 249):t + 1])
+            if px[t] <= hi250 * 0.75: hits[t].add("deep_dd")
         # 小台散戶多空比極端偏空
         if retail and retail[t] is not None:
             w = [x for x in retail[max(0, t - 249):t + 1] if x is not None]
@@ -217,7 +228,7 @@ def main():
                    retail=[rt.get(d) for d in dates] if rt else None)
     ma = sma(px, 200)
     last = len(dates) - 1
-    LOOK = {"retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
+    LOOK = {"deep_dd": 0, "retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
     alerts = []
     for sid, s in STRATS.items():
         recent = [t for t in range(max(0, last - LOOK[sid]), last + 1) if sid in hits[t]]
@@ -231,6 +242,8 @@ def main():
             al["detail"] = f"外資 Put 淨未平倉 {r.get('put', 0):+,} 口、Call {r.get('call', 0):+,} 口"
         if sid == "vix_div":
             al["detail"] = f"加權 {px[t]:,.0f}、台指 VIX {vx.get(dates[t])}"
+        if sid == "deep_dd":
+            hi = max(px[max(0, t - 249):t + 1]); al["detail"] = f"加權 {px[t]:,.0f}，離一年高點 {hi:,.0f} 跌 {px[t] / hi - 1:.1%}"
         if sid == "retail_short":
             al["detail"] = f"小台散戶淨部位 {rt.get(dates[t], 0):+.1f}%"
         if sid == "fsell":
@@ -239,7 +252,8 @@ def main():
             al["detail"] = f"加權 {px[t]:,.0f}、200 日線 {ma[t]:,.0f}（乖離 {px[t] / ma[t] - 1:+.1%}）"
         alerts.append(al)
     hist = [{"d": dates[t], "id": sid} for t in range(max(0, last - 250), last + 1)
-            for sid in sorted(hits[t]) if sid in STRATS and sid not in ("below200", "santa", "hot")]
+            for sid in sorted(hits[t]) if sid in STRATS and sid not in ("below200", "santa", "hot")
+            and not (sid == "deep_dd" and t > 0 and "deep_dd" in hits[t - 1])]
     out = {
         "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "data_date": dates[last], "taiex": px[last], "ma200": round(ma[last], 2),
