@@ -25,11 +25,15 @@ Windows 電腦上跑這支後端，網頁再連後端拿即時報價：
 
 官方入口：<https://www.capital.com.tw/apiforum/faqs>（申請、安裝、連線 FAQ）
 
-## 啟動
+## 啟動（最簡：填帳密 → 雙擊）
 
-1. 複製 `config.example.json` 為 `config.json`，填 `capital_id` /
-   `capital_password`（或用環境變數 `CAPITAL_ID` / `CAPITAL_PASSWORD`）。
-2. 雙擊 `run_backend.bat`，或 `python server.py`。
+1. 雙擊 `run_backend.bat`：第一次會自動檢查 Python、自動安裝
+   comtypes/pywin32；`config.json` 不存在會自動建立、沒填帳密會自動
+   用記事本開啟讓你填（填 `capital_id` / `capital_password` 存檔後
+   關掉視窗再雙擊一次）。帳密也可用環境變數
+   `CAPITAL_ID` / `CAPITAL_PASSWORD`。
+2. 啟動後瀏覽器會自動開狀態頁 `http://127.0.0.1:8765/api/health`：
+   群益已連線、已訂閱檔數 > 0 就是成功。
 3. 網頁右上「⚙ 設定」→ 後端網址填 `http://127.0.0.1:8765` → 測試連線。
    手機要用：`config.json` 的 `host` 改 `0.0.0.0`、務必設 `token`
    （網頁設定也要填同一組存取密碼），手機與電腦同 Wi-Fi，
@@ -65,3 +69,13 @@ python -m unittest test_backend -v
 mock 只是驗證介面與前端切換，數字不是真實行情。
 真正的群益連線只能在你的 Windows 電腦上驗證；第一次跑請看後端視窗與
 `/api/health` 的 `detail`，把錯誤代碼/訊息貼回來（不要貼帳密）就能調整。
+
+## 第一次真連驗證點
+
+- 商品代碼格式已核對：台指期近月 `TX00`、選擇權
+  `{root}{履約價}{月份碼}{年碼}`（例 `TXO39000A7`、週選 `TX439000L6`），
+  與群益訂閱代碼格式一致。
+- 若 health 的 `invalid_codes` 整批出現，先確認該到期合約是否已上市、
+  chain 資料是否為最新，再考慮改 `option_code_template`。
+- 登入失敗代碼、憑證錯誤、等不到 3003：看後端視窗與 health 的
+  `detail`，把錯誤訊息貼回來（不要貼帳密）。

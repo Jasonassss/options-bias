@@ -188,28 +188,81 @@ def make_handler(backend):
     return Handler
 
 
+def config_problems(cfg, config_path):
+    """首次啟動檢查：回傳白話問題清單（空清單=沒問題）。"""
+    problems = []
+    if cfg.get("mode") == "capital":
+        uid = cfg.get("capital_id") or os.environ.get("CAPITAL_ID", "")
+        pwd = cfg.get("capital_password") or os.environ.get("CAPITAL_PASSWORD", "")
+        if not os.path.exists(config_path):
+            problems.append("找不到 config.json，已用範本幫你建立，請填群益帳密後存檔再重新啟動。")
+        elif not uid or not pwd:
+            problems.append("config.json 的 capital_id / capital_password 還沒填，"
+                            "填好存檔後重新啟動才會連群益（目前先顯示盤後資料）。")
+    return problems
+
+
+def ensure_config_file(config_path):
+    """config.json 不存在時由範本建立（帳密空白），回傳是否新建。"""
+    if os.path.exists(config_path):
+        return False
+    example = os.path.join(HERE, "config.example.json")
+    try:
+        with open(example, encoding="utf-8") as f:
+            content = f.read()
+        with open(config_path, "w", encoding="utf-8") as f:
+            f.write(content)
+        return True
+    except OSError:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="options-bias 本機後端（群益 API 轉接）")
     ap.add_argument("--config", default=os.path.join(HERE, "config.json"))
     ap.add_argument("--mode", choices=["capital", "mock", "off"],
                     help="覆寫 config 的 mode（mock=示範報價，只供測試）")
     ap.add_argument("--port", type=int)
+    ap.add_argument("--open", action="store_true",
+                    help="啟動後自動用瀏覽器開狀態頁（run_backend.bat 會帶這個）")
     a = ap.parse_args()
+    ensure_config_file(a.config)
     cfg = load_config(a.config)
     if a.mode:
         cfg["mode"] = a.mode
     if a.port:
         cfg["port"] = a.port
+    problems = config_problems(cfg, a.config)
+    for p in problems:
+        print(f"[提醒] {p}")
+    if problems and sys.platform == "win32":
+        try:
+            os.startfile(a.config)  # 用記事本開 config 讓使用者直接填
+            print("已幫你開啟 config.json，填好帳密存檔後，關掉這個視窗再雙擊一次。")
+        except OSError:
+            pass
     backend = Backend(cfg)
     backend.start_adapter()
-    srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(backend))
-    print(f"後端啟動：http://{cfg['host']}:{cfg['port']}  mode={cfg['mode']}")
+    try:
+        srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(backend))
+    except OSError as e:
+        print(f"[錯誤] 連接埠 {cfg['port']} 開不了（{e}）。"
+              "多半是後端已經在跑了，或被其他程式占用；先關掉舊的後端視窗再試。")
+        return 1
+    url = f"http://{cfg['host']}:{cfg['port']}"
+    print(f"後端啟動：{url}  mode={cfg['mode']}")
     print(f"群益狀態：{backend.store.status['detail']}")
+    print(f"狀態頁：{url}/api/health")
     print("網頁「⚙ 設定」後端網址填上面這個網址；Ctrl+C 結束。")
+    if a.open:
+        import threading
+        import webbrowser
+        threading.Timer(1.0, webbrowser.open, args=(url + "/api/health",)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    return 0
 
 
 if __name__ == "__main__":
