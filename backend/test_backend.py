@@ -414,3 +414,27 @@ class ChipTableTest(unittest.TestCase):
         v = t.snapshot()["by_code"]["TX4C"]
         self.assertEqual(v["net"], 20)
         self.assertEqual(v["inout"], 60.0)  # ((60-50)/50)*100=20 同影片公式
+
+
+class ChipAlertsBackendTest(unittest.TestCase):
+    def _chain(self, cnet, pnet, inout=50, vol=100):
+        return {"atm": 39500, "underlying": {"price": 39571},
+                "rows": [{"k": 39500, "c": {"net": cnet, "inout": inout, "vol": vol},
+                          "p": {"net": pnet, "inout": 50, "vol": 100}}]}
+
+    def test_flip_fires_and_dedups_30min(self):
+        from chip_alerts import ChipAlertMonitor
+        sent = []
+        m = ChipAlertMonitor(enabled=True, notify=lambda t, x: sent.append(x))
+        self.assertEqual(m.evaluate(self._chain(600, 0), now=1000), [])
+        out = m.evaluate(self._chain(-600, 0), now=1010)
+        self.assertTrue(any(o["type"] == "flip" for o in out) and sent)
+        m.evaluate(self._chain(600, 0), now=1020)
+        out = m.evaluate(self._chain(-600, 0), now=1030)  # 30分鐘內同條件不重複
+        self.assertFalse(any(o["type"] == "flip" for o in out))
+
+    def test_disabled_no_fire(self):
+        from chip_alerts import ChipAlertMonitor
+        m = ChipAlertMonitor(enabled=False, notify=lambda t, x: None)
+        m.evaluate(self._chain(600, 0), now=1000)
+        self.assertEqual(m.evaluate(self._chain(-600, 0), now=1010), [])
