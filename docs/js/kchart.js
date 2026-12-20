@@ -415,6 +415,87 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     }
     return null;
   }
+
+  // Edith 真假 W 底檢核表（2026-12-20）：五項自動打勾/打叉＋健康分數。
+  // 健康＝第二底賣壓減弱、探底量縮反彈增量、突破下降趨勢線、帶量突破頸線站穩、高低點墊高；
+  // 假＝持續破底放量下殺、反彈無力遇壓、頸線假突破、突破後放量失守、高低點下移。
+  // 判定口徑寫死（上市成交金額 turnover 對照日期；無量資料該項標待確認不編造）：
+  // 1 第二底低點不低於第一底（墊高或持平）且第二底當日收盤離低點回收幅度≥第一底
+  // 2 第二底前後3日均額 < 第一底前後3日均額（探底量縮）且第二底後反彈日均額 > 第二底均額（反彈增量）
+  // 3 下降趨勢線＝第一底前90根最高高點連頸線高點延伸至今，收盤站上才算突破
+  // 4 收盤突破頸線且當日量比（對前5日均額）≥門檻且金額達參考線，之後未收回頸線下
+  // 5 第二底後最近波段低點墊高（>第二底）且最近波段高點高於前一個反彈高點；未形成波段先看近5日低點>第二底
+  function wChecklist(bars) {
+    const pat = detectPattern(bars, swingPoints(bars));
+    if (!pat?.kind.includes('雙底') || !pat.pts) return null;
+    const [a, b, c] = pat.pts, L = bars[bars.length - 1], lastI = bars.length - 1;
+    const to = (S.market?.turnover || []).filter(x => x.amt > 0);
+    const amtOn = date => to.find(x => x.d === date)?.amt ?? null;
+    const amtAvgAround = (date, before, after) => {
+      const i = to.findIndex(x => x.d === date); if (i < 0) return null;
+      const w = to.slice(Math.max(0, i - before), i + after + 1);
+      return w.length ? w.reduce((s2, x) => s2 + x.amt, 0) / w.length : null;
+    };
+    const rec = pt => { const bar = bars[pt.i]; return bar.h > bar.l ? (bar.c - bar.l) / (bar.h - bar.l) : 0 };
+    const c1 = c.p >= a.p * 0.999 && rec(c) >= rec(a) * 0.8;
+    const amtA = amtAvgAround(a.t, 1, 1), amtC = amtAvgAround(c.t, 1, 1);
+    const rebound = bars.slice(c.i + 1, Math.min(lastI + 1, c.i + 6)).map(x => amtOn(x.t)).filter(x => x != null);
+    const amtReb = rebound.length ? rebound.reduce((s2, x) => s2 + x, 0) / rebound.length : null;
+    const c2 = (amtA == null || amtC == null || amtReb == null) ? null : (amtC < amtA && amtReb > amtC);
+    let hiI = Math.max(0, a.i - 90);
+    for (let i = hiI; i < a.i; i++) if (bars[i].h > bars[hiI].h) hiI = i;
+    const slope = b.i > hiI ? (b.p - bars[hiI].h) / (b.i - hiI) : 0;
+    const trendToday = bars[hiI].h + slope * (lastI - hiI);
+    const c3 = slope < 0 && L.c > trendToday;
+    const broke = bars.slice(c.i + 1).findIndex(x => x.c > pat.neck);
+    let c4 = false, c4note = `尚未突破頸線 ${n(pat.neck)}（距 ${n(pat.neck - L.c)} 點）`;
+    if (broke >= 0) {
+      const bi = c.i + 1 + broke, bd = bars[bi].t;
+      const i2 = to.findIndex(x => x.d === bd);
+      const ratio = i2 >= 5 ? to[i2].amt / (to.slice(i2 - 5, i2).reduce((s2, x) => s2 + x.amt, 0) / 5) : null;
+      const held = bars.slice(bi).every(x => x.c >= pat.neck * 0.995);
+      c4 = held && ratio != null && ratio >= volCfg.ratio && to[i2].amt >= (volCfg.amtYi || 0) * 1e8;
+      c4note = `${bd} 收盤突破頸線，量比 ${ratio == null ? '–' : ratio.toFixed(2)} 倍（門檻 ${volCfg.ratio}），${held ? '之後未收回頸線下' : '之後已收回頸線下＝假突破警訊'}`;
+    }
+    const swAfter = swingPoints(bars).filter(x => x.i > c.i);
+    const lastLow = swAfter.filter(x => x.type === 'L').pop();
+    const highsAfter = swAfter.filter(x => x.type === 'H');
+    const recentLow = Math.min(...bars.slice(-5).map(x => x.l));
+    const c5 = (lastLow ? lastLow.p > c.p : recentLow > c.p)
+      && (highsAfter.length >= 2 ? highsAfter[highsAfter.length - 1].p > highsAfter[highsAfter.length - 2].p
+          : L.c > c.p * 1.05);
+    const items = [
+      { name: '第二底賣壓減弱', ok: c1, note: `第一底 ${a.t} ${n(a.p)}、第二底 ${c.t} ${n(c.p)}（${c.p >= a.p ? '墊高 ' + n(c.p - a.p) : '低 ' + n(a.p - c.p)} 點）；第二底當日收盤回收幅度 ${(rec(c) * 100).toFixed(0)}% vs 第一底 ${(rec(a) * 100).toFixed(0)}%` },
+      { name: '探底量縮、反彈增量', ok: c2, note: amtA == null ? '上市成交金額資料對不到兩底日期，待確認不編造'
+          : `第一底前後均額 ${yi(amtA)}、第二底 ${yi(amtC)}（${amtC < amtA ? '量縮' : '未量縮'}）、反彈日均額 ${amtReb == null ? '–' : yi(amtReb)}（${amtReb > amtC ? '增量' : '未增量'}）` },
+      { name: '突破下降趨勢線', ok: c3, note: `趨勢線 ${bars[hiI].t} 高 ${n(bars[hiI].h)} 連頸線高點 ${b.t} ${n(b.p)}，今天線在 ${n(trendToday)}，收盤 ${n(L.c)} 在線${L.c > trendToday ? '上' : '下 ' + n(trendToday - L.c) + ' 點'}` },
+      { name: '帶量突破頸線站穩', ok: c4, note: c4note },
+      { name: '高低點墊高', ok: c5, note: `${lastLow ? '第二底後波段低點 ' + lastLow.t + ' ' + n(lastLow.p) : '近5日低點 ' + n(recentLow)} vs 第二底 ${n(c.p)}；${highsAfter.length >= 2 ? '最近波段高點 ' + n(highsAfter[highsAfter.length - 1].p) + ' vs 前高 ' + n(highsAfter[highsAfter.length - 2].p) : '波段高點尚未形成兩個，先看收盤離第二底 ' + (L.c / c.p * 100 - 100).toFixed(1) + '%'}` },
+    ];
+    const score = items.filter(x => x.ok === true).length;
+    const known = items.filter(x => x.ok != null).length;
+    const verdict = L.c < pat.invalid ? '已跌破兩底低點，W 底失效（假 W 底/地獄列車劇本）'
+      : score >= 4 ? '健康 W 底特徵多，頸線確認後可信度高'
+      : score >= 2 ? '形成中、條件未齊：還不能當健康 W 底，缺的項目就是要等的確認'
+      : '假 W 底特徵多：反彈先當修正，守失效價、不追';
+    // 每日記錄供 08:35 驗證（同日覆寫，保留最近 120 筆）
+    try {
+      const log = ld('txo.wchecklog', []).filter(x => x.d !== L.t);
+      log.push({ d: L.t, close: L.c, neck: pat.neck, invalid: pat.invalid, score, known,
+                 items: items.map(x => x.ok === null ? '?' : x.ok ? 1 : 0) });
+      sv('txo.wchecklog', log.slice(-120));
+    } catch (e) {}
+    return { pat, items, score, known, verdict, date: L.t, close: L.c };
+  }
+  function wCheckSection(ind) {
+    const w = wChecklist(ind.bars);
+    if (!w) return '';
+    const mark = ok => ok === null ? '<b class="num">？待確認</b>' : ok ? '<b class="r">✓ 符合</b>' : '<b class="g">✗ 不符合</b>';
+    return `<div class="calc" id="w-check"><p><b style="color:#fff;font-size:17px">真假 W 底檢核表（Edith）</b>
+<span class="bd">健康分數 ${w.score}/${w.known}${w.known < 5 ? '（1 項待確認）' : ''}</span></p>
+<p><b>判讀：${w.verdict}。</b>頸線 <b class="c-neck">${n(w.pat.neck)}</b> 未帶量突破站穩前，W 底只是形成中；跌破 <b class="c-inv">${n(w.pat.invalid)}</b> 失效。檢核是確認清單不是預測，分數低不等於馬上跌、高也不保證漲；每日記錄供 08:35 對照後續走勢驗證，⑦準確度列待驗證。</p>
+<ul class="cmp-why">${w.items.map(x => `<li>${mark(x.ok)} <b>${x.name}：</b>${x.note}</li>`).join('')}</ul></div>`;
+  }
   // ---------- K 棒型態自動偵測 ----------
   // 同一形狀在高檔／低檔意義相反（錘子 vs 上吊、倒錘 vs 射擊之星），
   // 所以先看位置（近 20 日區間百分位）與前 5 日趨勢，再給型態名稱。
@@ -931,6 +1012,7 @@ ${kpi('k-pattern', 'KD（9,3,3）', `K ${kd.k.toFixed(1)}`, `D ${kd.d.toFixed(1)
 ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cloudPos}；轉換線 ${n(ind.ten[i])}／基準線 ${n(ind.kij[i])}`, L.c > top ? 'r' : L.c < bot ? 'g' : '')}
 </div>
 ${autoHtml}
+${wCheckSection(ind)}
 <div class="calc"><p><b>關鍵價位狀態：</b>${levelTxt}</p>
 <p><b style="color:#ff9dff">費氏時間窗（只當提醒）：</b>起算日 <b class="num">${fib.start}</b>${fib.auto ? '（自動帶入近 60 日最低點那天，可改）' : ''}，到最新一根已過 <b class="num">${fib.elapsed}</b> 個交易日；+21 個交易日約 <b class="c-info">${fib.d21.t}</b>${fib.d21.est ? '（估算，只跳週末、未扣台股假日）' : ''}，+34 個交易日約 <b class="c-info">${fib.d34.t}</b>${fib.d34.est ? '（估算，只跳週末、未扣台股假日）' : ''}。時間到不代表一定轉折。</p></div>
 <form class="form" id="patForm"><div class="g3">
@@ -1193,6 +1275,19 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
     const avg5 = avg(5), avg10 = avg(10), ratio5 = last.amt / avg5, ratio10 = last.amt / avg10;
     const L = bars[bars.length - 1], P = bars[bars.length - 2];
     const chg = P ? L.c - P.c : 0, intra = L.c - L.o;
+    // 爆量滯漲（Edith）：成交金額較前一日大增、指數漲幅卻很小＝買盤被賣壓吃掉。
+    // 口徑：金額增幅 vs 前一日；漲幅用上市指數（turnover.close），對不到就用台指期漲幅。
+    const prevTo = to[to.length - 2];
+    const amtChgPct = prevTo ? (last.amt / prevTo.amt - 1) * 100 : null;
+    const idxChgPct = (last.close && prevTo?.close) ? (last.close / prevTo.close - 1) * 100
+      : (P ? (L.c / P.c - 1) * 100 : null);
+    const stagnant = amtChgPct != null && idxChgPct != null
+      && amtChgPct >= 25 && Math.abs(idxChgPct) <= 0.8;
+    const stagnantTxt = stagnant
+      ? `⚠️ 爆量滯漲：成交金額較前一日 +${amtChgPct.toFixed(1)}%，指數只 ${idxChgPct >= 0 ? '+' : ''}${idxChgPct.toFixed(2)}%——量爆出來價格卻推不動，買盤被賣壓吃掉（調整日換股量也會放大，先看隔日是否續量站穩）。`
+      : amtChgPct != null && idxChgPct != null
+        ? `爆量滯漲檢核：金額較前一日 ${amtChgPct >= 0 ? '+' : ''}${amtChgPct.toFixed(1)}%、指數 ${idxChgPct >= 0 ? '+' : ''}${idxChgPct.toFixed(2)}%，未達爆量滯漲門檻（金額 +25% 以上且漲幅 ≤0.8%）。`
+        : '';
     const verdict = ratio5 >= 1.2 && intra < 0 ? '量大價弱（開高走低）：成交金額放大但收盤被壓回，富時調整/換股量或追價賣壓都可能，量能不等於買盤確認'
       : ratio5 >= 1.2 && chg > 0 && intra >= 0 ? '量增價漲：量價配合偏健康'
       : ratio5 >= 1.2 && chg < 0 ? '量增價跌：賣壓放大，留意續跌'
@@ -1207,7 +1302,7 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
       : L.c >= w.neck ? (ratio5 >= cfg.ratio && last.amt >= (cfg.amtYi || 0) * 1e8
           ? '已突破頸線且量能達標，W 底量價確認' : '已突破頸線但量能未達門檻，確認打折、等量能補上')
       : `尚未突破頸線 ${n(w.neck)}（距 ${n(w.neck - L.c)} 點）；突破當日量比需 ≥ ${cfg.ratio} 倍且金額 ≥ ${yi((cfg.amtYi || 0) * 1e8)} 才算量價確認`;
-    return { last, avg5, avg10, ratio5, ratio10, chg, intra, verdict, w, wStatus, needAmt,
+    return { last, avg5, avg10, ratio5, ratio10, chg, intra, verdict, w, wStatus, needAmt, amtChgPct, idxChgPct, stagnant, stagnantTxt,
              ratioThr: cfg.ratio, amtYi: cfg.amtYi, close: L.c, date: L.t, open: L.o };
   }
   // 5 分 K 合成 60 分 K（含夜盤，Buare 小時圖口徑；日盤 08:45 起算、夜盤 15:00 起算）
@@ -1279,6 +1374,7 @@ ${v ? `<p>上市成交金額（證交所 FMTQIK 盤後，${v.last.d}）：<b sty
 前 10 日均量 <b style="color:${COL.volAvg}">${yi(v.avg10)}</b>、量比 <b style="color:${COL.volRatio}">${v.ratio10.toFixed(2)} 倍</b>（均量不含今日）。
 台指期 ${v.date} 開 <b class="num">${n(v.open)}</b>、收 <b class="num">${n(v.close)}</b>（日漲跌 <b class="${cls(v.chg)}">${s(v.chg)}</b>、開高走低/走高 <b class="${cls(v.intra)}">${s(v.intra)}</b>）。</p>
 <p><b>價量判讀：${v.verdict}。</b>提醒：指數調整日（富時等）成交金額會被換股放大，量大不自動等於買盤確認，要看收盤位置。</p>
+${v.stagnantTxt ? `<p><b>${v.stagnantTxt}</b></p>` : ''}
 <p><b>W 底量能確認條件：</b>${v.wStatus}。門檻金額約 <b style="color:${COL.volAmt}">${yi(v.needAmt)}</b>（量比 ${v.ratioThr} 倍與 ${yi(v.amtYi * 1e8)} 參考線取高者）。</p>`
 : '<p class="muted">上市成交金額資料不足（market.json 尚無 turnover 序列），量價確認暫不顯示，不編造。</p>'}
 <p>MACD(12,26,9) 台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）：DIF <b style="color:${COL.macdDif};font-size:18px">${n(m.dif)}</b>、
@@ -2047,7 +2143,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, wChecklist };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
