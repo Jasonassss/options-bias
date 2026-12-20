@@ -3,16 +3,16 @@
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
   const MAS = [5, 10, 20, 60, 120, 240];
-  // 每個指標的顏色都可自訂，存在這台裝置；預設維持原本配色
+  // 每個指標的顏色都可自訂，存在這台裝置；31 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
   const COL_DEF = {
-    ma5: '#f5c518', ma10: '#ff8a3d', ma20: '#6c9cff', ma60: '#c77dff', ma120: '#35c3d0', ma240: '#e6e6e6',
-    cost: '#ff6fb5', ma50: '#ff6b6b', ma200: '#4dd0e1',
-    cloudUp: '#ff4d4f', cloudDown: '#35d07f', spanA: '#ff8a8b', spanB: '#6fe3a5',
-    kdK: '#f5c518', kdD: '#6c9cff',
-    bbUpper: '#e040fb', bbMid: '#e040fb', bbLower: '#e040fb',
-    chanUp: '#ff8a3d', chanDown: '#6c9cff', chanMid: '#9aa0a6',
-    neck: '#f5c518', head: '#ff8a3d', left: '#c77dff', target: '#35d07f', fib: '#35c3d0',
-    planEntry: '#f5c518', planStop: '#9aa0a6', planTarget: '#ff8a3d',
+    ma5: '#ffff4d', ma10: '#ffa31a', ma20: '#80b2ff', ma60: '#be5eed', ma120: '#30b7e8', ma240: '#eeeeee',
+    cost: '#ff1ab2', ma50: '#ff1a1a', ma200: '#1affff',
+    cloudUp: '#ffbb80', cloudDown: '#70db9b', spanA: '#db70a9', spanB: '#80ffd4',
+    kdK: '#d1ff1a', kdD: '#715eed',
+    bbUpper: '#ff1aff', bbMid: '#e7ffa3', bbLower: '#b31aff',
+    chanUp: '#d17e47', chanDown: '#1a66ff', chanMid: '#c5acf6',
+    neck: '#d1c847', head: '#f6acc5', left: '#88d147', target: '#1aff47', fib: '#ff80ff',
+    planEntry: '#a1ff80', planStop: '#1affb2', planTarget: '#57ff1a',
     up: '#ff4d4f', down: '#35d07f',
   };
   const COL_ITEMS = [
@@ -22,7 +22,7 @@
     ['cloudUp', '雲帶填色（偏多）'], ['cloudDown', '雲帶填色（偏空）'],
     ['spanA', '先行帶 A'], ['spanB', '先行帶 B'],
     ['kdK', 'KD 的 K'], ['kdD', 'KD 的 D'],
-    ['bbUpper', '布林上軌'], ['bbMid', '布林中軌'], ['bbLower', '布林下軌'],
+    ['bbUpper', '布林上軌'], ['bbMid', '布林中線'], ['bbLower', '布林下軌'],
     ['chanUp', '上升通道'], ['chanDown', '下降通道'], ['chanMid', '通道中線'],
     ['neck', '頸線'], ['head', '頭部'], ['left', '左肩'], ['target', '測量目標'],
     ['fib', '費氏時間窗'], ['planEntry', '計畫進場'], ['planStop', '計畫停損'],
@@ -31,10 +31,12 @@
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
   const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
+  // 顏色儲存升級 v2：舊 v1 預設有多項同色，不再讀取，打開直接看到新的不同色預設；
+  // 之後使用者自己改的顏色存在 v2，下次開啟保留
   let COL = { ...COL_DEF };
-  for (const [k, v] of Object.entries(ld('txo.colors.v1', {})))
+  for (const [k, v] of Object.entries(ld('txo.colors.v2', {})))
     if (k in COL_DEF && /^#[0-9a-f]{6}$/i.test(v)) COL[k] = v;
-  let colOpen = false;
+  let colOpen = true;   // 改色面板預設展開，避免使用者找不到
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
   let pat = Object.assign({ cloud: true, ma50200: true, levels: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
@@ -365,12 +367,13 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
-<details id="colPanel" ${colOpen ? 'open' : ''} style="margin:6px 0">
-<summary style="cursor:pointer;padding:6px 2px">指標顏色（點開改色，自動儲存）</summary>
-<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0">
-${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8px;background:#2a2124;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;min-height:40px"><input type="color" data-col="${k}" value="${COL[k]}" style="width:36px;height:28px;padding:0;border:none;background:none;flex:none">${t}</label>`).join('')}
+<details id="colPanel" ${colOpen ? 'open' : ''} style="margin:8px 0;border:2px solid var(--yel);border-radius:10px;background:#241d12;padding:0 10px 10px">
+<summary style="cursor:pointer;padding:12px 2px;font-size:16px;font-weight:700">指標顏色（點色塊改色）<span style="margin-left:8px;vertical-align:middle">${['ma5', 'ma10', 'ma20', 'ma60', 'bbUpper', 'chanDown', 'up', 'down'].map(k => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${COL[k]};margin-right:3px"></span>`).join('')}</span></summary>
+<p class="muted" style="margin:0 0 8px">每個指標預設顏色都不同。點任一色塊選新顏色，圖上即時變色，自動存在這台裝置。</p>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:6px;margin:8px 0">
+${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8px;background:#2a2124;border:1px solid var(--line);border-radius:8px;padding:6px 8px;font-size:13px;min-height:40px"><input type="color" data-col="${k}" value="${COL[k]}" aria-label="${t}顏色" style="width:38px;height:30px;padding:0;border:none;background:none;flex:none;cursor:pointer">${t}</label>`).join('')}
 </div>
-<div class="seg"><button data-col-reset>回復預設顏色</button><span class="muted">改了即時重繪，存在這台裝置，下次開啟保留。</span></div>
+<div class="seg"><button data-col-reset>回復預設顏色</button><span class="muted">改了即時重繪，下次開啟保留。</span></div>
 </details>`;
   }
   function bind(el) {
@@ -384,13 +387,13 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     el.querySelector('#colPanel')?.addEventListener('toggle', e => { colOpen = e.target.open });
     el.querySelectorAll('[data-col]').forEach(inp => {
       inp.addEventListener('input', () => {
-        COL[inp.dataset.col] = inp.value; sv('txo.colors.v1', COL);
+        COL[inp.dataset.col] = inp.value; sv('txo.colors.v2', COL);
         if (drawCtx) draw(drawCtx.box, drawCtx.k, drawCtx.s0, drawCtx.mas, drawCtx.cost, drawCtx.plans, drawCtx.ind);
       });
       inp.addEventListener('change', () => render(el));   // 選完色重繪按鈕邊框與文字顏色
     });
     el.querySelector('[data-col-reset]')?.addEventListener('click', () => {
-      COL = { ...COL_DEF }; sv('txo.colors.v1', COL); colOpen = true; render(el);
+      COL = { ...COL_DEF }; sv('txo.colors.v2', COL); colOpen = true; render(el);
     });
     const pf = el.querySelector('#patForm');
     if (pf) pf.onsubmit = e => {
@@ -513,10 +516,13 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       };
       U.forEach((v, i) => { if (v == null || Lw[i] == null) flushBb(); else run.push(i) });
       flushBb();
-      g += path(U, COL.bbUpper, 1.4) + path(Lw, COL.bbLower, 1.4) + path(Md, COL.bbMid, 1.2, 'stroke-dasharray="5 4" opacity=".8"');
+      // 中線（中軌）用實線加粗畫出，顏色與上下軌明顯不同，圖上附數值標籤
+      g += path(U, COL.bbUpper, 1.4) + path(Lw, COL.bbLower, 1.4) + path(Md, COL.bbMid, 2.2);
       const lv2 = ind.bb[s0 + k.length - 1];
-      if (lv2) g += `<text x="${x(k.length - 1) - 4}" y="${y(lv2.upper) - 4}" class="ax" text-anchor="end" fill="${COL.bbUpper}">布林上軌 ${n(lv2.upper)}</text>`
-        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${COL.bbLower}">下軌 ${n(lv2.lower)}</text>`;
+      const halo = 'style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700"';
+      if (lv2) g += `<text x="${x(k.length - 1) - 4}" y="${y(lv2.upper) - 4}" class="ax" text-anchor="end" fill="${COL.bbUpper}" ${halo}>布林上軌 ${n(lv2.upper)}</text>`
+        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.mid) - 5}" class="ax" text-anchor="end" fill="${COL.bbMid}" ${halo}>布林中線 ${n(lv2.mid)}</text>`
+        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${COL.bbLower}" ${halo}>布林下軌 ${n(lv2.lower)}</text>`;
     }
     for (const [v, col, t] of patLines) if (v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     for (const p of plans) for (const [v, col, t] of [[p.entry, COL.planEntry, '進場'], [p.stop, COL.planStop, '停損'], [p.target, COL.planTarget, '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
