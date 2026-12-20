@@ -148,7 +148,7 @@ def cboe_hist(sym):
 # ---------------- TradingView 延遲行情（VX 期貨、富台指） ----------------
 def tv_quotes():
     import requests
-    payload = {"symbols": {"tickers": ["CBOE:VX1!", "SGX:TWN1!"], "query": {"types": []}},
+    payload = {"symbols": {"tickers": ["CBOE:VX1!", "SGX:TWN1!", "NASDAQ:SOX", "CME_MINI:NQ1!", "CME_MINI:ES1!", "CBOT_MINI:YM1!", "CME_MINI:RTY1!", "OSE:NK2251!", "HKEX:HSI1!"], "query": {"types": []}},
                "columns": ["name", "close", "change", "change_abs", "volume", "description"]}
     try:
         r = requests.post("https://scanner.tradingview.com/global/scan", json=payload,
@@ -325,7 +325,8 @@ def main():
     vx = tv.get("CBOE:VX1!")
     ftse = tv.get("SGX:TWN1!")
     mt = mtw()
-    items = {"vx_fut": vx, "ftse_tw": ftse, "msci_tw": mt}
+    sox = tv.get("NASDAQ:SOX")
+    items = {"vx_fut": vx, "ftse_tw": ftse, "msci_tw": mt, "sox": sox}
     hist = snapshot_hist(a.cache, items)
     for k, v in items.items():
         if v:
@@ -342,6 +343,29 @@ def main():
                           "期貨跌破現貨（逆價差）通常是恐慌當下。期貨自身百分位樣本累積中"
                           f"（目前 {hist['vx_fut']['n']} 筆，滿 60 筆才計算）。"}
 
+    FUTURES = [
+        ("nq_fut", "CME_MINI:NQ1!", "那斯達克100期貨", "美國 CME"),
+        ("es_fut", "CME_MINI:ES1!", "S&P 500 期貨", "美國 CME"),
+        ("ym_fut", "CBOT_MINI:YM1!", "道瓊期貨", "美國 CBOT"),
+        ("rty_fut", "CME_MINI:RTY1!", "羅素2000期貨", "美國 CME"),
+        ("nk_fut", "OSE:NK2251!", "日經225期貨", "日本 OSE"),
+        ("hsi_fut", "HKEX:HSI1!", "恆生期貨", "香港 HKEX"),
+    ]
+    futures = []
+    for key, ticker, label, market in FUTURES:
+        q = tv.get(ticker)
+        if q:
+            q = {**q, "key": key, "label": label, "market": market,
+                 "date": now.date().isoformat(),
+                 "source": f"TradingView 延遲行情 {ticker}"}
+            snapshot_hist(a.cache, {key: q})
+        else:
+            q = {"key": key, "label": label, "market": market, "price": None,
+                 "note": "資料暫缺（來源未提供或抓取失敗）"}
+        futures.append(q)
+    futures.append({"key": "sox_fut", "label": "費半期貨", "market": "美國", "price": None,
+                    "note": "資料暫缺（公開延遲行情未提供費半期貨，先看費半指數）"})
+
     obj = {
         "updated": now.isoformat(timespec="seconds"),
         "tx": tx_sessions(a.cache) or old.get("tx"),
@@ -351,6 +375,8 @@ def main():
                    "source": "TradingView 延遲行情 CBOE:VX1!（美國 VIX 期貨近月）"} if vx else old.get("vx_fut"),
         "ftse_tw": {**(ftse or {}), "source": "TradingView 延遲行情 SGX:TWN1!（新加坡富時台灣指數期貨）"} if ftse else old.get("ftse_tw"),
         "msci_tw": mt or old.get("msci_tw"),
+        "futures": futures,
+        "sox": {**(sox or {}), "source": "TradingView 延遲行情 NASDAQ:SOX（費城半導體指數）"} if sox else old.get("sox"),
     }
     os.makedirs(a.out, exist_ok=True)
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
@@ -365,7 +391,7 @@ def main():
     print(f"  寫入 {fn}（{len(s) // 1024} KB）")
     print(f"  台股 VIX {tw_sig.get('value')} 百分位 {tw_sig.get('pctile')} 訊號 {tw_sig.get('signal')}")
     print(f"  美國 VIX {us_sig.get('value')} 百分位(5年) {us_sig.get('pctile')} 訊號 {us_sig.get('signal')}")
-    print(f"  VX期貨 {vx} 富台 {ftse} 摩台 {mt}")
+    print(f"  VX期貨 {vx} 富台 {ftse} 摩台 {mt} 費半 {sox}")
     print(f"  台指期日/夜 {obj['tx']}")
 
 
