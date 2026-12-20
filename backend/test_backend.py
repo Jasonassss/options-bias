@@ -304,12 +304,23 @@ class TestOpFlow(unittest.TestCase):
                    encoding="utf-8").read()
         self.assertIn("def OnReplyMessage", src)
         self.assertIn("return -1", src)
-        self.assertLess(src.index("reply_conn = comtypes.client.GetEvents(reply, reply_sink)"),
+        self.assertLess(src.index("reply_conn = _get_events"),
                         src.index("SKCenterLib_Login(uid, pwd)"))
-        self.assertLess(src.index("quote_conn = comtypes.client.GetEvents(quote, quote_sink)"),
+        self.assertLess(src.index("quote_conn = _get_events"),
                         src.index("SKCenterLib_Login(uid, pwd)"))
         self.assertIn("PumpWaitingMessages", src)
         self.assertNotIn("ready.wait(30)", src)
+
+    def test_diag2_co_initialize_and_interface_events(self):
+        src = open(os.path.join(os.path.dirname(__file__), "capital_adapter.py"), encoding="utf-8").read()
+        self.assertIn("pythoncom.CoInitialize()", src)
+        self.assertLess(src.index("CoInitialize"), src.rindex("create_skcom_objects(comtypes"))
+        self.assertIn("interface=iface", src)
+        self.assertIn("on_reply_message_calls", src)
+        self.assertIn("3003 in (kind, code)", src)
+        srv = open(os.path.join(os.path.dirname(__file__), "server.py"), encoding="utf-8").read()
+        self.assertLess(srv.index("ThreadingHTTPServer"), srv.rindex("backend.start_adapter()"))
+        self.assertIn("BACKEND_BUILD", srv)
 
 
 if __name__ == "__main__":

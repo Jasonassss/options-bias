@@ -19,6 +19,7 @@
 """
 import argparse
 import datetime as dt
+BACKEND_BUILD = "2026-12-20-diag2"
 import json
 import os
 import re
@@ -160,7 +161,8 @@ def make_handler(backend):
                             - dt.datetime.fromisoformat(st["last_quote_at"])).total_seconds())
                     except ValueError:
                         pass
-                return self._json({"ok": True, "mode": backend.cfg.get("mode"),
+                return self._json({"ok": True, "build": BACKEND_BUILD, "pid": os.getpid(),
+                                   "mode": backend.cfg.get("mode"),
                                    "server_time": dt.datetime.now(TW).isoformat(timespec="seconds"),
                                    "capital": st})
             if path.startswith("/api/") and not self._authed():
@@ -268,15 +270,15 @@ def main():
         except OSError:
             pass
     backend = Backend(cfg)
-    backend.start_adapter()
-    try:
+    try:  # 先綁 port 再啟動 adapter：舊程序佔 port 時新程序直接退出，不會假裝重開成功
         srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(backend))
     except OSError as e:
         print(f"[錯誤] 連接埠 {cfg['port']} 開不了（{e}）。"
-              "多半是後端已經在跑了，或被其他程式占用；先關掉舊的後端視窗再試。")
+              "舊後端還在跑（health 會是舊版）；請關掉所有後端黑色視窗再雙擊一次。")
         return 1
+    backend.start_adapter()
     url = f"http://{cfg['host']}:{cfg['port']}"
-    print(f"後端啟動：{url}  mode={cfg['mode']}")
+    print(f"後端啟動：{url}  mode={cfg['mode']} build={BACKEND_BUILD} pid={os.getpid()}")
     print(f"群益狀態：{backend.store.status['detail']}")
     print(f"狀態頁：{url}/api/health")
     print("網頁「⚙ 設定」後端網址填上面這個網址；Ctrl+C 結束。")
