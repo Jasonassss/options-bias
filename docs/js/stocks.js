@@ -12,11 +12,19 @@ const Stocks = (() => {
   }
   const yi = v => v == null ? '–' : (v / 1e8).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' 億';
   const lots = v => v == null ? '–' : n(Math.round(v / 1000)) + ' 張';
-  // 熱力圖顏色：紅漲綠跌，±4% 封頂，越深越極端
+  // 熱力圖顏色：紅漲綠跌，±4% 封頂，越深越極端（漸層增加層次）
   const heat = pct => {
     const t = Math.min(1, Math.abs(pct) / 4);
-    return pct > 0 ? `rgba(214,40,57,${0.25 + t * 0.75})`
-      : pct < 0 ? `rgba(18,140,74,${0.25 + t * 0.75})` : '#3a3133';
+    if (!pct) return 'linear-gradient(135deg,#4a3f42,#332a2d)';
+    const [r, g, b] = pct > 0 ? [214, 40, 57] : [16, 138, 72];
+    const a1 = 0.32 + t * 0.68, a2 = 0.18 + t * 0.62;
+    return `linear-gradient(135deg,rgba(${r},${g},${b},${a1}),rgba(${r},${g},${b},${a2}))`;
+  };
+  // 面積權重：成交金額開平方根＋保底，讓小族群方塊大到能放字（大小順序不變，非線性比例，圖例有註明）
+  const heatWeight = secs => {
+    const sq = secs.map(s2 => Math.sqrt(Math.max(s2.val, 0)));
+    const floor = sq.reduce((a, v) => a + v, 0) * 0.016;
+    return secs.map((s2, i) => ({ v: sq[i] + floor, s: s2 }));
   };
   // squarified treemap：items=[{v,...}]，回傳 [{x,y,w,h,item}]（百分比座標）
   function treemap(items, W = 100, H = 100) {
@@ -65,7 +73,7 @@ const Stocks = (() => {
     const b = D.breadth;
     const secs = D.sectors;
     const byPct = [...secs].sort((a, b2) => b2.pct - a.pct);
-    const boxes = treemap(secs.map(s2 => ({ v: s2.val, s: s2 })));
+    const boxes = treemap(heatWeight(secs));
     if (!selSector || !secs.find(s2 => s2.name === selSector)) selSector = byPct[0]?.name;
     const sel = secs.find(s2 => s2.name === selSector);
     const liveNote = S.src === 'live'
@@ -76,13 +84,18 @@ const Stocks = (() => {
 
 <section class="sec"><h2>族群熱力圖 <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
 <div class="heat" role="list" aria-label="族群熱力圖">${boxes.map(x => {
-      const s2 = x.item.s, big = x.w > 13 && x.h > 13, mid = x.w > 8 && x.h > 9;
+      const s2 = x.item.s, area = x.w * x.h;
+      // 字級依方塊寬高縮放（cqw＝熱力圖寬的百分比），小方塊縮字但名稱＋漲跌幅永遠顯示
+      const fs = Math.max(1.0, Math.min(2.4, x.w * 0.9 / Math.max(s2.name.length, 4.5), x.h * 0.40));
+      const big = area > 260, mid = area > 70;
       return `<button class="heatbox${s2.name === selSector ? ' sel' : ''}" data-sec="${esc(s2.name)}" role="listitem"
-        style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%;background:${heat(s2.pct)}"
-        title="${esc(s2.name)} ${s(s2.pct, 2)}%・成交 ${yi(s2.val)}・漲 ${s2.up} 跌 ${s2.dn}">
-        ${mid ? `<b>${esc(s2.name)}</b><span>${s(s2.pct, 2)}%</span>` : ''}${big ? `<small>${yi(s2.val)}</small>` : ''}</button>`;
+        style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%;background:${heat(s2.pct)};font-size:${fs}cqw"
+        title="${esc(s2.name)} ${s(s2.pct, 2)}%・成交 ${yi(s2.val)}・漲 ${s2.up} 跌 ${s2.dn}（點看個股）"
+        aria-label="${esc(s2.name)} ${s(s2.pct, 2)}%，成交 ${yi(s2.val)}">
+        <b>${esc(s2.name)}</b><span>${s(s2.pct, 2)}%</span>${big ? `<small>成交 ${yi(s2.val)}・漲 ${s2.up}／跌 ${s2.dn}</small>` : mid ? `<small>${yi(s2.val)}</small>` : ''}</button>`;
     }).join('')}</div>
-<p class="muted">紅＝漲、綠＝跌，顏色越深漲跌越大。族群漲跌幅用成交金額加權，大型權值股影響最大；想看家數用下方排行。</p>
+<div class="heatlegend" aria-hidden="true"><span>跌 -4%</span><i></i><span>0</span><i class="up"></i><span>漲 +4%</span></div>
+<p class="muted">紅＝漲、綠＝跌，顏色越深漲跌越大。方塊大小依成交金額排序（小族群有放大保底才看得到字，非線性比例，實際金額看方塊內或點開）。族群漲跌幅用成交金額加權，大型權值股影響最大；想看家數用下方排行。</p>
 ${sel ? `<h3 class="cyc">${esc(sel.name)}：<span class="${cls(sel.pct)}">${s(sel.pct, 2)}%</span>
   <small>成交 ${yi(sel.val)}・上漲 ${sel.up} 家・下跌 ${sel.dn} 家・漲停附近 ${sel.lu} 家（以下為該族群成交金額前 ${sel.top.length} 名）</small></h3>
   ${stockTable(sel.top)}` : ''}

@@ -257,12 +257,17 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 .meter i{display:block;height:100%;background:var(--blu)}.meter i.hot{background:var(--org)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}
 /* 個股熱力圖與 VIX 警示 */
-.heat{position:relative;width:100%;height:min(62vh,520px);min-height:340px;border-radius:10px;overflow:hidden;background:#241c1e}
-.heatbox{position:absolute;border:1px solid rgba(21,16,18,.85);border-radius:4px;color:#fff;padding:4px 6px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start}
-.heatbox b{font-size:14px;line-height:1.25;text-shadow:0 1px 2px rgba(0,0,0,.6)}
-.heatbox span{font-size:13px;font-weight:700;text-shadow:0 1px 2px rgba(0,0,0,.6)}
-.heatbox small{font-size:11px;opacity:.9}
+.heat{position:relative;width:100%;height:min(68vh,560px);min-height:420px;border-radius:12px;overflow:hidden;background:#1d1618;container-type:inline-size;box-shadow:inset 0 0 0 1px var(--line)}
+.heatbox{position:absolute;border:2px solid #1d1618;border-radius:7px;color:#fff;padding:5px 7px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start;justify-content:flex-start;cursor:pointer;transition:filter .15s}
+.heatbox:hover,.heatbox:focus-visible{filter:brightness(1.25);z-index:2}
+.heatbox b{font-size:1em;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
+.heatbox span{font-size:.95em;font-weight:800;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
+.heatbox small{font-size:.72em;opacity:.95;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .heatbox.sel{outline:3px solid var(--yel);outline-offset:-3px;z-index:1}
+.heatlegend{display:flex;align-items:center;gap:8px;margin:8px 2px 2px;color:#e8dcd8;font-size:12.5px}
+.heatlegend i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,rgba(16,138,72,1),rgba(16,138,72,.25))}
+.heatlegend i.up{background:linear-gradient(90deg,rgba(214,40,57,.25),rgba(214,40,57,1))}
+@media(max-width:640px){.heat{height:72vh;min-height:480px}.heatbox{padding:3px 4px;border-width:1.5px;border-radius:5px}}
 .secrow{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;background:#251e20;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:5px 0;color:var(--ink)}
 .secrow small{grid-column:1/-1;color:#ddd0cb;font-size:13px}
 table.stk td{font-size:14.5px;padding:7px 8px}
@@ -311,7 +316,7 @@ table.stk td{font-size:14.5px;padding:7px 8px}
 <script src="js/compare.js?v=3"></script>
 <script src="js/kchart.js?v=16"></script>
 <script src="js/decision.js?v=9"></script>
-<script src="js/stocks.js?v=1"></script>
+<script src="js/stocks.js?v=2"></script>
 <script src="js/accuracy.js?v=1"></script>
 <script src="js/global.js?v=3"></script>
 <script>
