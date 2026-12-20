@@ -13,6 +13,10 @@
 用法（Windows）：雙擊 run_telegram_control.bat，或 python telegram_control.py
 開機自動啟動見 TELEGRAM_CONTROL.md。只用 Python 標準函式庫。
 
+與看門狗（watchdog.bat）協調：按「停止」先寫入 backend/.watchdog_pause
+旗標檔，看門狗看到旗標就不重開後端（手機可真的停掉）；按「啟動／重開」
+清除旗標，看門狗恢復自動拉起。全部手機遠程控制，不用去關看門狗視窗。
+
 停止後端的辨識方式（只殺後端，不殺其他 python）：
   1. 先打 http://127.0.0.1:<port>/api/health，確認回應是本後端
      （有 capital 欄位與 pid），只結束該 pid；
@@ -33,6 +37,7 @@ CONFIG_PATH = os.path.join(HERE, "config.json")
 STATE_PATH = os.path.join(HERE, "data", "telegram_state.json")
 SERVER_PY = os.path.join(HERE, "server.py")
 LOG_PATH = os.path.join(HERE, "telegram_backend.log")
+PAUSE_PATH = os.path.join(HERE, ".watchdog_pause")
 
 STATE_LABELS = {
     "subscribed": "群益已連線並訂閱行情",
@@ -179,7 +184,7 @@ class BackendControl:
 
     def __init__(self, port=8765, health_fn=None, spawn_fn=None,
                  kill_fn=None, verify_fn=None, sleep_fn=time.sleep,
-                 state_path=STATE_PATH):
+                 state_path=STATE_PATH, pause_path=PAUSE_PATH):
         self.port = port
         self.health_fn = health_fn or (lambda: fetch_health(port))
         self.spawn_fn = spawn_fn or spawn_backend
@@ -187,6 +192,7 @@ class BackendControl:
         self.verify_fn = verify_fn or pid_is_backend
         self.sleep_fn = sleep_fn
         self.state_path = state_path
+        self.pause_path = pause_path
 
     def _record_pid(self, pid):
         try:
@@ -203,9 +209,28 @@ class BackendControl:
         except Exception:  # noqa: BLE001
             return None
 
+    def is_paused(self):
+        return os.path.exists(self.pause_path)
+
+    def _set_pause(self):
+        try:
+            with open(self.pause_path, "w", encoding="utf-8") as f:
+                f.write("paused by telegram stop\n")
+        except OSError:
+            pass
+
+    def _clear_pause(self):
+        try:
+            os.remove(self.pause_path)
+        except OSError:
+            pass
+
     def status_text(self):
         h = self.health_fn()
         if not h:
+            if self.is_paused():
+                return ("⏸ 後端已停止（手機指令停止，看門狗暫停中，"
+                        "不會自動重開）。按「啟動後端」恢復。")
             return "🔴 後端未啟動（health 無回應）。按「啟動後端」拉起。"
         cap = h.get("capital") or {}
         state = cap.get("state", "?")
@@ -223,31 +248,35 @@ class BackendControl:
 
     def start(self):
         if self.health_fn():
+            self._clear_pause()
             return "後端已在執行，不重複啟動。\n" + self.status_text()
         proc = self.spawn_fn()
         self._record_pid(proc.pid)
         for _ in range(20):
             self.sleep_fn(1)
             if self.health_fn():
-                return "▶️ 後端已啟動。\n" + self.status_text()
+                self._clear_pause()
+                return "▶️ 後端已啟動（看門狗恢復自動監控）。\n" + self.status_text()
+        self._clear_pause()
         return ("已送出啟動，但 20 秒內 health 還沒回應，"
                 "可能群益登入較慢或啟動失敗；稍後按「狀態」再看，"
                 f"紀錄在 backend\\telegram_backend.log。")
 
     def stop(self):
+        self._set_pause()  # 先立旗標，看門狗才不會在停止途中又拉起
         h = self.health_fn()
         pid = h.get("pid") if h else self._recorded_pid()
         if not pid:
-            return "後端本來就沒在跑（health 無回應，也無啟動紀錄）。"
+            return "後端本來就沒在跑；看門狗已暫停，不會自動重開。按「啟動後端」恢復。"
         if not h and not self.verify_fn(pid):
             return (f"health 無回應，紀錄的 pid {pid} 驗證不是本後端程序，"
-                    "為安全不結束任何程序。")
+                    "為安全不結束任何程序。看門狗已暫停。")
         self.kill_fn(pid)
         for _ in range(10):
             self.sleep_fn(1)
             if not self.health_fn():
                 self._record_pid(None)
-                return f"⏹ 後端已停止（pid {pid}）。"
+                return f"⏹ 後端已停止（pid {pid}），看門狗暫停中，不會自動重開。按「啟動後端」恢復。"
         return f"已送出停止（pid {pid}），但 health 仍有回應，請按「狀態」確認。"
 
     def restart(self):
