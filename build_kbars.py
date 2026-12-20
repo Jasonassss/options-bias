@@ -175,6 +175,14 @@ def main():
             write_if_changed(os.path.join(a.out, "kline_5m.json"), {"tz": "+08:00", "bars": M})
     except Exception as ex:  # noqa: BLE001
         print(f"  5 分 K 失敗，沿用上次：{ex}", file=sys.stderr)
+    # 個股族群與外圍指標跟著同一個排程更新（GitHub App 無 workflow 權限，先掛在這裡）
+    import subprocess
+    for script in ("build_stocks.py", "build_global.py"):
+        print(script)
+        try:
+            subprocess.run([sys.executable, script, "--out", a.out], check=False, timeout=600)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  {script} 失敗，沿用上次：{ex}", file=sys.stderr)
 
 
 if __name__ == "__main__":

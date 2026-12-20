@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+台股個股盤後資料（給網站 ⑥ 個股頁用）：族群熱力圖、族群排行、個股排行、強勢股。
+
+來源（公開資料，不用帳號）：
+  上市每日收盤   證交所 OpenAPI STOCK_DAY_ALL
+  上市公司產業別 證交所 OpenAPI t187ap03_L
+  上櫃每日收盤   櫃買中心 OpenAPI tpex_mainboard_daily_close_quotes
+  上櫃公司產業別 櫃買中心 OpenAPI mopsfin_t187ap03_O
+只收公司基本資料裡的普通股（排除 ETF、權證、債券等），週末/假日自動是最近交易日。
+
+用法：python build_stocks.py --out docs/data
+輸出：docs/data/stocks.json
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import time
+
+UA = {"User-Agent": "Mozilla/5.0"}
+TW = dt.timezone(dt.timedelta(hours=8))
+
+# 證交所/櫃買產業別代碼 → 名稱
+INDUSTRY = {
+    "01": "水泥", "02": "食品", "03": "塑膠", "04": "紡織纖維", "05": "電機機械",
+    "06": "電器電纜", "07": "化學", "08": "玻璃陶瓷", "09": "造紙", "10": "鋼鐵",
+    "11": "橡膠", "12": "汽車", "13": "電子", "14": "建材營造", "15": "航運",
+    "16": "觀光餐旅", "17": "金融保險", "18": "貿易百貨", "19": "綜合", "20": "其他",
+    "21": "化學生技醫療", "22": "生技醫療", "23": "油電燃氣", "24": "半導體",
+    "25": "電腦及週邊", "26": "光電", "27": "通信網路", "28": "電子零組件",
+    "29": "電子通路", "30": "資訊服務", "31": "其他電子", "32": "文化創意",
+    "33": "農業科技", "34": "電子商務", "35": "綠能環保", "36": "數位雲端",
+    "37": "運動休閒", "38": "居家生活",
+}
+
+
+def get_json(url, tries=3):
+    import requests
+    for i in range(tries):
+        try:
+            r = requests.get(url, headers=UA, timeout=60)
+            r.raise_for_status()
+            return r.json()
+        except Exception as ex:  # noqa: BLE001
+            print(f"  {url.split('/')[-1]} 第 {i + 1} 次失敗：{ex}")
+            time.sleep(5 * (i + 1))
+    return None
+
+
+def num(x):
+    try:
+        return float(str(x).replace(",", "").replace("+", "").strip())
+    except (ValueError, AttributeError):
+        return None
+
+
+def roc_date(s):
+    """1151218 → 2026-12-18"""
+    s = str(s).strip()
+    if len(s) == 7 and s.isdigit():
+        return f"{int(s[:3]) + 1911}-{s[3:5]}-{s[5:]}"
+    return s
+
+
+def fetch_listed():
+    day = get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+    co = get_json("https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
+    if not day or not co:
+        return [], None
+    ind = {r["公司代號"].strip(): INDUSTRY.get(str(r.get("產業別", "")).strip().zfill(2), "其他")
+           for r in co}
+    out, date = [], None
+    for r in day:
+        code = str(r.get("Code", "")).strip()
+        if code not in ind:
+            continue
+        close, chg = num(r.get("ClosingPrice")), num(r.get("Change"))
+        vol, val = num(r.get("TradeVolume")), num(r.get("TradeValue"))
+        if not close or chg is None or not vol:
+            continue
+        date = roc_date(r.get("Date", ""))
+        prev = close - chg
+        out.append({"code": code, "name": str(r.get("Name", "")).strip(), "mkt": "上市",
+                    "ind": ind[code], "close": close, "chg": chg,
+                    "pct": round(chg / prev * 100, 2) if prev else 0,
+                    "vol": int(vol), "val": int(val or 0)})
+    return out, date
+
+
+def fetch_otc():
+    day = get_json("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes")
+    co = get_json("https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O")
+    if not day or not co:
+        return [], None
+    ind = {str(r["SecuritiesCompanyCode"]).strip():
+           INDUSTRY.get(str(r.get("SecuritiesIndustryCode", "")).strip().zfill(2), "其他")
+           for r in co}
+    out, date = [], None
+    for r in day:
+        code = str(r.get("SecuritiesCompanyCode", "")).strip()
+        if code not in ind:
+            continue
+        close, chg = num(r.get("Close")), num(r.get("Change"))
+        vol, val = num(r.get("TradingShares")), num(r.get("TransactionAmount"))
+        if not close or chg is None or not vol:
+            continue
+        date = roc_date(r.get("Date", ""))
+        prev = close - chg
+        out.append({"code": code, "name": str(r.get("CompanyName", "")).strip(), "mkt": "上櫃",
+                    "ind": ind[code], "close": close, "chg": chg,
+                    "pct": round(chg / prev * 100, 2) if prev else 0,
+                    "vol": int(vol), "val": int(val or 0)})
+    return out, date
+
+
+def slim(r):
+    return [r["code"], r["name"], r["mkt"], r["ind"], r["close"], r["pct"], r["val"], r["vol"]]
+
+
+def build(stocks, date):
+    # 族群彙總：漲跌幅以成交金額加權（大族群看權值股臉色，跟熱力圖一致）
+    sectors = {}
+    for r in stocks:
+        s = sectors.setdefault(r["ind"], {"name": r["ind"], "val": 0, "vol": 0, "wsum": 0.0,
+                                          "up": 0, "dn": 0, "flat": 0, "lu": 0, "ld": 0, "members": []})
+        s["val"] += r["val"]; s["vol"] += r["vol"]; s["wsum"] += r["pct"] * r["val"]
+        s["up" if r["pct"] > 0 else "dn" if r["pct"] < 0 else "flat"] += 1
+        if r["pct"] >= 9.4:
+            s["lu"] += 1
+        if r["pct"] <= -9.4:
+            s["ld"] += 1
+        s["members"].append(r)
+    sec_list = []
+    for s in sectors.values():
+        s["pct"] = round(s["wsum"] / s["val"], 2) if s["val"] else 0
+        s["n"] = len(s["members"])
+        s["top"] = [slim(r) for r in sorted(s["members"], key=lambda x: -x["val"])[:20]]
+        del s["members"], s["wsum"]
+        sec_list.append(s)
+    sec_list.sort(key=lambda s: -s["val"])
+
+    by = lambda key, rev=True: [slim(r) for r in sorted(stocks, key=lambda x: x[key], reverse=rev)[:30]]
+    breadth = {
+        "up": sum(1 for r in stocks if r["pct"] > 0),
+        "dn": sum(1 for r in stocks if r["pct"] < 0),
+        "flat": sum(1 for r in stocks if r["pct"] == 0),
+        "lu": sum(1 for r in stocks if r["pct"] >= 9.4),
+        "ld": sum(1 for r in stocks if r["pct"] <= -9.4),
+        "val": sum(r["val"] for r in stocks),
+        "n": len(stocks),
+    }
+    return {
+        "date": date,
+        "updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
+        "source": "證交所、櫃買中心公開資料（盤後）",
+        "breadth": breadth,
+        "sectors": sec_list,
+        "rank": {
+            "gainers": by("pct"), "losers": by("pct", rev=False),
+            "value": by("val"), "volume": by("vol"),
+        },
+        "strong": {
+            "limit_up": [slim(r) for r in sorted((r for r in stocks if r["pct"] >= 9.4),
+                                                 key=lambda x: -x["val"])[:40]],
+            "near_limit": [slim(r) for r in sorted((r for r in stocks if 7 <= r["pct"] < 9.4),
+                                                   key=lambda x: -x["pct"])[:30]],
+            "limit_down": [slim(r) for r in sorted((r for r in stocks if r["pct"] <= -9.4),
+                                                   key=lambda x: -x["val"])[:40]],
+        },
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="docs/data")
+    a = ap.parse_args()
+    listed, d1 = fetch_listed()
+    print(f"上市普通股 {len(listed)} 檔，日期 {d1}")
+    otc, d2 = fetch_otc()
+    print(f"上櫃普通股 {len(otc)} 檔，日期 {d2}")
+    stocks = listed + otc
+    if len(stocks) < 500:
+        print("資料太少，不覆蓋舊檔")
+        return
+    date = max(d for d in (d1, d2) if d)
+    obj = build(stocks, date)
+    os.makedirs(a.out, exist_ok=True)
+    fn = os.path.join(a.out, "stocks.json")
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    old = open(fn, encoding="utf-8").read() if os.path.exists(fn) else ""
+    # updated 時間每次都變，比較時拿掉它，避免無意義 commit
+    strip = lambda t: json.dumps({k: v for k, v in json.loads(t).items() if k != "updated"},
+                                 ensure_ascii=False, sort_keys=True) if t else ""
+    if strip(old) == strip(s):
+        print(f"  {fn} 沒變（資料日 {date}）")
+        return
+    with open(fn, "w", encoding="utf-8") as f:
+        f.write(s)
+    top = sorted(obj["sectors"], key=lambda x: -x["pct"])[:3]
+    print(f"  寫入 {fn}（{len(s) // 1024} KB，資料日 {date}）")
+    print("  漲幅前三族群：" + "、".join(f"{t['name']} {t['pct']:+.2f}%" for t in top))
+
+
+if __name__ == "__main__":
+    main()

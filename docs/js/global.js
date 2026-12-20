@@ -1,0 +1,131 @@
+/* 外圍指標：富台指、摩台指、台股 VIX、美國 VIX 與 VIX 期貨、台指期日盤/夜盤
+   ＋ VIX 頂部/底部訊號警示（資料 data/global.json，產生器 build_global.py） */
+const Global = (() => {
+  let D = null, loading = false;
+  async function load() {
+    if (D || loading) return;
+    loading = true;
+    try { D = await getJSON('data/global.json?t=' + Math.floor(Date.now() / 600000), 8000) }
+    catch (e) { D = { err: true } }
+    loading = false;
+    if (['overview', 'ext', 'vix'].includes(S.route)) renderAll(true);
+  }
+  const pctTxt = v => v == null ? '–' : s(v, 2) + '%';
+  const sigCls = k => k === 'bottom' ? 'sig-bottom' : k === 'top' ? 'sig-top'
+    : k === 'bottom_watch' ? 'sig-bwatch' : 'sig-twatch';
+
+  // VIX 訊號橫幅（總覽與 VIX 頁共用）：有訊號醒目警示，沒訊號顯示目前位置
+  function vixBanner(label, v) {
+    if (!v?.ok) return '';
+    const head = `${label} <b>${n(v.value, 2)}</b>（${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
+      + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
+    if (v.signal) {
+      return `<div class="vixalert ${sigCls(v.signal.kind)}" role="alert">
+        <b>${v.signal.kind.startsWith('bottom') ? '🟢' : '🔴'} ${esc(v.signal.name)}：${head}</b>
+        <span>${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
+        <a href="#ext">看訊號定義與歷史統計 →</a></span></div>`;
+    }
+    return `<div class="vixalert sig-none"><b>${head}</b>
+      <span>目前沒有頂/底訊號。底部訊號門檻約 ${n(v.hi_thr, 1)}（還差 ${n(v.dist_hi, 1)}），`
+      + `頂部訊號門檻約 ${n(v.lo_thr, 1)}（還差 ${n(v.dist_lo, 1)}）。<a href="#ext">看定義 →</a></span></div>`;
+  }
+  function ovBanner() {
+    load();
+    if (!D || D.err) return '';
+    return vixBanner('台股 VIX', D.tw_vix) + vixBanner('美國 VIX', D.us_vix);
+  }
+
+  const fwdTxt = (v, kind) => {
+    const f = kind === 'bottom' ? v.fwd_bottom : v.fwd_top;
+    if (!f) return '歷史統計資料不足。';
+    if (!f.median && f.median !== 0) return `歷史樣本 ${f.n} 次，太少不做統計（不編數字）。`;
+    return `過去訊號觸發 ${f.n} 次，${f.days} 個交易日後${esc(v.fwd_index || '指數')}中位數 ${s(f.median, 2)}%、`
+      + `平均 ${s(f.avg, 2)}%、上漲機率 ${n(f.win, 0)}%、最差 ${s(f.worst, 2)}%、最好 ${s(f.best, 2)}%。`;
+  };
+  function vixCard(label, v, plain) {
+    if (!v?.ok) return `<section class="sec"><h2>${label}</h2><p class="muted">資料暫缺（來源未提供或抓取失敗），不顯示假數字。</p></section>`;
+    return `<section class="sec"><h2>${label} <span class="${v.chg > 0 ? 'warn' : 'g'}">${n(v.value, 2)}</span>
+      <small class="muted">${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）</small></h2>
+${vixBanner(label, v)}
+<div class="lvgrid">
+  <div class="lv ${v.signal?.kind?.startsWith('bottom') ? 'sup' : v.signal ? 'res' : 'neck'}">
+    <div class="lv-name">目前位置</div><div class="lv-price">${n(v.pctile, 0)}<small style="font-size:15px"> 百分位</small></div>
+    <div class="lv-basis">近 ${n(v.n)} 個交易日（${esc(v.from)} 起）${v.pctile_all != null ? `；全歷史第 ${n(v.pctile_all, 0)} 百分位` : ''}</div></div>
+  <div class="lv sup"><div class="lv-name">底部訊號門檻（90 百分位）</div>
+    <div class="lv-price c-sup">${n(v.hi_thr, 1)}</div>
+    <div class="lv-basis">還差 <b>${n(v.dist_hi, 1)}</b>；或絕對值 ≥ ${v.hi_abs} 先進「恐慌偏高」觀察</div></div>
+  <div class="lv res"><div class="lv-name">頂部訊號門檻（10 百分位）</div>
+    <div class="lv-price c-res">${n(v.lo_thr, 1)}</div>
+    <div class="lv-basis">還差 <b>${n(v.dist_lo, 1)}</b>；或絕對值 ≤ ${v.lo_abs} 先進「過度樂觀」觀察</div></div>
+</div>
+<p>${plain}</p>
+<p class="muted">歷史統計（訊號日後 20 個交易日）：底部訊號後——${fwdTxt(v, 'bottom')}<br>頂部訊號後——${fwdTxt(v, 'top')}</p>
+</section>`;
+  }
+  const quoteCard = (title, q, plain, unit = '') => {
+    if (!q?.price) return `<div class="lv"><div class="lv-name">${title}</div>
+      <div class="lv-basis">資料暫缺（來源未提供或抓取失敗），不顯示假數字。</div></div>`;
+    return `<div class="lv ${q.pct > 0 ? 'res' : q.pct < 0 ? 'sup' : 'neck'}">
+      <div class="lv-name">${title}</div>
+      <div class="lv-price ${cls(q.pct)}">${n(q.price, q.price < 100 ? 2 : 2)}${unit}</div>
+      <div class="lv-dist ${cls(q.pct)}">${q.chg != null ? s(q.chg, 2) + '（' + pctTxt(q.pct) + '）' : pctTxt(q.pct)}</div>
+      <div class="lv-basis">${plain}<br><span class="dt2">${esc(q.date || '')}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
+      + `${q.oi ? `・未平倉 ${n(q.oi)} 口` : ''}${q.night_close ? `・夜盤收 ${n(q.night_close, 1)}` : ''}`
+      + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}</span></div></div>`;
+  };
+
+  function page(el) {
+    load();
+    if (!D) { el.innerHTML = '<p class="empty">載入外圍指標中…</p>'; return }
+    if (D.err) { el.innerHTML = '<p class="empty">外圍指標資料暫缺（產生器還沒跑出 global.json），其他分頁不受影響。</p>'; return }
+    const tx = D.tx;
+    const vx = D.vx_fut;
+    el.innerHTML = `<section class="hero"><h1>富台・摩台・VIX・夜盤</h1>
+<p>外資在海外交易的台股期貨（富台、摩台）、市場恐慌程度（台股 VIX、美國 VIX 與 VIX 期貨），加上台指期日盤/夜盤價差。這些是「隔夜情緒」指標：台股休市時海外先動，隔天開盤常往那個方向跳。</p></section>
+${ovBanner()}
+
+<section class="sec"><h2>台指期日盤 / 夜盤 <small class="muted">${tx ? esc(tx.date) + '・' + esc(tx.contract) + ' 合約' : ''}</small></h2>
+${tx ? `<div class="lvgrid">
+  <div class="lv ${tx.day.chg > 0 ? 'res' : 'sup'}"><div class="lv-name">日盤收盤（08:45–13:45）</div>
+    <div class="lv-price ${cls(tx.day.chg)}">${n(tx.day.c)}</div>
+    <div class="lv-dist ${cls(tx.day.chg)}">${s(tx.day.chg)} 點</div>
+    <div class="lv-basis">高 ${n(tx.day.h)}・低 ${n(tx.day.l)}・成交 ${n(tx.day.v)} 口</div></div>
+  ${tx.night ? `<div class="lv ${tx.gap > 0 ? 'res' : 'sup'}"><div class="lv-name">夜盤收盤（15:00–次日 05:00）</div>
+    <div class="lv-price ${cls(tx.gap)}">${n(tx.night.c)}</div>
+    <div class="lv-dist ${cls(tx.gap)}">比日盤 ${s(tx.gap)} 點（${s(tx.gap_pct, 2)}%）</div>
+    <div class="lv-basis">高 ${n(tx.night.h)}・低 ${n(tx.night.l)}・成交 ${n(tx.night.v)} 口</div></div>` : ''}
+</div>
+<p>夜盤比日盤${tx.gap > 0 ? '高' : tx.gap < 0 ? '低' : '一樣'} <b class="num">${n(Math.abs(tx.gap || 0))}</b> 點，這就是隔天開盤的跳空壓力：夜盤大漲通常隔天開高，但開高後能不能守住要看現貨與法人燈號，夜盤漲幅太大反而容易開高走低。</p>`
+      : '<p class="muted">日/夜盤資料暫缺。</p>'}
+</section>
+
+<section class="sec"><h2>海外台股期貨 <small class="muted">看外資動向</small></h2>
+<div class="lvgrid">
+${quoteCard('富台指（SGX 富時台灣期貨）', D.ftse_tw, '新加坡交易的富時台灣指數期貨，外資避險與布局台股的主要海外工具；台股休市時它先反映外資態度。')}
+${quoteCard('摩台指（HKEX MSCI 台灣期貨）', D.msci_tw, '港交所的 MSCI 台灣(美元)指數期貨，結算價；夜盤收盤看隔夜外資情緒。')}
+</div>
+<p class="muted">富台/摩台跟台指期方向不一致時（例如夜盤台指漲、富台跌），隔天開盤容易拉扯，先看誰的成交量大。資料：${esc(D.ftse_tw?.source || 'TradingView 延遲行情')}；${esc(D.msci_tw?.source || '港交所每日報告')}。</p></section>
+
+${vixCard('台股 VIX（臺指選擇權波動率指數）', D.tw_vix,
+      '台股 VIX 是用台指選擇權價格算出的恐慌程度：越高代表大家越怕、權利金越貴。衝到歷史高百分位常對應股市底部區（恐慌極端後賣壓衰竭），壓到低百分位常是高檔過度樂觀。跟 options-bias 燈號對照：燈號偏多但 VIX 在頂部訊號區，要小心追高；燈號偏空但 VIX 進底部訊號區，可能是最後一段恐慌。')}
+${vixCard('美國 VIX（CBOE，標明為美國指標）', D.us_vix,
+      '美國 VIX 看美股恐慌，會傳染到台股：美國 VIX 急升的隔天，台股常開低。百分位用近 5 年算（全歷史含 2008、2020 極端值會失真，卡片有附全歷史百分位）。')}
+<section class="sec"><h2>美國 VIX 期貨（CBOE VX 近月）</h2>
+<div class="lvgrid">${quoteCard('VIX 期貨近月', vx, '期貨價格代表市場預期未來一個月的恐慌程度。')}</div>
+${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.premium, 2)}</b> 點（${s(vx.signal.premium_pct, 1)}%）。${esc(vx.signal.note)}</p>` : ''}
+<p class="muted">VIX 期貨自身百分位需要歷史累積，產生器每天快照，滿 60 筆後自動計算；在此之前用現貨 VIX 百分位判讀頂/底訊號。資料：${esc(vx?.source || 'TradingView 延遲行情')}。</p></section>
+
+<section class="sec"><h2>VIX 頂部 / 底部訊號定義（白話）</h2>
+<ul class="cmp-why">
+<li><b>底部機會訊號（綠）</b>：VIX 衝到近 N 個交易日第 90 百分位以上＝恐慌極端，過去常出現在股市底部區附近。絕對值先到高檔（台股 VIX ≥ 35、美國 VIX ≥ 30）但百分位未到 90，先標「恐慌偏高」觀察。</li>
+<li><b>頂部風險訊號（紅）</b>：VIX 壓到第 10 百分位以下＝過度樂觀、沒人買避險，過去常是股市高檔風險區。絕對值先到低檔（台股 VIX ≤ 15、美國 VIX ≤ 13）先標「過度樂觀」觀察。</li>
+<li><b>輔助條件</b>：VIX 單日急升 ≥ 20%（恐慌升溫）、急降 ≥ 15%（恐慌退潮），會另外標出來。</li>
+<li>台股 VIX 歷史由期交所每日收盤累積（期交所只保留最近幾個月，百分位區間會隨累積變長，卡片有寫筆數）；美國 VIX 用近 5 年。</li>
+<li><b>重要</b>：訊號是參考、不是買賣建議。VIX 高不代表立刻反彈，恐慌可以維持很久；VIX 低也不代表馬上跌。請跟法人燈號、價格型態一起看。</li>
+</ul></section>
+<p class="muted">更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}。盤後/延遲資料，非即時報價。</p>`;
+  }
+  X['page-ext'] = ['富台・摩台・VIX・夜盤怎麼看', '<ul><li>夜盤價差：台指期夜盤比日盤高/低多少，隔天開盤大概往那邊跳。</li><li>富台、摩台：外資在海外交易的台股期貨，台股休市時先看它們的方向。</li><li>VIX：恐慌指數，衝到歷史高百分位常是底部區、壓到低百分位常是頂部風險，訊號會在總覽跳警示。</li><li>美國 VIX 與 VIX 期貨是美國指標，標明區隔，用來看全球恐慌會不會傳染台股。</li></ul>'];
+  P.ext = { render: page };
+  return { load, ovBanner, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix) : '' } };
+})();
