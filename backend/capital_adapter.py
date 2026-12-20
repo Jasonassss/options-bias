@@ -255,6 +255,26 @@ def _call_stock(quote, sk, method, *args):
     return fn(*args)
 
 
+def _get_events(client, obj, sink, sk, label, diag):
+    """掛事件：優先帶 gen module 事件介面，失敗退回一般 GetEvents。"""
+    iface = None
+    if sk is not None:
+        names = [n for n in dir(sk) if label in n and "Event" in n]
+        diag[f"{label.lower()}_event_interfaces"] = names
+        for n in names:
+            iface = getattr(sk, n); break
+    try:
+        if iface is not None:
+            conn = client.GetEvents(obj, sink, interface=iface)
+            diag[f"{label.lower()}_event"] = f"已註冊(interface={iface.__name__})"
+            return conn
+        raise TypeError("無事件介面類別")
+    except Exception as e:  # noqa: BLE001
+        conn = client.GetEvents(obj, sink)
+        diag[f"{label.lower()}_event"] = f"已註冊(一般GetEvents；介面式失敗：{e})"
+        return conn
+
+
 class CapitalAdapter:
     """Windows + SKCOM 真連線。Linux/macOS 直接回報 unavailable，不假裝連上。"""
 
@@ -278,6 +298,16 @@ class CapitalAdapter:
     # 以下 COM 流程無法在 Linux 驗證，欄位讀取採防禦式 getattr；
     # 第一次在 Windows 跑若欄位名不同，看 backend.log 的 status detail 調整。
     def _run(self, uid, pwd):
+        diag = {"build": "2026-12-20-diag2", "reply_event": "未註冊",
+                "quote_event": "未註冊", "on_reply_message_calls": 0,
+                "login_rc": None, "return_code_message": "", "last_log": ""}
+        self.store.set_status(diag=diag)
+        try:
+            import pythoncom
+            pythoncom.CoInitialize()  # STA：工作執行緒必須先初始化 COM，否則事件註冊可能無效→2017
+            diag["com_apartment"] = "STA(CoInitialize)"
+        except Exception as e:  # noqa: BLE001
+            diag["com_apartment"] = f"CoInitialize 失敗：{e}"
         try:
             import comtypes.client
         except Exception as e:  # noqa: BLE001
@@ -300,11 +330,14 @@ class CapitalAdapter:
         # （SK_WARNING_REGISTER_REPLYLIB_ONREPLYMESSAGE_FIRST）。
         class ReplySink:
             def OnReplyMessage(self, user_id, msg):
+                diag["on_reply_message_calls"] += 1
                 return -1  # comtypes 以回傳值對應輸出參數 sConfirmCode
 
         class QuoteSink:
             def OnConnection(self, kind, code):
-                if code == 3003:  # SK_SUBJECT_CONNECTION_STOCKS_READY
+                diag["last_on_connection"] = [kind, code]
+                if 3003 in (kind, code):  # 實測範例 3003 在第一參數 nKind
+                    diag["ready_3003"] = True
                     ready.set()
                     store.set_status(state="connected", detail="行情連線就緒（3003）")
 
@@ -331,13 +364,29 @@ class CapitalAdapter:
             # 順序不可換：登入前先掛 OnReplyMessage（return -1），
             # 再掛 quote 事件，最後才 Login；sink 與連線物件保活到函式結束。
             reply_sink, quote_sink = ReplySink(), QuoteSink()
-            reply_conn = comtypes.client.GetEvents(reply, reply_sink)
-            quote_conn = comtypes.client.GetEvents(quote, quote_sink)
+            reply_conn = _get_events(comtypes.client, reply, reply_sink, sk, "Reply", diag)
+            quote_conn = _get_events(comtypes.client, quote, quote_sink, sk, "Quote", diag)
+            self.store.set_status(diag=diag)
+            print(f"[diag] 事件註冊 reply={diag['reply_event']} quote={diag['quote_event']}", flush=True)
             rc = center.SKCenterLib_Login(uid, pwd)
+            if isinstance(rc, (list, tuple)):
+                rc = rc[-1]
+            diag["login_rc"] = rc
+            for name, key in (("SKCenterLib_GetReturnCodeMessage", "return_code_message"),
+                              ("SKCenterLib_GetLastLogInfo", "last_log")):
+                try:
+                    fn = getattr(center, name)
+                    diag[key] = str(fn(rc) if "ReturnCode" in name else fn())[:300]
+                except Exception as e:  # noqa: BLE001
+                    diag[key] = f"（{name} 不可用：{e}）"
+            self.store.set_status(diag=diag)
+            print(f"[diag] Login rc={rc} msg={diag['return_code_message']} "
+                  f"OnReplyMessage呼叫={diag['on_reply_message_calls']}", flush=True)
             if rc != 0:
                 hint = ("（2017=OnReplyMessage 事件未註冊，與帳密無關）" if rc == 2017
                         else "（檢查帳密、憑證、API 同意書）")
-                store.set_status(state="error", detail=f"群益登入失敗，代碼 {rc}{hint}")
+                store.set_status(state="error", diag=diag,
+                                 detail=f"群益登入失敗，代碼 {rc}{hint}；診斷 {diag}")
                 return
             store.set_status(state="logging_in", detail="已登入，建立行情連線中")
             quote.SKQuoteLib_EnterMonitorLONG()
