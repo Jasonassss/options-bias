@@ -39,12 +39,13 @@ class TestControl(unittest.TestCase):
         self.killed = []
         self.spawned = []
         state = tempfile.mktemp(suffix=".json")
+        self.pause = tempfile.mktemp(suffix=".pause")
         ctl = tc.BackendControl(
             health_fn=lambda: seq.pop(0) if len(seq) > 1 else seq[0],
             spawn_fn=lambda: self.spawned.append(1) or FakeProc(),
             kill_fn=lambda pid: self.killed.append(pid),
             verify_fn=lambda pid: True,
-            sleep_fn=lambda s: None, state_path=state)
+            sleep_fn=lambda s: None, state_path=state, pause_path=self.pause)
         return ctl
 
     def test_status_running(self):
@@ -76,6 +77,28 @@ class TestControl(unittest.TestCase):
         ctl.verify_fn = lambda pid: False
         self.assertIn("不結束任何程序", ctl.stop())
         self.assertEqual(self.killed, [])
+
+    def test_stop_sets_pause_flag(self):
+        ctl = self.make([HEALTH, None])
+        self.assertIn("看門狗暫停", ctl.stop())
+        self.assertTrue(os.path.exists(self.pause))
+        self.assertIn("看門狗暫停中", ctl.status_text())
+
+    def test_stop_when_down_still_pauses(self):
+        ctl = self.make([None])
+        ctl.stop()
+        self.assertTrue(os.path.exists(self.pause))
+
+    def test_start_clears_pause_flag(self):
+        ctl = self.make([None, HEALTH])
+        ctl._set_pause()
+        self.assertIn("已啟動", ctl.start())
+        self.assertFalse(os.path.exists(self.pause))
+
+    def test_restart_clears_pause_flag(self):
+        ctl = self.make([HEALTH, None, None, HEALTH])
+        ctl.restart()
+        self.assertFalse(os.path.exists(self.pause))
 
     def test_restart(self):
         ctl = self.make([HEALTH, None, None, HEALTH])
