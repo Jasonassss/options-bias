@@ -282,6 +282,17 @@
     const mk = [...months.keys()].sort(), closes = mk.map(k => months.get(k).c);
     if (closes.length < 24) return '';
     const ma12 = closes.slice(-12).reduce((a, v) => a + v, 0) / 12;
+    const ma6 = closes.slice(-6).reduce((a, v) => a + v, 0) / 6;
+    const smaAt = (p, i) => closes.slice(i - p + 1, i + 1).reduce((a, v) => a + v, 0) / p;
+    let crossTxt = '尚無交叉紀錄';
+    for (let i = 12; i < closes.length; i++) {
+      const prev = smaAt(6, i - 1) - smaAt(12, i - 1), cur = smaAt(6, i) - smaAt(12, i);
+      if ((prev > 0) !== (cur > 0)) crossTxt = `${mk[i]} ${cur > 0 ? '黃金交叉' : '死亡交叉'}`;
+    }
+    const mBars = mk.map((k, i) => ({ t: k, o: closes[i], h: closes[i], l: closes[i], c: closes[i] }));
+    const mMacd = window.__txoPattern?.macdSeries?.(mBars);
+    const mm = mMacd?.[mMacd.length - 1], mmp = mMacd?.[mMacd.length - 2];
+    const ma20d = bars.slice(-20).reduce((a, b) => a + b.c, 0) / 20;
     const last = bars[bars.length - 1], bias = (last.c / ma12 - 1) * 100;
     const hist = [];
     for (let i = 11; i < closes.length; i++)
@@ -295,6 +306,13 @@
 歷史百分位 <b class="num">${pctileB.toFixed(0)}</b>（${hist.length} 個月乖離樣本，資料 ${bars[0].t}～${last.t}，台指期近月拼接）。
 乖離歷史區間 ${s(Math.min(...hist), 1)}%～${s(Math.max(...hist), 1)}%。</p>
 <p>距前高 <b class="c-res">${n(hiBar.h)}</b>（${hiBar.t}）跌幅 <b class="g" style="font-size:18px">${dd.toFixed(1)}%</b>。</p>
+<p>月 K 均線：6 月線 <b class="num">${n(ma6)}</b>、12 月線 <b class="num">${n(ma12)}</b>，差距 <b class="${cls(ma6 - ma12)}">${s(ma6 - ma12)} 點</b>，
+目前 <b>${ma6 >= ma12 ? '6 月線在 12 月線上方（尚未死叉）' : '6 月線已在 12 月線下方（死叉後）'}</b>，最近交叉：${crossTxt}。
+${mm ? `月線 MACD：DIF <b class="num">${n(mm.dif)}</b>／DEA <b class="num">${n(mm.dea)}</b>／柱 <b class="${mm.hist >= 0 ? 'r' : 'g'}">${s(mm.hist)}</b>，
+DIF 在 DEA <b>${mm.dif >= mm.dea ? '上方' : '下方'}</b>、零軸<b>${mm.dif >= 0 ? '上方' : '下方'}</b>${mmp && mm.hist < mmp.hist ? '，柱狀圖縮小中（動能轉弱）' : ''}。` : ''}</p>
+<p class="muted">名詞區分：俗稱「月線」的 <b>20 日線</b>目前 <b class="num">${n(ma20d)}</b>，是日 K 的 20 日均線；
+本卡的 6/12 月線與月線 MACD 是<b>月 K</b>（一根 K＝一個月），兩者不要混淆。
+當月（${mk[mk.length - 1]}）尚未收盤，本卡月收盤用最新日收盤 <b class="num">${n(last.c)}</b>（${last.t}）<b>盤中估算</b>，月底收盤後數字會變。</p>
 <div class="sigs">
 <div class="sig" style="border-top:4px solid #f5c518"><div><b>2022 類比情境（前高 -43%）</b></div>
 <p><b class="num" style="font-size:20px">${n(hiBar.h * 0.57)}</b>（距現價 ${s(hiBar.h * 0.57 / last.c * 100 - 100, 1)}%）</p></div>
