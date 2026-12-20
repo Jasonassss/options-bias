@@ -20,9 +20,17 @@ class FakeAPI:
     def __init__(self):
         self.sent = []
         self.calls = []
+        self.edited = []
+        self._next_id = 100
 
     def send(self, chat_id, text, menu=False):
         self.sent.append((str(chat_id), text, menu))
+        self._next_id += 1
+        return {"message_id": self._next_id}
+
+    def edit(self, chat_id, message_id, text):
+        self.edited.append((str(chat_id), message_id, text))
+        return True
 
     def call(self, method, payload=None, timeout=35):
         self.calls.append((method, payload))
@@ -149,8 +157,9 @@ class TestBotAuth(unittest.TestCase):
         self.bot.handle_update({"update_id": 2, "callback_query": {
             "id": "cb1", "data": "status",
             "message": {"chat": {"id": 111, "type": "private"}}}})
-        self.assertTrue(any("已訂閱：123" in t for _, t, _ in self.api.sent))
-        # 狀態回覆不重複附按鈕（用上面選單那組即可）
+        # 先立刻回「查詢中…」，結果更新同一則，不再多發一則
+        self.assertEqual([t for _, t, _ in self.api.sent], ["⏳ 查詢中…"])
+        self.assertTrue(any("已訂閱：123" in t for _, _, t in self.api.edited))
         self.assertEqual([m for _, _, m in self.api.sent], [False])
         self.assertIn("answerCallbackQuery", [m for m, _ in self.api.calls])
 
@@ -175,12 +184,101 @@ class TestMenuNotRepeated(unittest.TestCase):
                                  pause_path=os.path.join(tmp, ".pause"))
         bot = tc.Bot(api, ctl, config_path=os.path.join(tmp, "c.json"),
                      chat_id="111")
-        for text in ("/start", "狀態", "啟動", "停止", "重開", "亂打", "/menu"):
+        for text in ("/start", "狀態", "啟動", "停止", "重開", "診斷", "亂打", "/menu"):
             bot.handle_update({"update_id": 1, "message": {
                 "text": text, "chat": {"id": 111, "type": "private"}}})
-        self.assertEqual([m for _, _, m in api.sent],
-                         [True, False, False, False, False, False, True])
+        # 只有選單附按鈕；狀態等先發「查詢中」再編輯同一則
+        self.assertEqual([m for _, _, m in api.sent if m], [True, True])
+        self.assertTrue(api.sent[0][2] and api.sent[-1][2])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFastAckAndDiagnose(unittest.TestCase):
+    def make_bot(self, health=HEALTH, network=None):
+        tmp = tempfile.mkdtemp()
+        api = FakeAPI()
+        self.health_calls = []
+        def health_fn():
+            self.health_calls.append(1)
+            return health
+        ctl = tc.BackendControl(
+            health_fn=health_fn, spawn_fn=lambda: FakeProc(),
+            kill_fn=lambda pid: None, sleep_fn=lambda s: None,
+            state_path=os.path.join(tmp, "s.json"),
+            pause_path=os.path.join(tmp, ".pause"),
+            network_fn=network or (lambda: {"telegram": (True, 12),
+                                            "internet": (True, 8)}),
+            clock_fn=lambda: 1000.0, started_at=1000.0 - 3661)
+        return api, ctl, tc.Bot(api, ctl, config_path=os.path.join(tmp, "c.json"),
+                                chat_id="111")
+
+    def msg(self, text):
+        return {"update_id": 1, "message": {
+            "text": text, "chat": {"id": 111, "type": "private"}}}
+
+    def test_ack_sent_before_health_query(self):
+        order = []
+        tmp = tempfile.mkdtemp()
+        class OrderAPI(FakeAPI):
+            def send(self, chat_id, text, menu=False):
+                order.append(("send", text))
+                return super().send(chat_id, text, menu)
+            def edit(self, chat_id, message_id, text):
+                order.append(("edit", text))
+                return super().edit(chat_id, message_id, text)
+        api = OrderAPI()
+        ctl = tc.BackendControl(
+            health_fn=lambda: order.append(("health", "")) or HEALTH,
+            sleep_fn=lambda s: None,
+            state_path=os.path.join(tmp, "s.json"),
+            pause_path=os.path.join(tmp, ".pause"))
+        bot = tc.Bot(api, ctl, config_path=os.path.join(tmp, "c.json"),
+                     chat_id="111")
+        bot.handle_update(self.msg("狀態"))
+        self.assertEqual(order[0], ("send", "⏳ 查詢中…"))
+        self.assertEqual(order[1][0], "health")
+        self.assertEqual(order[2][0], "edit")
+        self.assertIn("已訂閱：123", order[2][1])
+
+    def test_status_cache_avoids_repeat_health(self):
+        api, ctl, bot = self.make_bot()
+        bot.handle_update(self.msg("狀態"))
+        bot.handle_update(self.msg("狀態"))
+        self.assertEqual(len(self.health_calls), 1)  # 2.5 秒快取內不重查
+        self.assertEqual(len(api.edited), 2)
+
+    def test_diagnose_all_ok(self):
+        api, ctl, bot = self.make_bot()
+        bot.handle_update(self.msg("診斷"))
+        self.assertEqual(api.sent[0][1], "⏳ 診斷中…")
+        text = api.edited[-1][2]
+        for needle in ("✅ 控制程式", "已跑 1 小時 1 分", "✅ 後端 health",
+                       "✅ 群益連線", "✅ Telegram 連線", "✅ 電腦外網",
+                       "✅ 看門狗", "10 秒"):
+            self.assertIn(needle, text)
+
+    def test_diagnose_backend_down_and_offline(self):
+        api, ctl, bot = self.make_bot(
+            health=None,
+            network=lambda: {"telegram": (False, "timed out"),
+                             "internet": (False, "unreachable")})
+        ctl._set_pause()
+        text = ctl.diagnose_text()
+        for needle in ("❌ 後端 health", "❌ 群益連線", "❌ Telegram 連線",
+                       "❌ 電腦外網", "⏸ 看門狗：暫停中"):
+            self.assertIn(needle, text)
+
+    def test_menu_has_diagnose_button_and_offline_hint(self):
+        buttons = [b["callback_data"] for row in tc.MENU["inline_keyboard"]
+                   for b in row]
+        self.assertIn("diagnose", buttons)
+        self.assertIn("10 秒", tc.MENU_TEXT)
+        self.assertIn("關機", tc.MENU_TEXT)
+
+    def test_health_timeout_short(self):
+        import inspect
+        self.assertLessEqual(
+            inspect.signature(tc.fetch_health).parameters["timeout"].default, 1.5)

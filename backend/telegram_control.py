@@ -2,7 +2,8 @@
 # -*- coding: utf-8 -*-
 """Telegram 遠端控制 options-bias 群益後端（只控制，不推播提醒）。
 
-手機 Telegram 傳 /start，跳按鈕選單：啟動後端／停止後端／重開後端／狀態。
+手機 Telegram 傳 /start，跳按鈕選單：啟動後端／停止後端／重開後端／狀態／診斷。
+按狀態／診斷先立刻回「查詢中…」再更新同一則；10 秒沒出現查詢中＝電腦關機／休眠／斷網／控制程式沒跑。
 只接受使用者本人：config.json 的 telegram_chat_id 為空時，第一個傳訊的
 私人聊天自動綁定並寫回 config；之後其他人的訊息一律拒絕。
 
@@ -27,6 +28,7 @@
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -55,7 +57,19 @@ MENU = {"inline_keyboard": [
      {"text": "⏹ 停止後端", "callback_data": "stop"}],
     [{"text": "🔄 重開後端", "callback_data": "restart"},
      {"text": "📊 狀態", "callback_data": "status"}],
+    [{"text": "🩺 診斷", "callback_data": "diagnose"}],
 ]}
+
+MENU_TEXT = (
+    "options-bias 後端控制，選一個：（按鈕只在這則，之後回覆不再重複附；"
+    "找不到按鈕傳 /start）\n"
+    "按「狀態／診斷」會先立刻回「查詢中…」，結果好了自動更新同一則。\n"
+    "⚠️ 若傳訊息後 10 秒內連「查詢中…」都沒出現，代表控制程式沒收到指令："
+    "多半是電腦關機／休眠、電腦斷網，或控制程式沒在跑；這時機器人本身無法回覆，"
+    "不是按鈕壞掉。分辨方法：先看家裡其他裝置 Wi-Fi 是否正常；"
+    "再問 Muse 這台電腦是否在線——電腦在線但機器人沒反應＝控制程式沒跑或連不到 Telegram；"
+    "電腦不在線＝關機／休眠／斷網，需開機或恢復網路。"
+)
 
 TEXT_COMMANDS = {
     "/start": "menu", "/menu": "menu", "選單": "menu",
@@ -63,6 +77,7 @@ TEXT_COMMANDS = {
     "/start_backend": "start", "啟動後端": "start", "啟動": "start",
     "/stop_backend": "stop", "停止後端": "stop", "停止": "stop",
     "/restart_backend": "restart", "重開後端": "restart", "重開": "restart",
+    "/diagnose": "diagnose", "診斷": "diagnose",
 }
 
 
@@ -110,23 +125,63 @@ class TelegramAPI:
         payload = {"chat_id": chat_id, "text": text}
         if menu:
             payload["reply_markup"] = MENU
-        return self.call("sendMessage", payload, timeout=15)
+        return self.call("sendMessage", payload, timeout=10)
+
+    def edit(self, chat_id, message_id, text):
+        return self.call("editMessageText",
+                         {"chat_id": chat_id, "message_id": message_id,
+                          "text": text}, timeout=10)
 
 
-def fetch_health(port, opener=None):
-    """回傳 health dict；後端沒跑或回應不是本後端時回 None。"""
+def fetch_health(port, opener=None, timeout=1.2):
+    """回傳 health dict；後端沒跑或回應不是本後端時回 None。
+
+    timeout 預設 1.2 秒：本機 health 正常應毫秒回應，後端沒跑時
+    不讓使用者在手機上等太久。
+    """
     url = f"http://127.0.0.1:{port}/api/health"
     try:
         if opener:
             out = opener(url)
         else:
-            with urllib.request.urlopen(url, timeout=3) as r:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
                 out = json.load(r)
     except Exception:  # noqa: BLE001
         return None
     if not isinstance(out, dict) or not out.get("ok") or "capital" not in out:
         return None
     return out
+
+
+def _tcp_check(host, port=443, timeout=2.0):
+    """測 TCP 連通，回 (ok, 毫秒或錯誤說明)。"""
+    started = time.monotonic()
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True, int((time.monotonic() - started) * 1000)
+    except OSError as e:
+        return False, str(e)
+
+
+def check_network():
+    """診斷用：Telegram API 與一般外網是否連通（各 2 秒逾時）。"""
+    tg_ok, tg_detail = _tcp_check("api.telegram.org")
+    web_ok, web_detail = _tcp_check("1.1.1.1")
+    return {"telegram": (tg_ok, tg_detail), "internet": (web_ok, web_detail)}
+
+
+def format_uptime(seconds):
+    seconds = max(0, int(seconds))
+    d, rem = divmod(seconds, 86400)
+    h, rem = divmod(rem, 3600)
+    m, sec = divmod(rem, 60)
+    if d:
+        return f"{d} 天 {h} 小時 {m} 分"
+    if h:
+        return f"{h} 小時 {m} 分"
+    if m:
+        return f"{m} 分 {sec} 秒"
+    return f"{sec} 秒"
 
 
 def pid_is_backend(pid, runner=None):
@@ -184,7 +239,9 @@ class BackendControl:
 
     def __init__(self, port=8765, health_fn=None, spawn_fn=None,
                  kill_fn=None, verify_fn=None, sleep_fn=time.sleep,
-                 state_path=STATE_PATH, pause_path=PAUSE_PATH):
+                 state_path=STATE_PATH, pause_path=PAUSE_PATH,
+                 network_fn=None, clock_fn=time.monotonic,
+                 started_at=None, cache_ttl=2.5):
         self.port = port
         self.health_fn = health_fn or (lambda: fetch_health(port))
         self.spawn_fn = spawn_fn or spawn_backend
@@ -193,6 +250,31 @@ class BackendControl:
         self.sleep_fn = sleep_fn
         self.state_path = state_path
         self.pause_path = pause_path
+        self.network_fn = network_fn or check_network
+        self.clock_fn = clock_fn
+        self.started_at = clock_fn() if started_at is None else started_at
+        self.cache_ttl = cache_ttl
+        self._health_cache = None
+        self._health_cached_at = None
+
+    def _health(self, force=False):
+        """health 快取：2.5 秒內重複查詢直接用上次結果，避免連按狀態一直打後端。
+
+        啟動／停止的輪詢用 force=True 拿即時結果；狀態顯示用快取，
+        所以啟動成功後接著顯示狀態不會再查一次。
+        """
+        now = self.clock_fn()
+        if (not force and self._health_cached_at is not None
+                and now - self._health_cached_at < self.cache_ttl):
+            return self._health_cache
+        h = self.health_fn()
+        self._health_cache = h
+        self._health_cached_at = now
+        return h
+
+    def _invalidate_health(self):
+        self._health_cache = None
+        self._health_cached_at = None
 
     def _record_pid(self, pid):
         try:
@@ -226,7 +308,7 @@ class BackendControl:
             pass
 
     def status_text(self):
-        h = self.health_fn()
+        h = self._health()
         if not h:
             if self.is_paused():
                 return ("⏸ 後端已停止（手機指令停止，看門狗暫停中，"
@@ -247,14 +329,14 @@ class BackendControl:
         return "\n".join(lines)
 
     def start(self):
-        if self.health_fn():
+        if self._health(force=True):
             self._clear_pause()
             return "後端已在執行，不重複啟動。\n" + self.status_text()
         proc = self.spawn_fn()
         self._record_pid(proc.pid)
         for _ in range(20):
             self.sleep_fn(1)
-            if self.health_fn():
+            if self._health(force=True):
                 self._clear_pause()
                 return "▶️ 後端已啟動（看門狗恢復自動監控）。\n" + self.status_text()
         self._clear_pause()
@@ -264,7 +346,7 @@ class BackendControl:
 
     def stop(self):
         self._set_pause()  # 先立旗標，看門狗才不會在停止途中又拉起
-        h = self.health_fn()
+        h = self._health(force=True)
         pid = h.get("pid") if h else self._recorded_pid()
         if not pid:
             return "後端本來就沒在跑；看門狗已暫停，不會自動重開。按「啟動後端」恢復。"
@@ -274,7 +356,7 @@ class BackendControl:
         self.kill_fn(pid)
         for _ in range(10):
             self.sleep_fn(1)
-            if not self.health_fn():
+            if not self._health(force=True):
                 self._record_pid(None)
                 return f"⏹ 後端已停止（pid {pid}），看門狗暫停中，不會自動重開。按「啟動後端」恢復。"
         return f"已送出停止（pid {pid}），但 health 仍有回應，請按「狀態」確認。"
@@ -284,11 +366,58 @@ class BackendControl:
         started = self.start()
         return stopped + "\n" + started
 
+    def diagnose_text(self):
+        """逐項檢查並白話說明；控制程式能回這則，本身就證明電腦開著且連得上 Telegram。"""
+        uptime = format_uptime(self.clock_fn() - self.started_at)
+        lines = ["🩺 診斷結果",
+                 f"✅ 控制程式：執行中（已跑 {uptime}），電腦開著、沒休眠"]
+        h = self._health(force=True)
+        if h:
+            cap = h.get("capital") or {}
+            state = cap.get("state", "?")
+            lines.append(f"✅ 後端 health：有回應（pid {h.get('pid')}，"
+                         f"版本 {h.get('build')}）")
+            if state == "subscribed":
+                lines.append(f"✅ 群益連線：已連線並訂閱 {cap.get('subscribed', 0)} 檔，"
+                             f"最後報價 {cap.get('last_quote_at') or '尚無'}")
+            elif state in ("connected", "logging_in"):
+                lines.append(f"⚠️ 群益連線：{STATE_LABELS.get(state, state)}"
+                             f"（{cap.get('detail') or '尚未訂閱行情'}）")
+            else:
+                lines.append(f"❌ 群益連線：{STATE_LABELS.get(state, state)}"
+                             f"（{cap.get('detail') or '無詳細說明'}）")
+        else:
+            lines.append("❌ 後端 health：無回應，後端沒在跑或卡住；"
+                         "按「啟動後端」拉起，仍不行按「重開後端」")
+            lines.append("❌ 群益連線：後端沒跑，無法確認群益狀態")
+        try:
+            net = self.network_fn() or {}
+        except Exception as e:  # noqa: BLE001
+            net = {"telegram": (False, str(e)), "internet": (False, str(e))}
+        tg_ok, tg_detail = net.get("telegram", (False, "未檢查"))
+        web_ok, web_detail = net.get("internet", (False, "未檢查"))
+        lines.append(f"{'✅' if tg_ok else '❌'} Telegram 連線："
+                     + (f"連通（{tg_detail} 毫秒）" if tg_ok
+                        else f"連不上（{tg_detail}），指令可能延遲或收不到"))
+        lines.append(f"{'✅' if web_ok else '❌'} 電腦外網："
+                     + (f"連通（{web_detail} 毫秒）" if web_ok
+                        else f"連不上（{web_detail}），檢查網路線／Wi-Fi／路由器"))
+        if self.is_paused():
+            lines.append("⏸ 看門狗：暫停中（你用手機按了停止），不會自動重開後端；"
+                         "按「啟動後端」恢復自動監控")
+        else:
+            lines.append("✅ 看門狗：未暫停，後端意外死掉會自動拉起"
+                         "（旗標檢查；看門狗視窗本身有沒有開無法從這裡確認）")
+        lines.append("判讀：傳訊息 10 秒內沒出現「查詢中…」＝電腦關機／休眠／"
+                     "斷網／控制程式沒跑；有「查詢中」但結果異常，就看上面哪項 ❌。")
+        return "\n".join(lines)
+
     def handle(self, action):
         if action == "menu":
-            return "options-bias 後端控制，選一個：（按鈕只在這則，之後回覆不再重複附；找不到按鈕傳 /start）"
+            return MENU_TEXT
         return {"start": self.start, "stop": self.stop,
-                "restart": self.restart, "status": self.status_text}[action]()
+                "restart": self.restart, "status": self.status_text,
+                "diagnose": self.diagnose_text}[action]()
 
 
 class Bot:
@@ -316,8 +445,10 @@ class Bot:
             chat = (callback.get("message") or {}).get("chat") or {}
             action = callback.get("data")
             try:
+                # 先讓手機按鈕立刻停止轉圈並顯示「查詢中」，不用等 health 查完
                 self.api.call("answerCallbackQuery",
-                              {"callback_query_id": callback.get("id")}, timeout=10)
+                              {"callback_query_id": callback.get("id"),
+                               "text": "查詢中…"}, timeout=5)
             except Exception:  # noqa: BLE001
                 pass
         else:
@@ -329,10 +460,32 @@ class Bot:
         if not self._authorized(chat):
             print(f"[telegram] 拒絕未授權 chat {chat.get('id')}")
             return
-        if action not in ("menu", "start", "stop", "restart", "status"):
+        if action not in ("menu", "start", "stop", "restart", "status",
+                          "diagnose"):
             self.api.send(self.chat_id, "看不懂這個指令，傳 /start 開選單。")
             return
-        self.api.send(self.chat_id, self.control.handle(action), menu=(action == "menu"))
+        if action == "menu":
+            self.api.send(self.chat_id, self.control.handle(action), menu=True)
+            return
+        # 立即回「查詢中…」讓使用者知道指令已收到（電腦開著、網路通），
+        # 查完再把同一則訊息更新成結果，不另外洗版；編輯失敗才補發新訊息。
+        ack_text = {"status": "⏳ 查詢中…", "diagnose": "⏳ 診斷中…",
+                    "start": "⏳ 啟動中…", "stop": "⏳ 停止中…",
+                    "restart": "⏳ 重開中…"}[action]
+        ack = None
+        try:
+            ack = self.api.send(self.chat_id, ack_text)
+        except Exception:  # noqa: BLE001
+            ack = None
+        result = self.control.handle(action)
+        message_id = ack.get("message_id") if isinstance(ack, dict) else None
+        if message_id:
+            try:
+                self.api.edit(self.chat_id, message_id, result)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        self.api.send(self.chat_id, result)
 
     def run_forever(self):
         offset = None
