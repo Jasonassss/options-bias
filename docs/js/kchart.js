@@ -16,6 +16,8 @@
     up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300', adam: '#ff6e40',
     lucas: '#00e676', retrace: '#ff9100', gapUp: '#40c4ff', gapDown: '#e040fb', rightShoulder: '#ffee58',
     elliottA: '#448aff', elliottB: '#ff4081', elliottC: '#b2ff59',
+    macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
+    volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -32,6 +34,8 @@
     ['adam', '亞當理論投影'], ['lucas', '魯卡斯時間窗'], ['retrace', '波段回檔線'],
     ['gapUp', '向上缺口'], ['gapDown', '向下缺口'], ['rightShoulder', '右肩觀察區'],
     ['elliottA', '艾略特 A 浪'], ['elliottB', '艾略特 B 浪'], ['elliottC', '艾略特 C 浪'],
+    ['macdDif', 'MACD DIF'], ['macdDea', 'MACD DEA'], ['macdHistUp', 'MACD 柱（正）'], ['macdHistDown', 'MACD 柱（負）'],
+    ['volAmt', '上市成交金額'], ['volRatio', '量比'], ['volAvg', '均量'], 
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -57,6 +61,8 @@
   let adam = Object.assign({ on: true, start: '' }, ld('txo.adam.v1', {}));
   // 艾略特 ABC 情境投影：時間窗預設 A4／B8／C12 個交易日，C 浪中目標倍數預設 1.382（可調）
   let elliott = Object.assign({ on: true, aDays: 4, bDays: 8, cDays: 12, cRatio: 1.382 }, ld('txo.elliott.v1', {}));
+  // 量價確認：W 底突破頸線的量比門檻（相對前 5 日均量）與金額參考線（億元），可調
+  let volCfg = Object.assign({ on: true, macdOn: true, mtfOn: true, ratio: 1.5, amtYi: 12000 }, ld('txo.volmacd.v1', {}));
   const cacheD = { d: null, m5: null, loading: {} };
 
   async function load(kind) {
@@ -790,10 +796,11 @@ ${hs ? `<p><b style="color:${COL.rightShoulder}">頭肩頂右肩觀察（${hs.st
   function elliottSection(ind) {
     const e = elliottInfo(ind.bars);
     if (!e) return '';
-    const a = adamInfo(ind.bars), eff = effLevels(ind), hs = hsWatch(ind.bars);
+    const a = adamInfo(ind.bars), eff = effLevels(ind), hs = hsWatch(ind.bars), ret = retraceInfo(ind.bars);
     const cmp = [
       a ? ['亞當投影目標', a.extreme.p, COL.adam, `約 ${a.extremeDate}`] : null,
       hs ? ['右肩觀察區', (hs.zoneLo + hs.zoneHi) / 2, COL.rightShoulder, `${n(hs.zoneLo)}–${n(hs.zoneHi)}`] : null,
+      ret?.levels?.find(x => x.r === 0.618) ? ['回檔 0.618 目標', ret.levels.find(x => x.r === 0.618).p, COL.retrace, '大波段反彈 0.618'] : null,
       ['艾略特 C 中目標', e.mid.p, COL.elliottC, `${e.cRatio} 倍 A 幅度`],
       eff.auto?.pattern?.target ? [`${eff.auto.pattern.kind}測量目標`, eff.auto.pattern.target, COL.target,
         `頸線 ${n(eff.auto.pattern.neck)}`] : null,
@@ -874,9 +881,219 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
         target: abcTarget, targetTxt: `C 中目標 ${n(abcTarget)}${pct(abcTarget)}（目標帶 ${e ? n(e.targets[0].p) + '–' + n(e.targets[2].p) : '–'}）`,
         status: origin != null && close < origin ? '已失效'
           : close >= abcTarget ? '進行中' : '進行中',
-        note: e ? `${e.stage}；主觀數浪未驗證，目標帶只是情境參考。` : '資料不足。' },
+        note: e ? `${e.stage}；目標分層：亞當 41,547（${s(41547 / close * 100 - 100, 1)}%）→ 回檔0.618 約44,300（${s(44300 / close * 100 - 100, 1)}%）→ ABC中目標 ${n(abcTarget)}（${s(abcTarget / close * 100 - 100, 1)}%）→ W底 ${n(wTarget || 50269)}（${s((wTarget || 50269) / close * 100 - 100, 1)}%）；主觀數浪未驗證，目標帶只是情境參考。` : '資料不足。' },
     ];
     return { close, date: L.t, elliott: e, scenarios };
+  }
+
+
+  // ---------- MACD / KD / 量價 / 多週期 ----------
+  const emaSeries = (a, p) => { const k = 2 / (p + 1), out = []; let v = null;
+    for (const x of a) { v = v == null ? x : x * k + v * (1 - k); out.push(v) } return out };
+  // MACD(12,26,9)：DIF=EMA12-EMA26，DEA=DIF 的 EMA9，柱=(DIF-DEA)×2（台股看盤軟體慣例）
+  function macdSeries(bars) {
+    const C = bars.map(b => b.c), e12 = emaSeries(C, 12), e26 = emaSeries(C, 26);
+    const dif = C.map((_, i) => e12[i] - e26[i]), dea = emaSeries(dif, 9);
+    return bars.map((b, i) => ({ t: b.t, dif: dif[i], dea: dea[i], hist: (dif[i] - dea[i]) * 2 }));
+  }
+  function kdSeries(bars) {
+    let K = 50, D = 50; const out = [];
+    bars.forEach((b, i) => {
+      if (i < 8) { out.push(null); return }
+      const w = bars.slice(i - 8, i + 1), hh = Math.max(...w.map(x => x.h)), ll = Math.min(...w.map(x => x.l));
+      const rsv = hh === ll ? 50 : (b.c - ll) / (hh - ll) * 100;
+      K = K * 2 / 3 + rsv / 3; D = D * 2 / 3 + K / 3; out.push({ k: K, d: D });
+    });
+    return out;
+  }
+  function bollingerLast(bars, period = 20, mult = 2) {
+    if (bars.length < period) return null;
+    const w = bars.slice(-period).map(b => b.c), mid = w.reduce((a, x) => a + x, 0) / period;
+    const sd = Math.sqrt(w.reduce((a, x) => a + (x - mid) ** 2, 0) / period);
+    const upper = mid + mult * sd, lower = mid - mult * sd, c = bars[bars.length - 1].c;
+    return { mid, upper, lower, sd, pctB: upper > lower ? (c - lower) / (upper - lower) : null,
+             bandwidth: mid ? (upper - lower) / mid * 100 : null };
+  }
+  // MACD 背離：最近兩個波段高點價更高但 DIF 更低＝頂背離；波段低點價更低但 DIF 更高＝底背離
+  function macdDivergence(bars) {
+    const macd = macdSeries(bars), sw = swingPoints(bars, bars.length > 400 ? 5 : 3);
+    const highs = sw.filter(x => x.type === 'H').slice(-2), lows = sw.filter(x => x.type === 'L').slice(-2);
+    const out = [];
+    if (highs.length === 2 && highs[1].p > highs[0].p && macd[highs[1].i].dif < macd[highs[0].i].dif)
+      out.push({ type: '頂背離', txt: `價格高點 ${n(highs[0].p)}→${n(highs[1].p)} 墊高，DIF ${n(macd[highs[0].i].dif)}→${n(macd[highs[1].i].dif)} 卻降低，漲勢動能衰減警訊` });
+    if (lows.length === 2 && lows[1].p < lows[0].p && macd[lows[1].i].dif > macd[lows[0].i].dif)
+      out.push({ type: '底背離', txt: `價格低點 ${n(lows[0].p)}→${n(lows[1].p)} 破低，DIF ${n(macd[lows[0].i].dif)}→${n(macd[lows[1].i].dif)} 卻墊高，跌勢動能衰減、止跌觀察` });
+    return { macd, last: macd[macd.length - 1], prev: macd[macd.length - 2], divergence: out };
+  }
+  const yi = v => v == null ? '–' : v >= 1e12 ? (v / 1e12).toFixed(3) + ' 兆' : Math.round(v / 1e8).toLocaleString() + ' 億';
+  // 量價確認：上市成交金額（證交所 FMTQIK 盤後）5/10 日均量（不含今日）、量比、價量背離、W 底量能條件
+  function volumeInfo(turnover, bars, opts) {
+    const cfg = { ...volCfg, ...(opts || {}) };
+    const to = (turnover || []).filter(x => x.amt > 0).sort((a, b) => a.d < b.d ? -1 : 1);
+    if (to.length < 11 || !bars.length) return null;
+    const last = to[to.length - 1], vals = to.map(x => x.amt);
+    const avg = n => vals.slice(-n - 1, -1).reduce((a, x) => a + x, 0) / n;   // 前 n 日均量（不含今日）
+    const avg5 = avg(5), avg10 = avg(10), ratio5 = last.amt / avg5, ratio10 = last.amt / avg10;
+    const L = bars[bars.length - 1], P = bars[bars.length - 2];
+    const chg = P ? L.c - P.c : 0, intra = L.c - L.o;
+    const verdict = ratio5 >= 1.2 && intra < 0 ? '量大價弱（開高走低）：成交金額放大但收盤被壓回，富時調整/換股量或追價賣壓都可能，量能不等於買盤確認'
+      : ratio5 >= 1.2 && chg > 0 && intra >= 0 ? '量增價漲：量價配合偏健康'
+      : ratio5 >= 1.2 && chg < 0 ? '量增價跌：賣壓放大，留意續跌'
+      : ratio5 < 0.8 && chg > 0 ? '量縮價漲：漲勢量能不足，突破可信度打折'
+      : ratio5 < 0.8 && chg < 0 ? '量縮價跌：賣壓暫歇，但也沒有買盤表態'
+      : '量價中性：量比接近常態，方向看價格本身';
+    const pat = detectPattern(bars, swingPoints(bars));
+    const w = pat?.kind.includes('雙底') ? pat : null;
+    const needAmt = Math.max(cfg.ratio * avg5, (cfg.amtYi || 0) * 1e8);
+    const wStatus = !w ? '目前無 W 底型態'
+      : L.c < w.invalid ? 'W 底已失效（跌破兩底低點）'
+      : L.c >= w.neck ? (ratio5 >= cfg.ratio && last.amt >= (cfg.amtYi || 0) * 1e8
+          ? '已突破頸線且量能達標，W 底量價確認' : '已突破頸線但量能未達門檻，確認打折、等量能補上')
+      : `尚未突破頸線 ${n(w.neck)}（距 ${n(w.neck - L.c)} 點）；突破當日量比需 ≥ ${cfg.ratio} 倍且金額 ≥ ${yi((cfg.amtYi || 0) * 1e8)} 才算量價確認`;
+    return { last, avg5, avg10, ratio5, ratio10, chg, intra, verdict, w, wStatus, needAmt,
+             ratioThr: cfg.ratio, amtYi: cfg.amtYi, close: L.c, date: L.t, open: L.o };
+  }
+  // 5 分 K 合成 60 分 K（含夜盤，Buare 小時圖口徑；日盤 08:45 起算、夜盤 15:00 起算）
+  function bars60From5m(raw) {
+    if (!raw?.length) return [];
+    const groups = new Map();
+    for (const x of raw) {
+      const dt = new Date((x[0] + 480) * 60000), t = dt.toISOString().slice(0, 16).replace('T', ' ');
+      const night = !!x[6], hm = +t.slice(11, 13) * 60 + +t.slice(14, 16), base = night ? 15 * 60 : 8 * 60 + 45;
+      let mins = hm - base; if (mins < 0) mins += 24 * 60;
+      const sess = night && hm < base ? new Date((x[0] + 480 - 24 * 60) * 60000).toISOString().slice(0, 10) : t.slice(0, 10);
+      const key = sess + (night ? 'N' : 'D') + Math.floor(mins / 60);
+      const g = groups.get(key);
+      if (!g) groups.set(key, { t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], night });
+      else { g.h = Math.max(g.h, x[2]); g.l = Math.min(g.l, x[3]); g.c = x[4]; g.v += x[5] }
+    }
+    return [...groups.values()];
+  }
+  function tfSnapshot(bars, label) {
+    if (!bars || bars.length < 35) return { label, ok: false, n: bars?.length || 0 };
+    const kd = kdSeries(bars), md = macdDivergence(bars), bb = bollingerLast(bars);
+    const pat = detectPattern(bars, swingPoints(bars, bars.length > 400 ? 5 : 3));
+    const L = bars[bars.length - 1];
+    const kdLast = kd[kd.length - 1];
+    return { label, ok: true, n: bars.length, last: L, kd: kdLast,
+             kdExtreme: kdLast.k > 95 ? 'high' : kdLast.k < 5 ? 'low' : null,
+             distMid: bb ? L.c - bb.mid : null,
+             macd: md.last, macdPrev: md.prev, divergence: md.divergence, bb, pattern: pat };
+  }
+  // 多週期衝突判讀：60 分（短線）vs 日線（中線）KD/MACD/布林/型態並列
+  function multiTfInfo(dailyBars, raw5m) {
+    const b60 = bars60From5m(raw5m);
+    const h = tfSnapshot(b60, '60 分'), d = tfSnapshot(dailyBars, '日線');
+    if (!d.ok) return null;
+    let conflict = '資料不足，無法判讀週期衝突（60 分 K 不足 35 根，不編造）';
+    if (h.ok) {
+      const hHot = h.kd.k >= 80, hCold = h.kd.k <= 20;
+      const dW = d.pattern?.kind.includes('雙底'), hM = h.pattern?.kind.includes('雙頂');
+      conflict = hHot && dW ? '週期衝突：60 分 KD 過熱（短線追價風險高）vs 日線 W 底形成中（中線反彈劇本未確認）。短線不追、等拉回或頸線突破量價確認；中線劇本守兩底低點。'
+        : hM && dW ? '週期衝突：60 分 M 頭疑似 vs 日線 W 底形成中。短線先防拉回，中線未跌破 W 底失效價前不翻空。'
+        : hCold && d.macd.dif < 0 ? '短線超賣 vs 日線 MACD 仍在零軸下：反彈先當修正，等日線 DIF 站回零軸或突破頸線再升級。'
+        : h.kd.k > h.kd.d && d.kd.k > d.kd.d ? '兩週期 KD 同向偏強，短中線方向一致（仍看關鍵價位與量能）。'
+        : h.kd.k < h.kd.d && d.kd.k < d.kd.d ? '兩週期 KD 同向偏弱，短中線方向一致偏空。'
+        : '兩週期訊號不一致，縮小部位、等其中一邊確認。';
+    }
+    return { h, d, conflict, b60n: b60.length };
+  }
+  function volMacdSection(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1];
+    const v = volumeInfo(S.market?.turnover, bars), md = macdDivergence(bars);
+    const m = md.last, mp = md.prev;
+    const cross = mp && mp.dif <= mp.dea && m.dif > m.dea ? 'DIF 剛上穿 DEA（金叉）'
+      : mp && mp.dif >= mp.dea && m.dif < m.dea ? 'DIF 剛下穿 DEA（死叉）'
+      : m.dif > m.dea ? 'DIF 在 DEA 上方（短線動能偏強）' : 'DIF 在 DEA 下方（短線動能偏弱）';
+    const seg = md.macd.slice(-120), W = 640, H = 150;
+    const vals = seg.flatMap(x => [x.dif, x.dea, x.hist]), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+    const X = i => 8 + i / Math.max(1, seg.length - 1) * (W - 16), Y = val => 8 + (hi - val) / Math.max(1, hi - lo) * (H - 16);
+    const line = key => seg.map((x, i) => X(i).toFixed(1) + ',' + Y(x[key]).toFixed(1)).join(' ');
+    const bw = Math.max(1, (W - 16) / seg.length * 0.7);
+    const chart = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="MACD 圖">
+<line x1="8" x2="${W - 8}" y1="${Y(0)}" y2="${Y(0)}" stroke="#888" stroke-dasharray="4 4"/>
+${seg.map((x, i) => `<rect x="${(X(i) - bw / 2).toFixed(1)}" y="${Math.min(Y(0), Y(x.hist)).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, Math.abs(Y(x.hist) - Y(0))).toFixed(1)}" fill="${x.hist >= 0 ? COL.macdHistUp : COL.macdHistDown}" opacity=".75"/>`).join('')}
+<polyline fill="none" stroke="${COL.macdDif}" stroke-width="2.2" points="${line('dif')}"/>
+<polyline fill="none" stroke="${COL.macdDea}" stroke-width="2.2" points="${line('dea')}"/></svg>
+<p class="muted"><span style="color:${COL.macdDif}">DIF</span>／<span style="color:${COL.macdDea}">DEA</span>／柱狀圖 (DIF−DEA)×2，近 120 根日 K；顏色在改色面板可改。</p>`;
+    return `<section class="sec" id="vol-macd-ind"><h2>量價確認・MACD（台指期日 K＋上市成交金額）</h2>
+${v ? `<p>上市成交金額（證交所 FMTQIK 盤後，${v.last.d}）：<b style="color:${COL.volAmt};font-size:20px">${yi(v.last.amt)}</b>；
+前 5 日均量 <b style="color:${COL.volAvg}">${yi(v.avg5)}</b>、量比 <b style="color:${COL.volRatio};font-size:18px">${v.ratio5.toFixed(2)} 倍</b>；
+前 10 日均量 <b style="color:${COL.volAvg}">${yi(v.avg10)}</b>、量比 <b style="color:${COL.volRatio}">${v.ratio10.toFixed(2)} 倍</b>（均量不含今日）。
+台指期 ${v.date} 開 <b class="num">${n(v.open)}</b>、收 <b class="num">${n(v.close)}</b>（日漲跌 <b class="${cls(v.chg)}">${s(v.chg)}</b>、開高走低/走高 <b class="${cls(v.intra)}">${s(v.intra)}</b>）。</p>
+<p><b>價量判讀：${v.verdict}。</b>提醒：指數調整日（富時等）成交金額會被換股放大，量大不自動等於買盤確認，要看收盤位置。</p>
+<p><b>W 底量能確認條件：</b>${v.wStatus}。門檻金額約 <b style="color:${COL.volAmt}">${yi(v.needAmt)}</b>（量比 ${v.ratioThr} 倍與 ${yi(v.amtYi * 1e8)} 參考線取高者）。</p>`
+: '<p class="muted">上市成交金額資料不足（market.json 尚無 turnover 序列），量價確認暫不顯示，不編造。</p>'}
+<p>MACD(12,26,9) 台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）：DIF <b style="color:${COL.macdDif};font-size:18px">${n(m.dif)}</b>、
+DEA <b style="color:${COL.macdDea};font-size:18px">${n(m.dea)}</b>、柱 <b class="${m.hist >= 0 ? 'r' : 'g'}">${s(m.hist)}</b>；${cross}，DIF 在零軸<b>${m.dif >= 0 ? '上方（中線偏多區）' : '下方（中線偏空區，反彈先當修正）'}</b>。
+${md.divergence.length ? '<b>背離偵測：</b>' + md.divergence.map(x => `${x.type}——${x.txt}`).join('；') + '。' : '目前無 MACD 頂/底背離。'}
+不同軟體/指數（加權 vs 台指期）與 EMA 起算點不同，DIF 數值會差幾十到上百點，方向與交叉位置才是重點。</p>
+${chart}
+<form class="form" id="volForm"><div class="g3">
+<label>W 底突破量比門檻（倍）<input id="volRatio" type="number" inputmode="decimal" min="0.5" max="3" step="0.1" value="${volCfg.ratio}"></label>
+<label>金額參考線（億元）<input id="volAmtYi" type="number" inputmode="numeric" min="0" step="500" value="${volCfg.amtYi}"></label>
+</div><div class="seg"><button type="submit" class="pri">套用門檻</button><span class="muted">存在這台裝置；開關在上方「量價/MACD」。</span></div></form>
+</section>`;
+  }
+  function mtfSection(ind) {
+    const info = multiTfInfo(ind.bars, cacheD.m5?.bars);
+    if (!info) return '';
+    const card = x => !x.ok
+      ? `<div class="sig"><div><b>${x.label}</b><span class="bd">資料不足</span></div><p class="muted">只有 ${x.n} 根，不編造指標；60 分資料來自期交所每筆成交合成的 5 分 K（盤後更新、含夜盤），累積夠了自動顯示。</p></div>`
+      : `<div class="sig"><div><b style="font-size:17px">${x.label}</b><span class="bd">${x.last.t} 收 ${n(x.last.c)}</span></div>
+<p>KD <b class="num">K ${x.kd.k.toFixed(1)}／D ${x.kd.d.toFixed(1)}</b>${x.kd.k >= 80 ? '（<b class="r">過熱區</b>）' : x.kd.k <= 20 ? '（<b class="g">超賣區</b>）' : ''}・MACD DIF <b style="color:${COL.macdDif}">${n(x.macd.dif)}</b>／DEA <b style="color:${COL.macdDea}">${n(x.macd.dea)}</b>／柱 <b class="${x.macd.hist >= 0 ? 'r' : 'g'}">${s(x.macd.hist)}</b></p>
+<p>布林(20,2) 上軌 <b class="c-res">${n(x.bb.upper)}</b>／中線 <b class="num">${n(x.bb.mid)}</b>／下軌 <b class="c-sup">${n(x.bb.lower)}</b>，%B <b class="num">${x.bb.pctB.toFixed(2)}</b>${x.bb.pctB >= 0.8 ? '（接近上緣）' : x.bb.pctB <= 0.2 ? '（接近下緣）' : ''}</p>
+<p>型態：<b>${x.pattern ? x.pattern.kind + '（' + (x.pattern.status || '觀察中') + '，頸線 ' + n(x.pattern.neck) + '）' : '無明確 M 頭/W 底'}</b>${x.divergence.length ? '・MACD ' + x.divergence.map(d => d.type).join('、') : ''}</p>
+${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${x.kd.k.toFixed(1)}（${x.kdExtreme === 'high' ? 'K&gt;95 極端過熱' : 'K&lt;5 極端超賣'}），現價距布林中線 <b class="num">${s(x.distMid)} 點</b>。${x.kdExtreme === 'high' ? '追價風險極高，拉回中線的距離就是潛在回檔空間' : '殺低風險極高，反彈中線的距離就是潛在反彈空間'}；若要動作只用小部位、先寫好停損。⚠️ 鈍化風險：強趨勢裡 KD 可以長時間停在極端區（鈍化），極端值不等於馬上反轉，不要單靠它摸頭摸底。此規則已列入回測清單待實驗室驗證。</div>` : ''}</div>`;
+    return `<section class="sec" id="mtf-ind"><h2>多週期面板（60 分 vs 日線）</h2>
+<div class="sigs">${card(info.h)}${card(info.d)}</div>
+<p><b>週期衝突判讀：${info.conflict}</b></p>
+<p class="muted">短線劇本看 60 分（KD 過熱/M 頭＝拉回風險），中線劇本看日線（W 底/ABC＝反彈確認條件），與每日決策頁劇本看板同一套價位；60 分含夜盤、日盤 08:45 起算。不同指數（加權/台指期）數值會有差，方向對照為主。不改燈號、不是買賣建議。</p></section>`;
+  }
+
+
+  // 盤整結構：波段低點→首波反彈高點的區間框，現價位置、觸碰次數、收斂/突破判讀
+  function consolidationInfo(bars) {
+    const e = elliottInfo(bars);
+    if (!e) return null;
+    const lo = e.origin.p, hi = e.aHigh.p, L = bars[bars.length - 1];
+    const pos = (L.c - lo) / Math.max(1, hi - lo) * 100;
+    const episodes = test => {
+      let cnt = 0, inEp = false, lastI = -99;
+      bars.forEach((b, i) => {
+        if (i < e.origin.i) return;
+        if (test(b)) { if (!inEp && i - lastI > 3) cnt++; inEp = true; lastI = i }
+        else inEp = false;
+      });
+      return cnt;
+    };
+    const touchHi = episodes(b => b.h >= hi * 0.995);
+    const touchLo = episodes(b => b.l <= lo * 1.005);
+    const recent = bars.slice(-10);
+    const recentRange = Math.max(...recent.map(b => b.h)) - Math.min(...recent.map(b => b.l));
+    const rangeRatio = recentRange / Math.max(1, hi - lo);
+    const verdict = L.c > hi ? '已突破區間上緣（看量能確認與回測不破）'
+      : L.c < lo ? '已跌破區間下緣（盤整失效，轉地獄列車劇本）'
+      : pos >= 85 ? '接近區間上緣，突破前先當壓力看'
+      : pos <= 15 ? '接近區間下緣，跌破前先當支撐看'
+      : rangeRatio < 0.4 ? '區間內收斂中（近10日振幅不到區間四成），等方向表態'
+      : '區間中段震盪，上下緣之間來回，靠近邊緣再動作';
+    return { lo, hi, loT: e.origin.t, hiT: e.aHigh.t, close: L.c, date: L.t, pos,
+             width: hi - lo, widthPct: (hi / lo - 1) * 100, touchHi, touchLo,
+             recentRange, rangeRatio, verdict };
+  }
+  function consolidationSection(ind) {
+    const c = consolidationInfo(ind.bars);
+    if (!c) return '';
+    return `<section class="sec" id="consol-ind"><h2>盤整結構（區間框）</h2>
+<p>區間：波段低點 <b class="c-sup" style="font-size:18px">${n(c.lo)}</b>（${c.loT}）→ 首波反彈高點 <b class="c-res" style="font-size:18px">${n(c.hi)}</b>（${c.hiT}），
+寬 <b class="num">${n(c.width)}</b> 點（<b class="num">${c.widthPct.toFixed(1)}%</b>）。
+現價 <b class="num">${n(c.close)}</b> 在區間 <b class="num" style="font-size:18px">${c.pos.toFixed(0)}%</b> 位置（0%＝下緣、100%＝上緣）；
+上緣觸碰 <b class="num">${c.touchHi}</b> 次、下緣觸碰 <b class="num">${c.touchLo}</b> 次（相隔 3 根以上才算新的一次）；
+近 10 日振幅 <b class="num">${n(c.recentRange)}</b> 點（區間的 ${(c.rangeRatio * 100).toFixed(0)}%）。</p>
+<div class="meter" style="height:16px"><i style="width:${Math.max(0, Math.min(100, c.pos))}%;background:#f5c518"></i></div>
+<p class="muted">左＝下緣 ${n(c.lo)}，右＝上緣 ${n(c.hi)}，黃條長度＝現價位置。</p>
+<p><b>判讀：${c.verdict}。</b>區間內追價容易被來回洗，靠近上下緣、用劇本看板的觸發/失效價決定動作；突破/跌破要看量價確認（上方量價區）。不改燈號、不是買賣建議。</p></section>`;
   }
 
   // ---------- 亞當理論（Adam Theory, J. Welles Wilder）第二次反射 ----------
@@ -949,6 +1166,7 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
     const needM = !['D', 'W', 'M'].includes(st.tf);
     if (!cacheD.d && cacheD.d !== false) { el.innerHTML = '<p class="empty">載入 K 線中…</p>'; await load('d') }
     if (needM && !cacheD.m5 && cacheD.m5 !== false) { el.innerHTML = '<p class="empty">載入分 K 中…</p>'; await load('m5') }
+    if (!needM && volCfg.mtfOn && !cacheD.m5 && cacheD.m5 !== false) await load('m5');
     const all = bars();
     if (!all.length) {
       el.innerHTML = head() + `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`; bind(el); return;
@@ -980,6 +1198,9 @@ ${bbSection(ind)}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
+${volCfg.on || volCfg.macdOn ? volMacdSection(ind) : ''}
+${volCfg.mtfOn ? mtfSection(ind) : ''}
+${consolidationSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
@@ -1028,6 +1249,9 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-adam-on class="${adam.on ? 'on' : ''}" style="border-left:4px solid ${COL.adam}">亞當理論</button>
 <button data-elliott-on class="${elliott.on ? 'on' : ''}" style="border-left:4px solid ${COL.elliottC}">艾略特ABC</button>
+<button data-vol-on class="${volCfg.on ? 'on' : ''}" style="border-left:4px solid ${COL.volAmt}">量價確認</button>
+<button data-macd-on class="${volCfg.macdOn ? 'on' : ''}" style="border-left:4px solid ${COL.macdDif}">MACD</button>
+<button data-mtf-on class="${volCfg.mtfOn ? 'on' : ''}" style="border-left:4px solid ${COL.volRatio}">多週期</button>
 <button data-pat="lucas" class="${pat.lucas ? 'on' : ''}" style="border-left:4px solid ${COL.lucas}">魯卡斯窗</button>
 <button data-pat="retrace" class="${pat.retrace ? 'on' : ''}" style="border-left:4px solid ${COL.retrace}">回檔線</button>
 <button data-pat="gaps" class="${pat.gaps ? 'on' : ''}" style="border-left:4px solid ${COL.gapUp}">缺口</button>
@@ -1145,6 +1369,17 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const lf = el.querySelector('#lucasForm');
     if (lf) lf.onsubmit = e => { e.preventDefault(); pat.lucasStart = el.querySelector('#lucasStart').value; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) };
     el.querySelector('#lucasAuto')?.addEventListener('click', () => { pat.lucasStart = ''; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) });
+    el.querySelector('[data-vol-on]')?.addEventListener('click', () => { volCfg.on = !volCfg.on; sv('txo.volmacd.v1', volCfg); render(el) });
+    el.querySelector('[data-macd-on]')?.addEventListener('click', () => { volCfg.macdOn = !volCfg.macdOn; sv('txo.volmacd.v1', volCfg); render(el) });
+    el.querySelector('[data-mtf-on]')?.addEventListener('click', () => { volCfg.mtfOn = !volCfg.mtfOn; sv('txo.volmacd.v1', volCfg); render(el) });
+    const vf = el.querySelector('#volForm');
+    if (vf) vf.onsubmit = e => {
+      e.preventDefault();
+      volCfg = { ...volCfg, on: true,
+        ratio: Math.max(0.5, Math.min(3, +el.querySelector('#volRatio').value || 1.5)),
+        amtYi: Math.max(0, +el.querySelector('#volAmtYi').value || 0) };
+      sv('txo.volmacd.v1', volCfg); render(el);
+    };
     el.querySelector('[data-klast]')?.addEventListener('click', () => { st.off = 0; re() });
     const r = el.querySelector('#koff'); if (r) r.onchange = () => { st.off = +r.max - +r.value; re() };
   }
@@ -1467,11 +1702,11 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>艾略特 ABC</b>：自動抓最近波段低點為 A 起點、之後高點為 A 高、B 低點為拉回低點，C 目標＝B 低點＋倍數×A 幅度（目標帶 1.0／自訂／1.618，時間窗預設 A4／B8／C12 可調）。數浪主觀、未驗證，只當情境對照；跌破 A 起點失效。每日決策頁有四套劇本看板收斂這些投影。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>量價確認/MACD/多週期</b>：上市成交金額（證交所盤後）5/10 日均量與量比、價量背離、W 底突破量能門檻；MACD(12,26,9) DIF/DEA/柱與背離；60 分 vs 日線 KD/MACD/布林/型態衝突判讀。調整日量能會被換股放大，量大不自動等於買盤。</li><li><b>艾略特 ABC</b>：自動抓最近波段低點為 A 起點、之後高點為 A 高、B 低點為拉回低點，C 目標＝B 低點＋倍數×A 幅度（目標帶 1.0／自訂／1.618，時間窗預設 A4／B8／C12 可調）。數浪主觀、未驗證，只當情境對照；跌破 A 起點失效。每日決策頁有四套劇本看板收斂這些投影。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],

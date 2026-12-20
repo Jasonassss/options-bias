@@ -298,6 +298,55 @@ def taiex(cache, start, today):
     return [{"d": d, "v": round(v, 2)} for d, v in sorted(out.items())]
 
 
+def turnover(cache, today, months_back=4):
+    """上市成交金額（證交所 FMTQIK 市場成交資訊，含大盤/零股/盤後定價/鉅額）。
+    只抓最近幾個月供 5/10 日均量與量比用；過去月份快取不重抓，當月每次更新。"""
+    import requests
+    os.makedirs(cache, exist_ok=True)
+    out = {}
+    y, mo = today.year, today.month
+    wanted = []
+    for _ in range(months_back):
+        wanted.append((y, mo)); mo -= 1
+        if mo == 0:
+            y, mo = y - 1, 12
+    for y, mo in reversed(wanted):
+        fn = os.path.join(cache, f"twse_amt_{y}{mo:02d}.json")
+        rows = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else None
+        if rows is None or (y, mo) == (today.year, today.month):
+            got = None
+            for attempt in range(3):
+                try:
+                    r = requests.get("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK",
+                                     params={"date": f"{y}{mo:02d}01", "response": "json"},
+                                     headers=UA, timeout=60)
+                    j = r.json()
+                    if j.get("stat") == "OK":
+                        f = j["fields"]
+                        di, ai = f.index("日期"), f.index("成交金額")
+                        ci = next(i for i, x in enumerate(f) if "加權" in x)
+                        got = {}
+                        for row in j.get("data", []):
+                            yy, mm, dd = row[di].strip().split("/")
+                            amt = num(row[ai])
+                            if amt:
+                                got[f"{int(yy) + 1911}-{int(mm):02d}-{int(dd):02d}"] = {
+                                    "amt": int(amt), "close": num(row[ci])}
+                    else:
+                        got = {}
+                    break
+                except Exception as ex:  # noqa: BLE001
+                    print(f"  證交所成交金額 {y}-{mo:02d} 第 {attempt + 1} 次失敗：{ex}")
+                    time.sleep(6 * (attempt + 1))
+            time.sleep(2.5)
+            if got:
+                rows = got
+                with open(fn, "w", encoding="utf-8") as f_:
+                    json.dump(rows, f_, ensure_ascii=False)
+        out.update(rows or {})
+    return [{"d": d, "amt": v["amt"], "close": v.get("close")} for d, v in sorted(out.items())]
+
+
 def vix(cache, today):
     fn = os.path.join(cache, "vix.json")
     data = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
@@ -412,6 +461,12 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  加權指數失敗：{ex}")
         T = []
+    print("上市成交金額（證交所 FMTQIK）")
+    try:
+        TO = turnover(a.cache, today)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  上市成交金額失敗：{ex}")
+        TO = []
     O = opt_oi(a.cache)
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
@@ -420,8 +475,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T,
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 

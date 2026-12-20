@@ -5,10 +5,13 @@
   const clamp = v => Math.max(0, Math.min(100, v));
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
   const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
-  let cacheD = null, loading = null;
+  let cacheD = null, loading = null, cache5 = null, loading5 = null;
   // 紀律規則與今日計數：存在這台裝置（計數跨日自動歸零）
   let disc = Object.assign({ maxTrades: 2, maxLoss: 20000, flatTime: '13:20', count: 0, date: '' }, ld('txo.discipline.v1', {}));
   if (disc.date !== todayISO()) { disc.count = 0; disc.date = todayISO(); sv('txo.discipline.v1', disc) }
+  // 銀彈分級：總資金與 A/B/C 啟動價/比例/已用金額，存在這台裝置
+  let cap = Object.assign({ total: 1000000, aPx: 39300, aPct: 30, bPx: 37080, bPct: 30,
+    cPx: 34828, cPct: 40, usedA: 0, usedB: 0, usedC: 0 }, ld('txo.capital.v1', {}));
 
   async function loadDaily() {
     if (cacheD) return cacheD;
@@ -22,6 +25,14 @@
     return bars;
   }
 
+  async function load5m() {
+    if (cache5) return cache5;
+    if (!loading5) loading5 = fetch('data/kline_5m.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    const M = await loading5;
+    cache5 = M?.bars || [];
+    return cache5;
+  }
   // 與 ② K 線頁相同的指標算法（KD、一目雲帶、自動通道），確保兩頁數字一致
   function indicators(bars) {
     const C = bars.map(b => b.c), i = bars.length - 1;
@@ -37,11 +48,11 @@
     const cloudA = (mid(i - 26, 9) + mid(i - 26, 26)) / 2, cloudB = mid(i - 26, 52);
     return { ma50, ma200, kd: { k: K, d: D }, cloudTop: Math.max(cloudA, cloudB), cloudBot: Math.min(cloudA, cloudB) };
   }
-  function channelPos(bars) {
+  function channelPos(bars, forceAuto) {
     // 優先用使用者在 K 線頁調整過的通道；沒有就用同一個自動算法
     const saved = ld('txo.channel.v1', {});
     const idx = t => { const j = bars.findIndex(b => b.t >= t); return j < 0 ? bars.length - 1 : j };
-    let ch = saved.a && saved.b && saved.offset != null ? saved : null;
+    let ch = !forceAuto && saved.a && saved.b && saved.offset != null ? saved : null;
     if (!ch) {
       const avg = a => a.reduce((s, b) => s + b.c, 0) / a.length;
       const dir = avg(bars.slice(-20)) >= avg(bars.slice(-90, -70)) ? 'up' : 'down';
@@ -72,10 +83,10 @@
   const pctile = arr => arr?.length ? arr.filter(v => v <= arr[arr.length - 1]).length / arr.length * 100 : null;
 
   // 市場溫度 0–100：六個分項各算 0–100 分，再依公開權重加權。分數高＝偏多/偏熱，不等於該追。
-  function temperature(bars) {
-    const L = bars[bars.length - 1], ind = indicators(bars), ch = channelPos(bars);
+  function temperature(bars, ctx) {
+    const L = bars[bars.length - 1], ind = indicators(bars), ch = channelPos(bars, ctx?.forceAuto);
     const bias = S.market?.bias, pcrArr = (S.market?.pcr || []).map(x => x.oi);
-    const pf = pctile(bias?.foreign), pd = pctile(bias?.dealer), pp = pctile(pcrArr);
+    const pf = ctx?.pf ?? pctile(bias?.foreign), pd = ctx?.pd ?? pctile(bias?.dealer), pp = ctx?.pp ?? pctile(pcrArr);
     const diff = ind.ma50 - ind.ma200;
     const comps = [
       { name: '法人選擇權偏向', w: 30, score: pf == null ? 50 : (pf * 2 + (pd ?? 50)) / 3,
@@ -98,6 +109,103 @@
     : t >= 45 ? ['中性拉扯', '多空訊號互相抵銷，適合等確認或縮小部位'] : t >= 30 ? ['偏空', '空方占上風，反彈先當減碼/避險機會看']
     : ['偏冷', '空方擁擠，跌深反彈的機率也跟著變高'];
   const heatCol = v => v >= 75 ? '#ff4d4f' : v >= 60 ? '#ff8a3d' : v >= 45 ? '#f5c518' : v >= 30 ? '#6c9cff' : '#35d07f';
+
+
+  // 市場溫度分桶回測：用自有公式重算歷史（法人/PCR 百分位用擴張窗、通道用當日自動通道，無未來函數），
+  // 歷史範圍受法人資料限制（約 260 天、單一行情段），極端區樣本數明示，不當預測保證。
+  function tempBacktest(bars) {
+    const bias = S.market?.bias, pcr = S.market?.pcr || [];
+    if (!bias?.dates?.length || bars.length < 220) return null;
+    const barIdx = new Map(bars.map((b, i) => [b.t, i]));
+    const pcrByDate = new Map(pcr.map(x => [x.d, x.oi]));
+    const pctUpTo = (arr, j) => arr.slice(0, j + 1).filter(v => v <= arr[j]).length / (j + 1) * 100;
+    const rows = [];
+    bias.dates.forEach((d, j) => {
+      const i = barIdx.get(d);
+      if (i == null || i < 200 || j < 20) return;      // 百分位至少 20 天樣本才開始
+      const pcrDates = pcr.filter(x => x.d <= d).map(x => x.oi);
+      const pp = pcrDates.length ? pcrDates.filter(v => v <= pcrDates[pcrDates.length - 1]).length / pcrDates.length * 100 : null;
+      const t = temperature(bars.slice(0, i + 1),
+        { pf: pctUpTo(bias.foreign, j), pd: pctUpTo(bias.dealer, j), pp, forceAuto: true }).temp;
+      rows.push({ d, i, temp: t });
+    });
+    const buckets = [[0, 30, '0–30 偏冷'], [30, 45, '30–45 偏空'], [45, 60, '45–60 中性'],
+                     [60, 75, '60–75 偏多'], [75, 101, '75–100 偏熱']].map(([lo, hi, name]) => {
+      const inB = rows.filter(r => r.temp >= lo && r.temp < hi);
+      const fwd = h => {
+        const rs = inB.filter(r => r.i + h < bars.length)
+          .map(r => bars[r.i + h].c / bars[r.i].c * 100 - 100);
+        return rs.length ? { n: rs.length, avg: rs.reduce((a, x) => a + x, 0) / rs.length,
+                             win: rs.filter(x => x > 0).length / rs.length * 100 } : null;
+      };
+      return { lo, hi, name, n: inB.length, f1: fwd(1), f5: fwd(5), f20: fwd(20) };
+    });
+    return { rows, buckets, from: rows[0]?.d, to: rows[rows.length - 1]?.d };
+  }
+  function tempBucketCard(bars, temp) {
+    const bt = tempBacktest(bars);
+    if (!bt) return '';
+    const cell = f => f ? `${s(f.avg, 2)}%／勝率 ${f.win.toFixed(0)}%（n=${f.n}）` : '–';
+    const cur = bt.buckets.find(b => temp >= b.lo && temp < b.hi);
+    return `<section class="sec" id="temp-backtest"><h2>市場溫度分桶回測（自有公式重算）</h2>
+<p>歷史範圍 <b class="num">${bt.from}～${bt.to}</b>，共 <b class="num">${bt.rows.length}</b> 天（受法人選擇權資料限制，約 260 天、單一行情段）；
+百分位用擴張窗（只用當日以前資料）、通道用當日自動通道，無未來函數。目前溫度 <b class="num" style="font-size:18px">${temp.toFixed(1)}</b>，落在
+<b style="color:${heatCol(temp)}">${cur?.name || ''}</b> 區間（下表標示列）。</p>
+<div style="overflow-x:auto"><table class="mini"><thead><tr><th class="tl">溫度區間</th><th>天數</th><th>未來1日 平均/勝率</th><th>未來5日</th><th>未來20日</th></tr></thead>
+<tbody>${bt.buckets.map(b => `<tr${b === cur ? ' style="background:#3a2f14;font-weight:700"' : ''}>
+<td class="tl">${b === cur ? '▶ ' : ''}${b.name}</td><td>${b.n}${b.n < 20 ? '（樣本少）' : ''}</td>
+<td>${cell(b.f1)}</td><td>${cell(b.f5)}</td><td>${cell(b.f20)}</td></tr>`).join('')}</tbody></table></div>
+<p class="muted">⚠️ 極端區（偏冷/偏熱）樣本數見上表天數欄，樣本少時平均與勝率都不穩定；狀態型樣本彼此重疊、不是獨立事件。
+溫度是狀態彙整、不是預測分數，分桶結果只供對照，不改燈號、不是買賣建議。</p></section>`;
+  }
+  function consolCard(bars, px) {
+    const c = window.__txoPattern?.consolidationInfo?.(bars);
+    if (!c) return '';
+    const pos = px ? (px - c.lo) / Math.max(1, c.hi - c.lo) * 100 : c.pos;
+    return `<section class="sec" id="consol-card"><h2>盤整結構（區間框）</h2>
+<p>區間 <b class="c-sup">${n(c.lo)}</b>（${c.loT} 波段低）→ <b class="c-res">${n(c.hi)}</b>（${c.hiT} 首波反彈高），寬 <b class="num">${n(c.width)}</b> 點（${c.widthPct.toFixed(1)}%）；
+現價 <b class="num">${n(px || c.close)}</b> 在區間 <b class="num" style="font-size:18px">${pos.toFixed(0)}%</b> 位置；
+上緣觸碰 <b class="num">${c.touchHi}</b> 次、下緣觸碰 <b class="num">${c.touchLo}</b> 次，近10日振幅為區間 ${(c.rangeRatio * 100).toFixed(0)}%。</p>
+<div class="meter" style="height:16px"><i style="width:${Math.max(0, Math.min(100, pos))}%;background:#f5c518"></i></div>
+<p><b>判讀：${c.verdict}。</b>與劇本看板同一組上下緣，突破/跌破看量價確認。</p></section>`;
+  }
+  function capitalCard(px) {
+    const tranches = [
+      ['A', cap.aPx, cap.aPct, cap.usedA, '第一級：關鍵價位附近試單'],
+      ['B', cap.bPx, cap.bPct, cap.usedB, '第二級：缺口/支撐區加碼'],
+      ['C', cap.cPx, cap.cPct, cap.usedC, '第三級：波段低點附近最後防線'],
+    ];
+    const planned = tranches.map(([k, , pct]) => cap.total * pct / 100);
+    const used = tranches.reduce((a, t) => a + (+t[3] || 0), 0);
+    const remain = cap.total - used;
+    const pctSum = tranches.reduce((a, t) => a + (+t[2] || 0), 0);
+    return `<section class="sec" id="capital-card"><h2>銀彈分級（資金分批計畫）</h2>
+<p>總資金 <b class="num" style="font-size:18px">${n(cap.total)} 元</b>，已用 <b class="num">${n(used)} 元</b>（${cap.total ? (used / cap.total * 100).toFixed(0) : 0}%），
+剩餘 <b class="num" style="font-size:18px">${n(remain)} 元</b>。現價 <b class="num">${n(px)}</b>。比例合計 ${pctSum}%${pctSum !== 100 ? '（不等於 100%，請調整）' : ''}。</p>
+<div class="sigs">${tranches.map(([k, price, pct, usedAmt, note], i) => `<div class="sig" style="border-top:4px solid ${['#ff8a3d', '#f5c518', '#35d07f'][i]}">
+<div><b style="font-size:17px">${k} 級</b><span class="bd">${px <= price ? '已到/跌破啟動價' : '未到啟動價（距 ' + n(px - price) + ' 點）'}</span></div>
+<p>啟動價 <b class="num" style="font-size:18px">${n(price)}</b>・比例 <b class="num">${pct}%</b>・預計 <b class="num">${n(planned[i])} 元</b></p>
+<p>已用 <b class="num">${n(usedAmt)} 元</b>・本級剩餘 <b class="num">${n(planned[i] - usedAmt)} 元</b></p>
+<p class="muted">${note}</p></div>`).join('')}</div>
+<form class="form" id="capForm"><div class="g3">
+<label>總資金（元）<input id="capTotal" type="number" inputmode="numeric" min="0" step="10000" value="${cap.total}"></label>
+<label>A 啟動價<input id="capAPx" type="number" inputmode="numeric" step="1" value="${cap.aPx}"></label>
+<label>A 比例 %<input id="capAPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="${cap.aPct}"></label>
+</div><div class="g3">
+<label>B 啟動價<input id="capBPx" type="number" inputmode="numeric" step="1" value="${cap.bPx}"></label>
+<label>B 比例 %<input id="capBPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="${cap.bPct}"></label>
+<label>C 啟動價<input id="capCPx" type="number" inputmode="numeric" step="1" value="${cap.cPx}"></label>
+</div><div class="g3">
+<label>C 比例 %<input id="capCPct" type="number" inputmode="decimal" min="0" max="100" step="1" value="${cap.cPct}"></label>
+<label>A 已用（元）<input id="capUsedA" type="number" inputmode="numeric" min="0" step="1000" value="${cap.usedA}"></label>
+<label>B 已用（元）<input id="capUsedB" type="number" inputmode="numeric" min="0" step="1000" value="${cap.usedB}"></label>
+</div><div class="g3">
+<label>C 已用（元）<input id="capUsedC" type="number" inputmode="numeric" min="0" step="1000" value="${cap.usedC}"></label>
+</div>
+<div class="seg"><button type="submit" class="pri">儲存銀彈分級</button><span class="muted">預設對照 39,300 關鍵價位／37,080 缺口下緣／34,828 波段低點，都可改；存在這台裝置。</span></div></form>
+<p class="muted">⚠️ <b>槓桿與質押風險：</b>分級加碼不是保證攤平成功；用融資/質押/期貨槓桿時，跌破 C 級防線可能被追繳或斷頭，損失會超過投入比例。
+先確認總資金是輸得起的錢、每一級都有停損或失效條件，不要把生活費與借款押進來。這是資金規劃工具，不是買賣建議。</p></section>`;
+  }
 
   function disciplineCard() {
     const now = new Date(), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -238,9 +346,27 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <p class="muted">價位來源：A 起點／B 低點／ABC 目標帶來自 K 線頁艾略特 ABC 自動數浪（主觀、未驗證）；W 底頸線與目標來自自動型態偵測；右肩區／頸線來自頭肩右肩觀察（未確認）。細節與參數在 ② K 線頁。</p></section>`;
   }
 
+
+  // 量價確認＋多週期衝突（與劇本看板整合：短線看 60 分、中線看日線劇本）
+  function volMtfCard(bars, raw5m) {
+    const P2 = window.__txoPattern;
+    if (!P2?.volumeInfo || !P2?.multiTfInfo) return '';
+    const v = P2.volumeInfo(S.market?.turnover, bars);
+    const mtf = P2.multiTfInfo(bars, raw5m);
+    const yi2 = x => x == null ? '–' : x >= 1e12 ? (x / 1e12).toFixed(3) + ' 兆' : Math.round(x / 1e8).toLocaleString() + ' 億';
+    const tfLine = x => !x?.ok ? `${x?.label || ''}資料不足（${x?.n || 0} 根，不編造）`
+      : `${x.label} ${x.last.t} 收 <b class="num">${n(x.last.c)}</b>・KD <b class="num">K ${x.kd.k.toFixed(1)}／D ${x.kd.d.toFixed(1)}</b>${x.kd.k >= 80 ? '（<b class="r">過熱</b>）' : ''}・MACD DIF <b class="num">${n(x.macd.dif)}</b>／DEA <b class="num">${n(x.macd.dea)}</b>・布林上軌 <b class="c-res">${n(x.bb.upper)}</b> %B <b class="num">${x.bb.pctB.toFixed(2)}</b>・型態 <b>${x.pattern ? x.pattern.kind : '無明確 M 頭/W 底'}</b>${x.kdExtreme ? `<br><b class="r">⚠️ KD 極端值警示：K ${x.kd.k.toFixed(1)}（${x.kdExtreme === 'high' ? 'K&gt;95 極端過熱' : 'K&lt;5 極端超賣'}），距布林中線 ${s(x.distMid)} 點；只用小部位、先寫停損，強趨勢會鈍化、極端不等於馬上反轉（規則待回測驗證）</b>` : ''}`;
+    return `<section class="sec" id="vol-mtf"><h2>量價確認・多週期衝突（短線 vs 中線劇本）</h2>
+${v ? `<p>上市成交金額（證交所盤後 ${v.last.d}）<b style="font-size:18px">${yi2(v.last.amt)}</b>，量比（前5日均）<b class="num" style="font-size:18px">${v.ratio5.toFixed(2)} 倍</b>、前10日均量比 <b class="num">${v.ratio10.toFixed(2)} 倍</b>。<b>${v.verdict}。</b></p>
+<p>W 底量能條件：${v.wStatus}</p>` : '<p class="muted">上市成交金額資料不足，不編造量價判讀。</p>'}
+<p>${mtf ? tfLine(mtf.h) : '60 分資料不足'}<br>${mtf ? tfLine(mtf.d) : ''}</p>
+${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
+<p class="muted">短線劇本（60 分過熱/M 頭＝拉回風險）與中線劇本（日線 W 底/ABC，目標分層 41,547→44,300→45,705→50,269）分開看；細節與參數在 ② K 線頁量價/MACD/多週期區。不改燈號、不是買賣建議。</p></section>`;
+  }
+
   async function render(el) {
     el.innerHTML = '<p class="empty">計算市場溫度中…</p>';
-    const bars = await loadDaily();
+    const [bars, raw5m] = await Promise.all([loadDaily(), load5m()]);
     if (S.route !== 'decision') return;
     if (bars.length < 200) { el.innerHTML = '<p class="empty">台指期日 K 不足 200 根，算不出每日決策。</p>'; return }
     // 群益即時報價連上時，用即時價取代最後一根收盤估算溫度/通道（法人與 PCR 仍是盤後）
@@ -258,6 +384,9 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
 ${scenarioBoard(useBars, livePx || L.c)}
+${volMtfCard(useBars, raw5m)}
+${consolCard(useBars, livePx || L.c)}
+${tempBucketCard(useBars, temp)}
 <section class="sec"><h2>市場溫度 ${temp.toFixed(1)} / 100</h2>
 <div class="meter" style="height:16px"><i style="width:${temp}%;background:${heatCol(temp)}"></i></div>
 <p class="muted">0–30 偏冷・30–45 偏空・45–60 中性拉扯・60–75 偏多・75–100 偏熱。分數高代表偏多/擁擠，不代表該追價。</p>
@@ -267,6 +396,7 @@ ${scenarioBoard(useBars, livePx || L.c)}
 <p>${c.why}</p></div>`).join('')}</div>
 <p class="muted">公式：溫度 ＝ Σ（權重 × 分項分數）÷ 100。法人選擇權 30%（外資/自營商百分位 2:1）、50/200 趨勢 20%、雲帶 15%、KD 15%、通道位置 10%、PCR 百分位 10%。</p></section>
 <section class="sec" id="opflow"><h2>盤中 OP 籌碼流（估算）</h2><p class="muted">載入中…</p></section>
+${capitalCard(livePx || L.c)}
 <div class="cols"><div>${disciplineCard()}</div>
 <section class="sec" id="disp"><h2>計畫與持倉處置</h2><p class="muted">載入中…</p></section></div>`;
     el.querySelector('#discPlus').onclick = () => { disc.count++; sv('txo.discipline.v1', disc); render(el) };
@@ -276,6 +406,15 @@ ${scenarioBoard(useBars, livePx || L.c)}
       disc = { ...disc, maxTrades: Math.max(0, +$('discMax').value || 0), maxLoss: Math.max(0, +$('discLoss').value || 0), flatTime: $('discFlat').value || '13:20' };
       sv('txo.discipline.v1', disc); toast('紀律規則已儲存'); render(el);
     };
+    const capF = el.querySelector('#capForm');
+    if (capF) capF.onsubmit = e => {
+      e.preventDefault();
+      const gv = id => +$(id).value || 0;
+      cap = { total: Math.max(0, gv('capTotal')), aPx: gv('capAPx'), aPct: gv('capAPct'),
+              bPx: gv('capBPx'), bPct: gv('capBPct'), cPx: gv('capCPx'), cPct: gv('capCPct'),
+              usedA: Math.max(0, gv('capUsedA')), usedB: Math.max(0, gv('capUsedB')), usedC: Math.max(0, gv('capUsedC')) };
+      sv('txo.capital.v1', cap); toast('銀彈分級已儲存'); render(el);
+    };
     disposition(el);
     opAt = Date.now(); opflow(el, useBars, temp);
     el._opBars = useBars; el._opTemp = temp;
@@ -284,5 +423,5 @@ ${scenarioBoard(useBars, livePx || L.c)}
     if (el.querySelector('#disp')) disposition(el);
     if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
   } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();
