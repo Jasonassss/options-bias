@@ -773,6 +773,10 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
 <p>均線組 <b>${mg.periods.join('／')}</b>：現價 <b class="num">${n(mg.close)}</b> 站上 <b class="num">${mg.above}／${mg.periods.length}</b> 條，
 排列<b>${mg.order}</b>。${mg.periods.map((p, j) => `<span style="color:${maCols[j]}"><b>${p}日 ${n(mg.vals[j])}</b>（5日斜率 ${s(mg.slopes[j])}）</span>`).join('　')}。
 短均在長均下方且下彎＝反彈先當修正看；站回短均且斜率轉上，才是短線轉強的第一步。</p>${fibTxt}
+<div class="sig" style="border-top:4px solid #ff6bb5"><div><b>高🎡系統解析（來源 @kktto1o6）</b><span class="bd">獨立標註</span></div>
+<p><b>能還原：</b>斐波那契13/34/55/89（55多空、89大方向與壓力、週K收盤確認）、關鍵價位站穩才算數、頸線＋融資清洗判築底、停損鎖利紀律。</p>
+<p><b>黑箱：</b>紅嗅柱與TV多空訊號公式在訂閱群未公開，本卡不宣稱複製原版；近似訊號=13日轉折＋55/89格局＋週K確認。</p>
+<p><b>準度：</b>公開喊話8次4對1半對3錯（35,925支撐精準、假跌破被騙）；站上13且上彎73次20日勝率71.2%均+2.40%，跌破13做空不行、空頭排列不能追空。每日08:44追蹤驗證，沒新東西不回報。</p></div>
 <p>${posTxt}。壓力區不是一條線：<b class="c-res">${z.res1 ? n(z.res1.lo) + '–' + n(z.res1.hi) : '—'}</b> 是套牢／賣壓密集帶，
 要<b>收盤站上區間上緣</b>才算突破，盤中碰到不算；支撐區 <b class="c-sup">${z.sup1 ? n(z.sup1.lo) + '–' + n(z.sup1.hi) : '—'}</b> 跌破下緣才算失守。</p>
 <p>${tr.dir === 'down' ? '下降' : '上升'}趨勢線（${tr.a.t} ${n(tr.a.p)} → ${tr.b.t} ${n(tr.b.p)}，斜率 <b class="num">${s(tr.slope, 1)}</b> 點／日）：

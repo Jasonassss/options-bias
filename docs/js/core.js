@@ -4,13 +4,16 @@ const S = {
   chain: null, market: null, account: null, src: null, mode: 'demo', err: 0,
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
-  cfg: { api: '', token: '', ms: 1500, range: 0 },
+  cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
 try { const c = localStorage.getItem('txo.compact'); if (c !== null) S.compact = c === '1' } catch (e) {}
 try { S.params = JSON.parse(localStorage.getItem('txo.params') || '{}') } catch (e) {}
 const save = (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} };
+const pipeFail = (name, e) => { const msg = name + '失敗：' + (e?.name === 'AbortError' ? '逾時' : e?.message || e || '未知');
+  S.pipe = [...S.pipe.filter(x => !x.startsWith(name)), msg].slice(-4); console.warn('[pipe]', msg); };
+const pipeOk = name => { S.pipe = S.pipe.filter(x => !x.startsWith(name)) };
 
 /* ---------- 格式 ---------- */
 const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -97,15 +100,15 @@ function liveBar() {
 }
 
 async function loadMarket() {
-  try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true }
-  catch (e) {
+  try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true; pipeOk('後端market') }
+  catch (e) { pipeFail('後端market', e);
     // GitHub Pages：每天由 GitHub Actions 從期交所更新的盤後資料
-    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); S.market.live = false; S.market.eod = true }
-    catch (e1) { try { S.market = await getJSON('sample_market.json'); S.market.live = false } catch (e2) {} }
+    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); S.market.live = false; S.market.eod = true; pipeOk('盤後market') }
+    catch (e1) { pipeFail('盤後market', e1); try { S.market = await getJSON('sample_market.json'); S.market.live = false; pipeFail('market', '改用示範資料') } catch (e2) { pipeFail('示範market', e2) } }
   }
   // 台指 VIX：後端有裝 extras 就用即時累積的資料，沒有就用快照
   if (S.market?.live) {
-    try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex' } } catch (e) {}
+    try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex'; pipeOk('VIX') } else pipeFail('VIX', '後端無資料') } catch (e) { pipeFail('VIX', e) }
     if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix } catch (e) {} }
   }
 }
@@ -134,14 +137,14 @@ ${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th>
 async function connect() {
   try {
     const c = norm(await getJSON(apiBase() + '/api/chain'));
-    S.chain = c; S.err = 0; seedTrends(S.chain);
+    S.chain = c; S.err = 0; pipeOk('後端chain'); seedTrends(S.chain);
     // 後端有回應但群益即時報價還沒連上（live:false）→ 顯示盤後，不要假裝即時
     if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
   }
-  catch (e) {
+  catch (e) { pipeFail('後端chain', e);
     // 後端離線（或沒設定）：退回期交所盤後資料，不要跳示範資料
     let eod = null;
-    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)) } catch (e1) {}
+    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)); pipeOk('盤後chain') } catch (e1) { pipeFail('盤後chain', e1) }
     if (eod) { S.chain = eod; S.src = 'eod' }
     else if (S.src !== 'demo') {
       try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
@@ -190,7 +193,7 @@ function loop() {
 setInterval(() => { if (!document.hidden && S.market?.live) loadMarket() }, 5 * 60 * 1000);
 
 /* ---------- 盤中警示：即時價穿越關鍵位（聲音＋畫面，同觸發不重複轟炸） ----------
-   價位：39,300 固定關鍵位、自動關鍵價位最近壓力/支撐、通道上下軌、
+   價位：動態關鍵價（通道中線，隨行情更新，不寫死）、自動關鍵價位最近壓力/支撐、通道上下軌、
    劇本觸發/失效價。只在群益即時報價時觸發；穿越才響，同一價位同方向
    30 分鐘內不重複，且價格離開價位 0.15% 後才重新武裝。開關在連線設定。 */
 const Alerts = {
@@ -200,7 +203,7 @@ const Alerts = {
     if (Date.now() - this.at < 5 * 60 * 1000 && this.levels.length) return;
     const k = S.market?.kline; if (!k?.length) return;
     const bars = k.map(b => ({ t: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
-    const out = [{ p: 39300, label: '關鍵價位 39,300' }];
+    const out = [];
     try {
       const pat = window.__txoPattern;
       if (pat && bars.length >= 90) {
@@ -209,13 +212,19 @@ const Alerts = {
         if (auto?.support) out.push({ p: auto.support.p, label: `自動支撐（${auto.support.label}）` });
         const ch = pat.autoChannel(bars), at = pat.channelAt(bars, ch, bars.length - 1);
         out.push({ p: at.upper, label: '通道上軌' }, { p: at.lower, label: '通道下軌' });
+        // 動態關鍵價：通道中線（多空分界），隨每日資料更新；使用者在 End Young 頁設的關鍵價優先
+        const userKey = +(localStorage.getItem('txo.eyKey') || 0);
+        out.push(userKey > 0 ? { p: userKey, label: '自訂關鍵價' }
+          : { p: Math.round((at.upper + at.lower) / 2 / 50) * 50, label: '動態關鍵價（通道中線）' });
         const scen = pat.scenarioInfo(bars, S.chain?.underlying?.price);
         for (const sc of scen?.scenarios || []) {
           if (sc.trigger) out.push({ p: sc.trigger, label: `劇本「${sc.name}」觸發` });
           if (sc.invalid) out.push({ p: sc.invalid, label: `劇本「${sc.name}」失效` });
         }
       }
-    } catch (e) {}
+    } catch (e) { pipeFail('警示價位計算', e) }
+    if (!out.length) { const px = S.chain?.underlying?.price || bars[bars.length - 1].c;
+      out.push({ p: Math.round(px / 100) * 100, label: '動態關鍵價（現價整百）' }); }
     // 太接近的價位合併標籤，避免同一位置響好幾次
     const merged = [];
     for (const lv of out.filter(x => x.p > 0).sort((a, b) => a.p - b.p)) {
@@ -362,7 +371,9 @@ function renderBar() {
   // 更新時間要帶日期：只顯示時刻，週末/假日會誤以為是今天剛更新
   $('upd').textContent = '更新 ' + `${d.getMonth() + 1}/${d.getDate()} ` + d.toLocaleTimeString('zh-TW', { hour12: false })
     + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
-    + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '');
+    + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
+    + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
+    + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
 }
 function renderAll(full) {
   if (!S.chain) return;

@@ -395,7 +395,8 @@ class TestAccountReadOnly(unittest.TestCase):
     def test_alerts_frontend(self):
         core = open(os.path.join(os.path.dirname(__file__), "..", "docs", "js", "core.js"),
                     encoding="utf-8").read()
-        self.assertIn("39300", core)
+        self.assertIn("動態關鍵價", core)
+        self.assertNotIn("{ p: 39300", core)
         self.assertIn("Alerts.check()", core)
         self.assertIn("30 * 60 * 1000", core)  # 同觸發不重複轟炸
         self.assertIn("AudioContext", core)
