@@ -13,7 +13,7 @@
 7. 指標準確度以「⑦ 準確度」頁與每日 08:35 回測為準；不準的指標要寫明為什麼不行。
 
 ## 目前狀態（2026-12-20 更新，Muse）
-- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #33（帳戶只讀＋盤中警示，待合併確認）。
+- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #34（帳戶只讀＋盤中警示）。
 - 已上線：法人燈號+百分位、每日決策/市場溫度、K線（50/200、雲帶、KD、布林、通道含寬度上限試行、關鍵價位自動判斷、W底、K棒、亞當、艾略特ABC、劇本看板、量價、MACD、多週期、溫度分桶、盤整結構、月線死叉、外資未平倉檢驗）、個股分頁、富台/摩台/費半/VIX/夜盤、OP籌碼流估算、準確度頁。
 - 每日 08:35（Asia/Taipei）Muse 排程跑全指標回測+三週期判斷驗證+修正不準項；每週六 08:00 補更新週五夜盤/美股資料。
 - 群益 API 已真連上（2026-12-20 18:37 使用者電腦 health 實測）：state=subscribed、已訂閱 123 檔、login_rc=0 SK_SUCCESS、last_quote_at 18:37:23、build=2026-12-20-diag2。後端在使用者電腦 Documents\options-bias\backend\，啟動檔目前叫 run_backend_new.bat（ASCII 版），黑色視窗不要關；重開前先關掉舊後端，避免舊程序佔 8765 port 讓 health 由舊版回答（曾發生）。後端未開時網站退回盤後資料並誠實標示。盤中即時判斷（OP籌碼流、尾盤訊號）準度追蹤已開始，標 API即時，與盤後訊號分開驗證。
