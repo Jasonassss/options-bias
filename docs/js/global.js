@@ -69,7 +69,7 @@ ${vixBanner(label, v)}
       <div class="lv-name">${title}</div>
       <div class="lv-price ${cls(q.pct)}">${n(q.price, q.price < 100 ? 2 : 2)}${unit}</div>
       <div class="lv-dist ${cls(q.pct)}">${q.chg != null ? s(q.chg, 2) + '（' + pctTxt(q.pct) + '）' : pctTxt(q.pct)}</div>
-      <div class="lv-basis">${plain}<br><span class="dt2">${esc(q.date || '')}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
+      <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : q.date) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
       + `${q.oi ? `・未平倉 ${n(q.oi)} 口` : ''}${q.night_close ? `・夜盤收 ${n(q.night_close, 1)}` : ''}`
       + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}</span></div></div>`;
   };
