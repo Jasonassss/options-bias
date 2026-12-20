@@ -19,8 +19,11 @@ unavailable，後端改用盤後資料（mock 模式除外，mock 只供測試�
 SKQuoteLib_GetStockByNoLONG 驗代碼，驗不過的記在 status.invalid_codes。
 """
 import datetime as dt
+import glob
+import importlib
 import os
 import platform
+import struct
 import threading
 import time
 
@@ -184,6 +187,74 @@ class MockAdapter:
             self._stop.wait(2)
 
 
+def find_skcom_dll(cfg=None, environ=None, exists=os.path.isfile, globber=glob.glob):
+    """找 SKCOM.dll：config skcom_dll → 環境變數 SKCOM_DLL → 常見安裝位置。
+
+    位元數要跟 Python 一致（64 位元 Python 用 x64 元件）。
+    找不到回 None，不要猜一個不存在的路徑。
+    """
+    cfg = cfg or {}
+    environ = os.environ if environ is None else environ
+    for cand in (cfg.get("skcom_dll"), environ.get("SKCOM_DLL")):
+        if cand and exists(cand):
+            return cand
+    arch = "x64" if struct.calcsize("P") * 8 == 64 else "x86"
+    patterns = [
+        rf"C:\capital-api\**\元件\{arch}\SKCOM.dll",
+        rf"C:\SKCOM\{arch}\SKCOM.dll",
+        rf"C:\CapitalAPI\**\元件\{arch}\SKCOM.dll",
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "SKCOM.dll"),
+    ]
+    for pat in patterns:
+        hits = sorted(globber(pat, recursive=True)) if "**" in pat else (
+            [pat] if exists(pat) else [])
+        if hits:
+            return hits[-1]  # 路徑排序最後＝版號通常最新
+    return None
+
+
+def create_skcom_objects(comtypes_client, cfg=None, dll_finder=find_skcom_dll,
+                         importer=importlib.import_module):
+    """建立 SKCenterLib/SKQuoteLib/SKReplyLib，回傳 (center, quote, reply, sk)。
+
+    SKCOM 2.13.59 註冊後登錄裡只有 CLSID、沒有 SKCOM.* ProgID，
+    用 ProgID 建立會得到 WinError -2147221005「無效的類別字串」
+    （2026-12-20 使用者電腦實測）。官方範例的正確方式是
+    comtypes.client.GetModule(SKCOM.dll) 載入 type library，
+    再以 coclass + interface 建立。ProgID 仍先試（舊版元件可能有），
+    失敗才走 GetModule；sk 為 type library 模組（ProgID 路徑為 None），
+    後續取 SKSTOCKLONG 結構要用。
+    """
+    try:
+        center = comtypes_client.CreateObject("SKCOM.SKCenterLib")
+        quote = comtypes_client.CreateObject("SKCOM.SKQuoteLib")
+        reply = comtypes_client.CreateObject("SKCOM.SKReplyLib")
+        return center, quote, reply, None
+    except Exception as progid_err:  # noqa: BLE001
+        dll = dll_finder(cfg)
+        if not dll:
+            raise RuntimeError(
+                "SKCOM 元件已註冊但無 ProgID，且找不到 SKCOM.dll；"
+                "請在 config.json 的 skcom_dll 填 SKCOM.dll 完整路徑"
+                f"（ProgID 錯誤：{progid_err}）") from progid_err
+        comtypes_client.GetModule(dll)
+        sk = importer("comtypes.gen.SKCOMLib")
+        center = comtypes_client.CreateObject(sk.SKCenterLib, interface=sk.ISKCenterLib)
+        quote = comtypes_client.CreateObject(sk.SKQuoteLib, interface=sk.ISKQuoteLib)
+        reply = comtypes_client.CreateObject(sk.SKReplyLib, interface=sk.ISKReplyLib)
+        return center, quote, reply, sk
+
+
+def _call_stock(quote, sk, method, *args):
+    """GetStockByIndexLONG/GetStockByNoLONG：官方簽名要帶 SKSTOCKLONG 結構
+    當最後參數、回傳 (stock, rc)。有 type library 就照官方簽名，
+    沒有才退回舊的無結構呼叫。"""
+    fn = getattr(quote, method)
+    if sk is not None and hasattr(sk, "SKSTOCKLONG"):
+        return fn(*args, sk.SKSTOCKLONG())
+    return fn(*args)
+
+
 class CapitalAdapter:
     """Windows + SKCOM 真連線。Linux/macOS 直接回報 unavailable，不假裝連上。"""
 
@@ -216,12 +287,10 @@ class CapitalAdapter:
             return
         store, codes = self.store, self.codes
         try:
-            center = comtypes.client.CreateObject("SKCOM.SKCenterLib")
-            quote = comtypes.client.CreateObject("SKCOM.SKQuoteLib")
-            reply = comtypes.client.CreateObject("SKCOM.SKReplyLib")
+            center, quote, reply, sk = create_skcom_objects(comtypes.client, self.cfg)
         except Exception as e:  # noqa: BLE001
             self.store.set_status(state="error",
-                                  detail=f"SKCOM 元件未註冊，請先安裝群益 API 元件並註冊 SKCOM.dll（{e}）")
+                                  detail=f"SKCOM 元件建立失敗，請確認已註冊 SKCOM.dll（{e}）")
             return
 
         ready = threading.Event()
@@ -238,7 +307,8 @@ class CapitalAdapter:
 
             def OnNotifyQuoteLONG(self, market_no, index):
                 try:
-                    stock, rc = quote.SKQuoteLib_GetStockByIndexLONG(market_no, index)
+                    stock, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByIndexLONG",
+                                            market_no, index)
                 except Exception:  # noqa: BLE001
                     return
                 q = _stock_to_quote(stock)
@@ -261,7 +331,7 @@ class CapitalAdapter:
             valid, invalid = [], []
             for code in codes:
                 try:
-                    _s, rc = quote.SKQuoteLib_GetStockByNoLONG(code)
+                    _s, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByNoLONG", code)
                     (valid if rc == 0 else invalid).append(code)
                 except Exception:  # noqa: BLE001
                     invalid.append(code)
