@@ -71,7 +71,7 @@
   // 量價確認：W 底突破頸線的量比門檻（相對前 5 日均量）與金額參考線（億元），可調
   let qqqCfg = Object.assign({ on: true, zones: true, trend: true, edit: false, p: [20, 50, 100, 200], a: null, b: null }, ld('txo.qqqma.v1', {}));
   let volCfg = Object.assign({ on: true, macdOn: true, mtfOn: true, ratio: 1.5, amtYi: 12000 }, ld('txo.volmacd.v1', {}));
-  const cacheD = { d: null, m5: null, loading: {} };
+  const cacheD = { d: null, m5: null, stocks: null, loading: {} };
 
   async function load(kind) {
     if (cacheD[kind] || cacheD.loading[kind]) return cacheD.loading[kind];
@@ -798,6 +798,146 @@ ${mg.periods.map((p, j) => `<label>均線${j + 1}週期<input id="qqqP${j}" type
 <li><b>壓力區突破</b>後20日平均 +0.66%、勝率56%，偏弱；跌破支撐區後平均 +0.53%（常是假跌破），所以突破／跌破都要收盤確認、不要追第一根。</li>
 <li><b>斐波那契13/34/55/89回測（1,934根）：</b>站上55後20日 +2.23%/勝67.6%、站上89 +2.25%/66.8%，與站上50（+2.20%）、87（+2.26%）幾乎一樣；55上穿89僅8次、20日 -0.36%（太慢、樣本小）。55/89當多空與大方向濾網可以，交叉不要當進場訊號。</li>
 <li>區間由波段點群聚＋成交密集自動算，換月跳空會讓舊區間失真；這是參考，不是買賣建議，不改燈號。</li></ul></section>`;
+  }
+
+
+  // ---------- 海伊手法台股版：共振區＋VRVP＋台積電權重＋相對強弱 ----------
+  // 來源：海伊股倉 SPX 雙底貼文（阻力共振區、VRVP 大量成交區、NVDA 權重、
+  // SOXX/QQQ 與 RSP/SPY 相對強弱、Single-B 信用利差）。台股移植：
+  // 共振區＝均線組＋頸線＋通道軌＋回檔位＋趨勢線＋支撐壓力區＋VRVP 密集價
+  // 在 1.5% 寬度內集中；VRVP 用近180根日K量價分布算 POC 與70%價值區；
+  // 台積電權重預設44.02%（期交所2026/11/30比重，可調）試算帶動點數；
+  // 相對強弱＝半導體族群 vs 加權、族群中位數（等權概念替代 RSP/SPY）、
+  // 漲跌家數廣度；信用利差台股無對應公開即時指標，不硬湊（融資/VIX另有卡）。
+  let haiyiCfg = Object.assign({ weight: 44.02, weightDate: '2026-11-30' }, ld('txo.haiyi.v1', {}));
+  function vrvpInfo(bars, lookback = 180) {
+    const w = bars.slice(-lookback); if (w.length < 60) return null;
+    const close = bars[bars.length - 1].c, binW = close * 0.005, bins = new Map(); let tot = 0;
+    for (const b of w) { const tp = (b.h + b.l + b.c) / 3, k = Math.floor(tp / binW);
+      bins.set(k, (bins.get(k) || 0) + b.v); tot += b.v; }
+    const arr = [...bins.entries()].map(([k, v]) => ({ k, p: (k + 0.5) * binW, v, share: tot ? v / tot * 100 : 0 }))
+      .sort((a, b) => a.k - b.k);
+    const poc = arr.reduce((m, x) => x.v > m.v ? x : m, arr[0]);
+    // 70% 價值區：由 POC 向兩側擴張，先加量較大的一側
+    let loI = arr.indexOf(poc), hiI = loI, acc = poc.v;
+    while (acc < tot * 0.7 && (loI > 0 || hiI < arr.length - 1)) {
+      const lv = loI > 0 ? arr[loI - 1].v : -1, hv = hiI < arr.length - 1 ? arr[hiI + 1].v : -1;
+      if (hv >= lv) acc += arr[++hiI].v; else acc += arr[--loI].v;
+    }
+    const hvn = [...arr].sort((a, b) => b.v - a.v)
+      .filter((x, i, a) => a.slice(0, i).every(y => Math.abs(y.p - x.p) / close > 0.01)).slice(0, 3)
+      .sort((a, b) => b.p - a.p);
+    return { poc: poc.p, pocShare: poc.share, vah: arr[hiI].p + binW / 2, val: arr[loI].p - binW / 2,
+             vaShare: tot ? acc / tot * 100 : 0, hvn, lookback: w.length, close };
+  }
+  function haiyiInfo(ind, stocks) {
+    const bars = ind.bars, i = bars.length - 1, L = bars[i];
+    if (!L || bars.length < 300) return null;
+    const C = bars.map(b => b.c), levels = [];
+    const add = (p, label, cat) => { if (p != null && isFinite(p) && p > 0) levels.push({ p, label, cat }) };
+    for (const p of [5, 10, 20, 43, 50, 55, 87, 89, 100, 200, 284]) {
+      const a = Calc.sma(C, p); add(a[i], p + '日均線', '均線');
+    }
+    const eff = effLevels(ind); add(eff.neck, '頸線', '頸線');
+    ensureChan(bars); const ch = channelAt(bars, chan, i);
+    add(ch.upper, '通道上軌', '通道'); add(ch.lower, '通道下軌', '通道'); add(ch.mid, '通道中線', '通道');
+    const ret = retraceInfo(bars);
+    if (ret) for (const x of ret.levels) add(x.p, '回檔' + x.r, '回檔');
+    const tr = trendInfo(bars); if (tr) add(tr.now, (tr.dir === 'down' ? '下降' : '上升') + '趨勢線', '趨勢線');
+    const z = srZones(bars);
+    if (z) { if (z.res1) add((z.res1.lo + z.res1.hi) / 2, '壓力區', '區間');
+             if (z.sup1) add((z.sup1.lo + z.sup1.hi) / 2, '支撐區', '區間'); }
+    const vr = vrvpInfo(bars);
+    if (vr) { add(vr.poc, 'VRVP最大量價POC', 'VRVP'); add(vr.vah, '價值區上緣', 'VRVP'); add(vr.val, '價值區下緣', 'VRVP'); }
+    // 共振區：1.5% 寬度滑動窗，強度＝價位數＋類別數
+    const width = L.c * 0.015, sorted = [...levels].sort((a, b) => a.p - b.p), cands = [];
+    for (let a = 0; a < sorted.length; a++) {
+      const grp = sorted.filter(x => x.p >= sorted[a].p && x.p <= sorted[a].p + width);
+      const cats = [...new Set(grp.map(x => x.cat))];
+      cands.push({ lo: Math.min(...grp.map(x => x.p)), hi: Math.max(...grp.map(x => x.p)),
+                   items: grp, cats, score: grp.length + cats.length });
+    }
+    const pick = side => {
+      const pool = cands.filter(c => side > 0 ? c.lo > L.c * 1.001 : c.hi < L.c * 0.999)
+        .filter(c => c.items.length >= 3 || c.cats.length >= 2);
+      if (!pool.length) return null;
+      // 先比強度，強度接近（差≤1）取離現價近的
+      pool.sort((a, b) => (Math.abs(b.score - a.score) > 1 ? b.score - a.score
+        : side > 0 ? a.lo - b.lo : b.hi - a.hi));
+      const c = pool[0];
+      return { ...c, dist: side > 0 ? c.lo - L.c : c.hi - L.c,
+               distPct: (side > 0 ? c.lo / L.c - 1 : c.hi / L.c - 1) * 100 };
+    };
+    const res = pick(1), sup = pick(-1);
+    // 台積電權重試算
+    const taiexArr = S.market?.taiex || [], taiex = taiexArr.length ? taiexArr[taiexArr.length - 1].v : null;
+    const taiexPrev = taiexArr.length > 1 ? taiexArr[taiexArr.length - 2].v : null;
+    const taiexPct = taiex && taiexPrev ? (taiex / taiexPrev - 1) * 100 : null;
+    let tsmc = null;
+    const rows = stocks?.rank?.value || [];
+    const trow = rows.find(r => r[0] === '2330');
+    if (trow) tsmc = { price: trow[4], pct: trow[5], date: stocks.date };
+    const wgt = Math.max(1, Math.min(80, +haiyiCfg.weight || 44.02)) / 100;
+    const impact = pct => taiex ? taiex * wgt * pct / 100 : null;
+    const needPct = res && taiex ? (res.lo - L.c) / taiex / wgt * 100 : null; // 期現價差下以台指距共振區點數估
+    // 相對強弱與廣度
+    let rs = null;
+    if (stocks?.sectors?.length) {
+      const semi = stocks.sectors.find(x => x.name === '半導體');
+      const pcts = stocks.sectors.map(x => x.pct).filter(x => x != null).sort((a, b) => a - b);
+      const median = pcts.length ? pcts[Math.floor(pcts.length / 2)] : null;
+      const br = stocks.breadth || {};
+      rs = { date: stocks.date, semiPct: semi?.pct ?? null, median,
+             semiVsTaiex: semi && taiexPct != null ? semi.pct - taiexPct : null,
+             semiVsMedian: semi && median != null ? semi.pct - median : null,
+             semiUpRatio: semi && (semi.up + semi.dn) ? semi.up / (semi.up + semi.dn) * 100 : null,
+             breadthUp: br.up != null && (br.up + br.dn) ? br.up / (br.up + br.dn) * 100 : null,
+             up: br.up, dn: br.dn };
+    }
+    return { date: L.t, close: L.c, res, sup, vr, taiex, taiexPct, tsmc, wgt: wgt * 100,
+             impact1: impact(1), impact5: impact(5), impact10: impact(10),
+             perDollar: taiex && tsmc ? taiex * wgt / tsmc.price : null, needPct, rs };
+  }
+  function haiyiSection(ind) {
+    const h = haiyiInfo(ind, cacheD.stocks);
+    if (!h) return '';
+    try {
+      const log = ld('txo.haiyilog', []).filter(x => x.d !== h.date);
+      log.push({ d: h.date, close: h.close,
+        resLo: h.res ? Math.round(h.res.lo) : null, resHi: h.res ? Math.round(h.res.hi) : null,
+        supLo: h.sup ? Math.round(h.sup.lo) : null, supHi: h.sup ? Math.round(h.sup.hi) : null,
+        poc: h.vr ? Math.round(h.vr.poc) : null, vah: h.vr ? Math.round(h.vr.vah) : null,
+        val: h.vr ? Math.round(h.vr.val) : null, tsmcW: +h.wgt.toFixed(2),
+        semiPct: h.rs?.semiPct ?? null, breadthUp: h.rs?.breadthUp ? +h.rs.breadthUp.toFixed(1) : null });
+      sv('txo.haiyilog', log.slice(-180));
+    } catch (e) {}
+    const zoneTxt = (zz, name, col) => zz
+      ? `<b style="color:${col}">${name} ${n(zz.lo)}–${n(zz.hi)}</b>（距現價 ${s(zz.dist)} 點／${s(zz.distPct, 1)}%，${zz.items.length} 個價位、${zz.cats.length} 類：${zz.items.map(x => x.label + ' ' + n(x.p)).join('、')}）`
+      : `<b>${name}</b>：1.5% 寬度內沒有 3 個以上價位集中，暫無明顯共振區`;
+    const rsTxt = h.rs ? `半導體族群 <b class="${cls(h.rs.semiPct)}">${s(h.rs.semiPct, 2)}%</b>（${h.rs.date}），
+相對加權 <b class="${cls(h.rs.semiVsTaiex)}">${s(h.rs.semiVsTaiex, 2)}%</b>、相對族群中位數（等權概念）<b class="${cls(h.rs.semiVsMedian)}">${s(h.rs.semiVsMedian, 2)}%</b>；
+半導體上漲家數佔 <b class="num">${n(h.rs.semiUpRatio, 0)}%</b>，全市場漲跌家數 ${n(h.rs.up)}／${n(h.rs.dn)}（上漲佔 <b class="num">${n(h.rs.breadthUp, 0)}%</b>）。
+半導體領漲＋廣度過半＝突破比較健康；只靠台積電、廣度弱＝假突破風險高。`
+      : '族群資料暫缺（stocks.json 未載入），相對強弱待資料更新。';
+    return `<section class="sec" id="haiyi-ind"><h2>共振區＋VRVP＋台積電權重（海伊手法台股版）</h2>
+<p>台指期 <b class="num">${n(h.close)}</b>（${h.date}）。${zoneTxt(h.res, '上方阻力共振區', '#ff5252')}；
+${zoneTxt(h.sup, '下方支撐共振區', '#00e5ff')}。
+共振區是多種算法同時指向同一帶，突破要<b>收盤站上區間上緣並回踩不破</b>才算確認，盤中碰到不算；跌破支撐共振區下緣同理轉弱。</p>
+<p><b>VRVP 成交密集區</b>（近 ${h.vr?.lookback} 根日K量價分布）：最大量價 POC <b class="num">${n(h.vr?.poc)}</b>（量佔 ${n(h.vr?.pocShare, 1)}%），
+70% 價值區 <b class="num">${n(h.vr?.val)}–${n(h.vr?.vah)}</b>；大量成交價位 ${h.vr ? h.vr.hvn.map(x => n(x.p) + '（' + n(x.share, 1) + '%）').join('、') : '—'}。
+現價在價值區${h.vr && h.close > h.vr.vah ? '上方（接受更高價，偏強）' : h.vr && h.close < h.vr.val ? '下方（接受更低價，偏弱）' : '裡面（多空拉鋸，POC 是磁吸價）'}。</p>
+<p><b>台積電權重試算</b>：權重 <b class="num">${n(h.wgt, 2)}%</b>（期交所 ${esc(haiyiCfg.weightDate)} 比重，可調），
+加權 <b class="num">${n(h.taiex)}</b>${h.tsmc ? `，台積電 ${n(h.tsmc.price)} 元（${s(h.tsmc.pct, 2)}%，${h.tsmc.date}）` : ''}。
+其他股票不動時，台積電漲 1% 約帶動加權 <b class="num">${n(h.impact1)}</b> 點、漲 5% 約 <b class="num">${n(h.impact5)}</b> 點、漲 10% 約 <b class="num">${n(h.impact10)}</b> 點
+${h.perDollar ? `；台積電每漲 1 元約 <b class="num">${n(h.perDollar, 1)}</b> 點` : ''}。
+${h.needPct != null ? `光靠台積電把加權推到阻力共振區下緣，台積電約需漲 <b class="num">${n(h.needPct, 1)}%</b>（其他股票不動的假設，實際有產業連動）。` : ''}</p>
+<p><b>相對強弱</b>：${rsTxt}</p>
+<p class="muted">信用利差（海伊看 Single-B）台股沒有對應的公開即時指標，不硬湊；台股的風險溫度看融資四象限與台股 VIX 卡。每日記錄存本機 txo.haiyilog，08:35 驗證共振區突破／跌破後 5／20 日走勢與 POC 磁吸，⑦準確度列待驗證。不改法人燈號。</p>
+<form class="form" id="haiyiForm"><div class="g3">
+<label>台積電權重 %<input id="haiyiWeight" type="number" min="1" max="80" step="0.01" value="${h.wgt}"></label>
+<label>權重資料日期<input id="haiyiWeightDate" type="date" value="${esc(haiyiCfg.weightDate)}"></label>
+</div><div class="seg"><button type="submit" class="pri">套用權重</button>
+<span class="muted">期交所每月月底更新成分股市值比重，更新後改這裡；設定存在這台裝置。</span></div></form></section>`;
   }
 
   // ---------- 上升／下降通道（可動態調整） ----------
@@ -1915,6 +2055,7 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     if (!cacheD.d && cacheD.d !== false) { el.innerHTML = '<p class="empty">載入 K 線中…</p>'; await load('d') }
     if (needM && !cacheD.m5 && cacheD.m5 !== false) { el.innerHTML = '<p class="empty">載入分 K 中…</p>'; await load('m5') }
     if (!needM && !cacheD.m5 && cacheD.m5 !== false) await load('m5'); // 多週期/4小時/Abby卡都要60分資料
+    if (!cacheD.stocks) { try { cacheD.stocks = await getJSON('data/stocks.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.stocks = false } }
     const all = bars();
     if (!all.length) {
       el.innerHTML = head() + `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`; bind(el); return;
@@ -1946,6 +2087,7 @@ ${frankSection(ind)}
 ${candleSection(ind)}
 ${bbSection(ind)}
 ${qqqSection(ind)}
+${haiyiSection(ind)}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -2100,6 +2242,11 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       if (qqqCfg.edit && !qqqCfg.a) { const tr = trendInfo(dailyBars()); if (tr) { qqqCfg.a = { t: tr.a.t, p: tr.a.p }; qqqCfg.b = { t: tr.b.t, p: tr.b.p } } }
       sv('txo.qqqma.v1', qqqCfg); render(el);
     });
+    const hf = el.querySelector('#haiyiForm');
+    if (hf) hf.onsubmit = e => { e.preventDefault();
+      haiyiCfg = { weight: Math.max(1, Math.min(80, +el.querySelector('#haiyiWeight').value || 44.02)),
+                   weightDate: el.querySelector('#haiyiWeightDate').value || '2026-11-30' };
+      sv('txo.haiyi.v1', haiyiCfg); render(el); };
     el.querySelector('[data-chan-on]')?.addEventListener('click', () => { chan.on = !chan.on; sv('txo.channel.v1', chan); render(el) });
     el.querySelectorAll('[data-chan-auto]').forEach(b => b.onclick = () => {
       const ac = autoChannel(dailyBars(), b.dataset.chanAuto);
@@ -2567,7 +2714,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, turnInfo, turnSection, wChecklist, abbyInfo, abbySection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
