@@ -1,7 +1,7 @@
-/* ② K 線：多週期（5／15／30／60 分、日、週、月）＋常用均線＋平均成本線
+/* ② K 線：多週期（5／15／30／60／120／180 分、日、週、月）＋常用均線＋平均成本線
    ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、亞當理論第二次反射、可自訂關鍵價位與費氏時間窗） */
 (() => {
-  const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
+  const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['120', '120 分'], ['180', '180 分'], ['D', '日'], ['W', '週'], ['M', '月']];
   const MAS = [5, 10, 13, 20, 34, 55, 60, 89, 120, 240];
   const FIB_MAS = [13, 34, 55, 89];   // 高🎡斐波那契均線組：55判多空、89判大方向/壓力
   // 每個指標的顏色都可自訂，存在這台裝置；33 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
@@ -2357,8 +2357,8 @@ ${consolidationSection(ind)}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
 <div class="seg"><span class="muted">均線</span>${[5,10,20,60,120,240].map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}">${p}</button>`).join('')}
-<button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COL.cost}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button></div>
-<div class="seg"><span class="muted">高🎡斐波那契均線</span>${FIB_MAS.map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}" aria-label="斐波那契 ${p} 日均線">${p}${p===55?' 多空':p===89?' 大方向':''}</button>`).join('')}<span class="muted">55 站上偏多／跌破偏空，89 是大方向與壓力</span></div>
+<button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COL.cost}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button><button data-clear-row="ma" aria-label="清除均線行選擇">清除</button></div>
+<div class="seg"><span class="muted">高🎡斐波那契均線</span>${FIB_MAS.map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}" aria-label="斐波那契 ${p} 日均線">${p}${p===55?' 多空':p===89?' 大方向':''}</button>`).join('')}<span class="muted">55 站上偏多／跌破偏空，89 是大方向與壓力</span><button data-clear-row="fib" aria-label="清除斐波那契均線行選擇">清除</button></div>
 <div class="seg"><span class="muted">型態指標（日 K）</span>
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}" style="border-left:4px solid ${COL.spanA}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${COL.ma50}">50/200 日線</button>
@@ -2382,7 +2382,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="retrace" class="${pat.retrace ? 'on' : ''}" style="border-left:4px solid ${COL.retrace}">回檔線</button>
 <button data-pat="gaps" class="${pat.gaps ? 'on' : ''}" style="border-left:4px solid ${COL.gapUp}">缺口</button>
 <button data-pat="hsWatch" class="${pat.hsWatch ? 'on' : ''}" style="border-left:4px solid ${COL.rightShoulder}">右肩觀察</button>
-<button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
+<button data-x="k-pattern" aria-label="型態指標說明">？</button><button data-clear-row="pat" aria-label="清除型態指標行選擇">清除</button></div>
 <div class="lvbox" id="k-key-levels">
 <h2 style="font-weight:800;font-size:18px;color:#fff;margin:0 0 8px">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</h2>
 ${autoCards}
@@ -2407,6 +2407,19 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     el.querySelectorAll('[data-ma]').forEach(b => b.onclick = () => { const p = +b.dataset.ma; st.ma = st.ma.includes(p) ? st.ma.filter(x => x !== p) : [...st.ma, p].sort((a, b) => a - b); re() });
     el.querySelector('[data-cost]')?.addEventListener('click', () => { st.cost = !st.cost; re() });
     el.querySelector('[data-night]')?.addEventListener('click', () => { st.night = !st.night; st.off = 0; re() });
+    el.querySelectorAll('[data-clear-row]').forEach(b => b.onclick = () => {
+      const row = b.dataset.clearRow;
+      if (row === 'ma') { st.ma = st.ma.filter(p => ![5,10,20,60,120,240].includes(p)); st.cost = false; sv('txo.k2', st) }
+      else if (row === 'fib') { st.ma = st.ma.filter(p => !FIB_MAS.includes(p)); sv('txo.k2', st) }
+      else if (row === 'pat') {
+        for (const k of ['cloud','ma50200','cheng','pagoda','ma43','ma43d','levels','candle','lucas','retrace','gaps','hsWatch']) pat[k] = false;
+        bb.on = false; qqqCfg.on = qqqCfg.zones = qqqCfg.trend = false; chan.on = false; adam.on = false; elliott.on = false;
+        volCfg.on = volCfg.macdOn = volCfg.mtfOn = false;
+        sv('txo.pattern.v1', pat); sv('txo.bollinger.v1', bb); sv('txo.qqqma.v1', qqqCfg); sv('txo.channel.v1', chan);
+        sv('txo.adam.v1', adam); sv('txo.elliott.v1', elliott); sv('txo.volmacd.v1', volCfg);
+      }
+      render(el);
+    });
     el.querySelectorAll('[data-pat]').forEach(b => b.onclick = () => { pat[b.dataset.pat] = !pat[b.dataset.pat]; sv('txo.pattern.v1', pat); render(el) });
     el.querySelector('#colPanel')?.addEventListener('toggle', e => { colOpen = e.target.open });
     el.querySelectorAll('[data-col]').forEach(inp => {
@@ -2948,6 +2961,6 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-turn': ['轉折判讀怎麼看', '<ul><li><b>5MA</b>＝最近5天收盤平均，短線成本線。</li><li><b>扣抵</b>＝明天5MA會扣掉哪一天的舊收盤；明日收盤高於扣抵值，5MA續往上，低於它就轉下（扣抵扭轉）。</li><li><b>空方轉折確認</b>要跌破5MA＋扣抵扭轉同時成立；只成立一個是警戒。</li><li><b>不過高長上引線</b>：高點沒過前5日高、上引線又長，代表上方賣壓；<b>測壓</b>是碰近10日高點壓力收不上去的次數，3次不過列警戒、收盤站上壓力轉強。</li><li>回測三條空方規則反而偏漲，只能降部位警戒、不能做空，見⑦準確度。</li></ul>'],
     'k-abby': ['Abby空軍守則怎麼看', '<ul><li><b>掃盤</b>：夜盤量縮時價格掃破前高/前低又快速猴回區間，是掃停損流動性；午夜12點前不追假突破，等12點後還守在區間外才算真突破。</li><li><b>Tempo</b>：1H/4H/1D方向一致＋速度強＝順勢，逆勢危險；大壓力區上下刷先等方向。</li><li><b>保本</b>：獲利達門檻把停損移到開倉價，交易計畫頁有提醒與一鍵按鈕。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
-    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
+    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60／120／180 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
