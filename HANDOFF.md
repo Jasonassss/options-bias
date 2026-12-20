@@ -40,3 +40,4 @@
 - 2026-12-20 籌碼提醒獨立開關：網站③選擇權籌碼判讀卡三組開關——跳訊息總開關、聲音（取消=靜音只跳不響）、四類型個別（翻向/淨流異常/主力轉移/內外盤極端）；前端 localStorage txo.chipAlertSettings、後端 config chip_alerts 可寫 {enabled,sound,types} 物件，網站開關 POST /api/chip-alerts 同步後端並持久化 backend/data/chip_alert_settings.json（重開不遺失），測試通知尊重總開關與靜音。燈號邏輯未更動。待使用者重開後端（build=2026-12-20-chip-alert-switches）驗證開關同步。
 - 2026-12-20 Muse Telegram控制與看門狗協調：停止寫入 backend/.watchdog_pause 旗標、watchdog.bat 見旗標不重開，啟動/重開清除旗標，全部手機遠程控制；看門狗範本入 repo backend/watchdog.bat。燈號邏輯未更動。
 - 2026-12-20 Muse Telegram按鈕重複修正：只有 /start／/menu／選單附按鈕，狀態/啟動/停止/重開/綁定/看不懂指令的回覆不重複附。使用者需重開 telegram 控制程式生效。燈號邏輯未更動。
+- 2026-12-20 Muse Telegram狀態加速＋診斷：按狀態/診斷/啟停先立刻回「查詢中…」再編輯同一則成結果，health逾時1.2秒、2.5秒快取；新增🩺診斷按鈕逐項查控制程式運行時間/health/群益/Telegram連線/外網/看門狗旗標；選單寫明10秒無查詢中=關機/休眠/斷網/控制程式沒跑及分辨方法。燈號邏輯未動。使用者需重開telegram控制程式生效。
