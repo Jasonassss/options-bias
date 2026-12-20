@@ -187,8 +187,9 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
       : { t: addWeekdays(bars[bars.length - 1].t, idx + cnt - (bars.length - 1)), est: true };
     return { start: bars[idx].t, auto, elapsed: bars.length - 1 - idx, d21: at(21), d34: at(34) };
   }
+  const cleanPrice = v => String(v ?? '').replace(/[,，\s]/g, '');
   const patLevels = () => {
-    const left = +pat.left || null, head = +pat.head || null, neck = +pat.neck || null;
+    const left = +cleanPrice(pat.left) || null, head = +cleanPrice(pat.head) || null, neck = +cleanPrice(pat.neck) || null;
     const target = head && neck && head > neck ? neck - (head - neck) : null;
     return { left, head, neck, target };
   };
@@ -297,9 +298,9 @@ ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cl
 <div class="calc"><p><b>關鍵價位狀態：</b>${levelTxt}</p>
 <p><b>費氏時間窗（只當提醒）：</b>起算日 ${fib.start}${fib.auto ? '（自動帶入近 60 日最低點那天，可改）' : ''}，到最新一根已過 ${fib.elapsed} 個交易日；+21 個交易日約 ${fib.d21.t}${fib.d21.est ? '（估算，只跳週末、未扣台股假日）' : ''}，+34 個交易日約 ${fib.d34.t}${fib.d34.est ? '（估算，只跳週末、未扣台股假日）' : ''}。時間到不代表一定轉折。</p></div>
 <form class="form" id="patForm"><div class="g3">
-<label>左肩價位<input id="patLeft" type="number" inputmode="numeric" min="0" step="1" value="${esc(pat.left)}" placeholder="自己判斷的價位"></label>
-<label>頭部價位<input id="patHead" type="number" inputmode="numeric" min="0" step="1" value="${esc(pat.head)}" placeholder="自己判斷的價位"></label>
-<label>頸線價位<input id="patNeck" type="number" inputmode="numeric" min="0" step="1" value="${esc(pat.neck)}" placeholder="自己判斷的價位"></label>
+<label>左肩價位<input id="patLeft" type="text" inputmode="decimal" value="${esc(pat.left)}" placeholder="自己判斷的價位"></label>
+<label>頭部價位<input id="patHead" type="text" inputmode="decimal" value="${esc(pat.head)}" placeholder="自己判斷的價位"></label>
+<label>頸線價位<input id="patNeck" type="text" inputmode="decimal" value="${esc(pat.neck)}" placeholder="自己判斷的價位"></label>
 </div><div class="g3">
 <label>費氏起算日<input id="patFib" type="date" max="${L.t}" value="${esc(pat.fibStart || fib.start)}"></label>
 </div>
@@ -367,6 +368,11 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
+<div class="seg" style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#211a1c">
+<span style="font-weight:700">關鍵價位</span>
+<label>頸線 <input id="quickNeck" type="text" inputmode="decimal" placeholder="例如 39300" value="${esc(cleanPrice(pat.neck))}" style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"></label>
+<button data-quick-neck class="pri">畫上圖</button>
+<span class="muted">${patLevels().neck ? `已設定頸線 ${n(patLevels().neck)}，${pat.levels ? '圖上虛線顯示中' : '但開關關閉中，按「畫上圖」開啟'}` : '尚未設定價位，所以只按開關圖上不會有線；輸入頸線按「畫上圖」，左肩／頭部在下方型態指標區填'}</span></div>
 <details id="colPanel" ${colOpen ? 'open' : ''} style="margin:8px 0;border:2px solid var(--yel);border-radius:10px;background:#241d12;padding:0 10px 10px">
 <summary style="cursor:pointer;padding:12px 2px;font-size:16px;font-weight:700">指標顏色（點色塊改色）<span style="margin-left:8px;vertical-align:middle">${['ma5', 'ma10', 'ma20', 'ma60', 'bbUpper', 'chanDown', 'up', 'down'].map(k => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${COL[k]};margin-right:3px"></span>`).join('')}</span></summary>
 <p class="muted" style="margin:0 0 8px">每個指標預設顏色都不同。點任一色塊選新顏色，圖上即時變色，自動存在這台裝置。</p>
@@ -395,11 +401,20 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     el.querySelector('[data-col-reset]')?.addEventListener('click', () => {
       COL = { ...COL_DEF }; sv('txo.colors.v2', COL); colOpen = true; render(el);
     });
+    const quickNeck = el.querySelector('#quickNeck');
+    const saveQuickNeck = () => {
+      const v = cleanPrice(quickNeck?.value);
+      if (!v || !(+v > 0)) { quickNeck?.focus(); if (quickNeck) quickNeck.style.borderColor = 'var(--red)'; return }
+      pat.neck = v; pat.levels = true; sv('txo.pattern.v1', pat); render(el);
+    };
+    el.querySelector('[data-quick-neck]')?.addEventListener('click', saveQuickNeck);
+    quickNeck?.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); saveQuickNeck() } });
     const pf = el.querySelector('#patForm');
     if (pf) pf.onsubmit = e => {
       e.preventDefault();
-      pat.left = el.querySelector('#patLeft').value; pat.head = el.querySelector('#patHead').value;
-      pat.neck = el.querySelector('#patNeck').value; pat.fibStart = el.querySelector('#patFib').value;
+      pat.left = cleanPrice(el.querySelector('#patLeft').value); pat.head = cleanPrice(el.querySelector('#patHead').value);
+      pat.neck = cleanPrice(el.querySelector('#patNeck').value); pat.fibStart = el.querySelector('#patFib').value;
+      if (pat.left || pat.head || pat.neck) pat.levels = true;   // 存了價位就自動開啟顯示，避免存了卻看不到
       sv('txo.pattern.v1', pat); render(el);
     };
     el.querySelector('#patClear')?.addEventListener('click', () => { pat.left = pat.head = pat.neck = pat.fibStart = ''; sv('txo.pattern.v1', pat); render(el) });
@@ -461,6 +476,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
     // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
     const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
+    for (const [v] of patLines) { lo = Math.min(lo, v); hi = Math.max(hi, v) }
     const pad = (hi - lo) * .05; lo -= pad; hi += pad;
     const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / (k.length + FUT), x = i => i * bw + bw / 2;
     const vmax = Math.max(...k.map(b => b.v), 1), vy = v => H + VH - v / vmax * (VH - 6);
@@ -524,7 +540,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.mid) - 5}" class="ax" text-anchor="end" fill="${COL.bbMid}" ${halo}>布林中線 ${n(lv2.mid)}</text>`
         + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${COL.bbLower}" ${halo}>布林下軌 ${n(lv2.lower)}</text>`;
     }
-    for (const [v, col, t] of patLines) if (v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
+    for (const [v, col, t] of patLines) if (v >= lo && v <= hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)}</text>`;
     for (const p of plans) for (const [v, col, t] of [[p.entry, COL.planEntry, '進場'], [p.stop, COL.planStop, '停損'], [p.target, COL.planTarget, '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     if (showPat && pat.levels) {
       // 費氏時間窗標記：+21／+34 個交易日畫垂直虛線（未來日期以延伸根數估位置）
