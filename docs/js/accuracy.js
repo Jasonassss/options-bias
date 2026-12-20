@@ -104,6 +104,19 @@
       pgState.push(pg);
     });
     const pgRed = idx(i => pgState[i] === 'red'), pgGreen = idx(i => pgState[i] === 'green');
+
+    // 趨勢里昂轉折：跌破5MA+扣抵扭轉／不過高長上引線／測壓3次不過／突破10日高
+    const ma5 = C.map((_, i) => sma(i, 5));
+    const turnConfirm = idx(i => i > 5 && C[i - 1] >= ma5[i - 1] && C[i] < ma5[i] && C[i] < C[i - 5]);
+    const longShadow = idx(i => { if (i < 6) return false; const b = bars[i];
+      return b.h - Math.max(b.o, b.c) >= Math.max(Math.abs(b.c - b.o), 0.004 * b.c)
+        && b.h <= Math.max(...bars.slice(i - 5, i).map(x => x.h)) });
+    const testIdx = idx(i => i >= 10 && bars[i].h >= Math.max(...bars.slice(i - 10, i).map(x => x.h)) * 0.995
+      && C[i] < Math.max(...bars.slice(i - 10, i).map(x => x.h)));
+    const test3 = testIdx.filter(i => testIdx.filter(j => j > i - 10 && j <= i).length >= 3
+      && testIdx.filter(j => j > i - 11 && j < i).length < 3);
+    const break20 = idx(i => i >= 10 && C[i] > Math.max(...bars.slice(i - 10, i).map(x => x.h))
+      && C[i - 1] <= Math.max(...bars.slice(i - 11, i - 1).map(x => x.h)));
     return { base, entries: [
       { g: 'good', name: '一目均衡雲帶位置', def: '價格在雲帶上方 vs 下方（狀態）',
         stat: `上方 ${fmtF(fwd(bars, upCloud))}<br>下方 ${fmtF(fwd(bars, dnCloud))}`,
@@ -149,6 +162,23 @@
         stat: `寶塔紅 ${fmtF(fwd(bars, pgRed))}<br>寶塔綠 ${fmtF(fwd(bars, pgGreen))}<br>加權長樣本：紅3,982天20日勝率60.0%均+0.98%、綠3,201天勝率53.2%均+0.10%；翻紅/翻綠當天事件20日均+0.65%/+0.29%≈基準`,
         why: '紅/綠狀態有區分（本質是趨勢延續），但翻的那一天本身沒有優勢，追翻紅第一天跟任意一天差不多；綠狀態平均仍為正，翻綠不是做空訊號。',
         act: '普通：當短線狀態燈（紅偏多操作、綠保守），不追翻轉當天。' },
+
+      { g: 'bad', name: '跌破5MA＋扣抵扭轉＝空方轉折（趨勢里昂）', def: '收盤跌破5MA且5MA斜率轉下（今收<5天前收，扣抵扭轉）首日',
+        stat: `確認 ${fmtF(fwd(bars, turnConfirm))}`,
+        why: '為什麼不行：確認後5/20日平均仍為正、與基準無差別。5MA太短，跌破時短線常已跌完，均值回歸蓋過趨勢延續；加扣抵條件也沒救回來。',
+        act: '處置：只當短線降部位警戒（②K線頁轉折判讀卡），不當做空訊號。' },
+      { g: 'bad', name: '不過高長上引線＝止漲轉折（趨勢里昂）', def: '上引線≥實體且≥0.4%，高點未過前5日高',
+        stat: `出現 ${fmtF(fwd(bars, longShadow))}`,
+        why: '為什麼不行：出現後20日平均反而高於基準。上引線多出現在強勢回檔日，賣壓被承接的隔日延續比反轉常見；單根K猜頭正是原主張警告的事。',
+        act: '處置：只列轉折警戒、等5MA+扣抵確認，不單看一根K。' },
+      { g: 'bad', name: '測壓3次不過轉空（留言規則）', def: '近10日內3次碰10日高壓力（0.5%內）收盤未站上',
+        stat: `第3次不過 ${fmtF(fwd(bars, test3))}`,
+        why: '為什麼不行：3次不過後20日平均仍為正、勝率近七成——反覆測壓代表買盤持續敲門，多數最後突破；把「不過」當轉空是逆勢。',
+        act: '處置：測壓次數只當壓力位置提醒；轉空要等跌破5MA+扣抵或結構破壞。' },
+      { g: 'mid', name: '測壓通過（收盤突破10日高）', def: '收盤站上前10日最高價首日（測壓2次過的代理定義）',
+        stat: `突破 ${fmtF(fwd(bars, break20))}`,
+        why: '突破後20日平均與勝率都贏基準，趨勢延續在這邊成立；但突破第一根追價滑點與假突破仍在，樣本含多頭行情段。',
+        act: '普通：突破收盤站穩當轉強確認之一，配合量能，不追盤中越線。' },
       { g: 'wait', name: '量價確認（量大價弱）', def: '量比≥1.5且收黑（台指期量代理）；上市成交金額版待累積',
         stat: `量大價弱 ${fmtF(fwd(bars, volWeak))}`,
         why: '期貨量代理結果與直覺相反（之後反而偏上，疑似恐慌量/換月量混雜）；上市成交金額歷史只有近74天、調整日量能被放大，無法乾淨驗證。',
