@@ -66,7 +66,9 @@ class Backend:
         code_map = {option_code(root, r["k"], expiry, side, self.template): side
                     for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow = OpFlowTracker(
-            code_map, persist_path=os.path.join(HERE, "data", "opflow.json"))
+            code_map, persist_path=os.path.join(HERE, "data", "opflow.json"),
+            history_path=os.path.join(HERE, "data", "tail_history.json"),
+            demo=cfg.get("mode") == "mock")
         self.store.listener = self.opflow.observe
 
     def eod_chain(self):

@@ -174,12 +174,23 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     const base = S.cfg.api ? apiBase() : /^(127\.|localhost|192\.168\.|10\.)/.test(location.hostname) ? '' : null;
     if (base != null) { try { d = await getJSON(base + '/api/opflow') } catch (e) {} }
     if (S.route !== 'decision' || !el.querySelector('#opflow')) return;
+    const tailHist = (d?.tail_history || []).slice().reverse();
+    const histHtml = `<p class="muted">尾盤訊號紀錄（隔日驗證用，後端自動存）：${tailHist.length
+      ? tailHist.map(r => `${esc(r.date)} <b class="${r.direction.includes('多') ? 'r' : r.direction.includes('空') ? 'g' : ''}">${esc(r.direction)}</b>・強度${esc(r.strength)}・C−P ${wanS(r.cp_net)}・占比 ${r.share_pct ?? '–'}%・尖峰 ${r.spike_x ?? '–'} 倍`).join('；')
+      : '尚無紀錄，接上群益跑完一個尾盤（13:45 後）就會自動記錄'}${d?.demo ? '；示範模式不寫入正式紀錄' : ''}。</p>`;
     if (!d?.available) {
       box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
 <p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
-<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速與尾盤異常流提醒。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${gateHtml}`;
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${histHtml}${gateHtml}`;
       return;
     }
+    const tl = d.tail || {}, tt = tl.totals || {};
+    const tailCls = tl.direction?.includes('多') ? 'r' : tl.direction?.includes('空') ? 'g' : '';
+    const tailHtml = `<div class="sig" style="margin-top:12px;border-top:4px solid ${tl.abnormal ? '#ffb020' : '#888'}">
+<div><b>尾盤段 13:00–13:45${tl.active ? '（進行中）' : ''}${tl.demo_simulated ? '・示範流量模擬' : ''}</b><span class="bd">強度 ${tl.strength || '–'}</span></div>
+<p><b class="${tailCls}" style="font-size:24px">${tl.direction || '尚無尾盤資料'}</b>　尾盤 C−P <b class="${cls(tl.cp_net || 0)}" style="font-size:20px">${wanS(tl.cp_net || 0)}</b></p>
+<p class="muted">尾盤 Call 淨流 <b class="${cls(tl.call_net || 0)}">${wanS(tl.call_net || 0)}</b>（BC ${wan(tt.BC?.premium || 0)} 元／${n(tt.BC?.contracts || 0)} 口・SC ${wan(tt.SC?.premium || 0)} 元／${n(tt.SC?.contracts || 0)} 口）・Put 淨流 <b class="${cls(-(tl.put_net || 0))}">${wanS(tl.put_net || 0)}</b>（BP ${wan(tt.BP?.premium || 0)} 元／${n(tt.BP?.contracts || 0)} 口・SP ${wan(tt.SP?.premium || 0)} 元／${n(tt.SP?.contracts || 0)} 口）</p>
+<p class="muted">尾盤流量占全日 <b>${tl.share_pct ?? '–'}%</b>・尖峰倍數 <b>${tl.spike_x ?? '–'} 倍</b>（尾盤每分鐘流速 ÷ 全日中位數，≥2 倍算異常、≥3 倍強）。尾盤常有結算與避險調整，異常流只當提醒、隔日用紀錄驗證，不單獨當進場訊號。</p></div>${histHtml}`;
     const t = d.totals;
     const bull = d.call_net > 0 && d.put_net < 0, bear = d.call_net < 0 && d.put_net > 0;
     const verdict = bull ? 'BC＋SP 同向偏多：有人積極買 Call、賣 Put。'
@@ -204,7 +215,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <div class="sig"><div><b>Put 淨流</b><span class="bd">BP−SP</span></div><p><b class="${cls(-d.put_net)}" style="font-size:24px">${wanS(d.put_net)}</b></p><p class="muted">買 Put（BP）${wan(t.BP.premium)} 元／${n(t.BP.contracts)} 口・賣 Put（SP）${wan(t.SP.premium)} 元／${n(t.SP.contracts)} 口；淨 ${s(d.put_net_contracts)} 口（Put 淨流為負＝賣 Put 較多，偏多）</p></div>
 <div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
 </div>
-<p><b>${verdict}</b>${align}。</p>${chart}${gateHtml}
+<p><b>${verdict}</b>${align}。</p>${tailHtml}${chart}${gateHtml}
 <p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
   }
 

@@ -26,6 +26,12 @@ import threading
 
 TW = dt.timezone(dt.timedelta(hours=8))
 MULT = 50  # 台指選擇權每點 50 元
+TAIL_START, TAIL_END = 13 * 60, 13 * 60 + 45  # 尾盤段 13:00–13:45（含）
+
+
+def _in_tail(now):
+    m = now.hour * 60 + now.minute
+    return TAIL_START <= m <= TAIL_END
 
 
 def classify(price, bid, ask, prev_price):
@@ -47,9 +53,11 @@ def classify(price, bid, ask, prev_price):
 class OpFlowTracker:
     """累積當日 BC/SC/BP/SP 與每分鐘序列。code_map: 商品代碼 -> 'c'/'p'。"""
 
-    def __init__(self, code_map, persist_path=None):
+    def __init__(self, code_map, persist_path=None, history_path=None, demo=False):
         self.code_map = dict(code_map)
         self.persist_path = persist_path
+        self.history_path = history_path  # 每日尾盤訊號紀錄（JSON 陣列）
+        self.demo = demo  # 示範模式：尾盤段以示範流量模擬，且不寫入正式紀錄
         self._lock = threading.Lock()
         self._last_save = 0.0
         self._reset(dt.datetime.now(TW).date().isoformat())
@@ -61,6 +69,8 @@ class OpFlowTracker:
         # premium = 權利金金額(元)，contracts = 口數
         self.tot = {k: {"premium": 0.0, "contracts": 0}
                     for k in ("BC", "SC", "BP", "SP", "unknown")}
+        self.tail = {k: {"premium": 0.0, "contracts": 0}
+                     for k in ("BC", "SC", "BP", "SP", "unknown")}  # 13:00–13:45 尾盤段
         self.minutes = {}  # "HH:MM" -> {call, put, cp}（權利金淨流，分鐘增量）
         self.first_at = None
         self.last_at = None
@@ -76,6 +86,8 @@ class OpFlowTracker:
             if d.get("day") != self.day:
                 return
             self.tot = d["tot"]
+            if d.get("tail"):
+                self.tail = d["tail"]
             self.minutes = d.get("minutes", {})
             self.first_at = d.get("first_at")
             self.last_at = d.get("last_at")
@@ -92,7 +104,8 @@ class OpFlowTracker:
             os.makedirs(os.path.dirname(self.persist_path), exist_ok=True)
             tmp = self.persist_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"day": self.day, "tot": self.tot, "minutes": self.minutes,
+                json.dump({"day": self.day, "tot": self.tot, "tail": self.tail,
+                           "minutes": self.minutes,
                            "first_at": self.first_at, "last_at": self.last_at,
                            "ticks": self.ticks}, f, ensure_ascii=False)
             os.replace(tmp, self.persist_path)
@@ -107,6 +120,7 @@ class OpFlowTracker:
         now = now or dt.datetime.now(TW)
         with self._lock:
             if now.date().isoformat() != self.day:
+                self._finalize_history()  # 跨日前先把昨日尾盤訊號存檔
                 self._reset(now.date().isoformat())
             vol, price = q.get("vol"), q.get("price")
             prev = self.prev.get(code)
@@ -126,6 +140,9 @@ class OpFlowTracker:
             premium = delta * (price or 0) * MULT
             self.tot[key]["contracts"] += delta
             self.tot[key]["premium"] += premium
+            if _in_tail(now) or self.demo:  # demo 以示範流量模擬尾盤段（頁面會標示）
+                self.tail[key]["contracts"] += delta
+                self.tail[key]["premium"] += premium
             if key != "unknown":
                 signed = premium if direction == "buy" else -premium
                 m = self.minutes.setdefault(now.strftime("%H:%M"),
@@ -146,6 +163,79 @@ class OpFlowTracker:
             t = (now - dt.timedelta(minutes=i)).strftime("%H:%M")
             total += self.minutes.get(t, {}).get("cp", 0.0)
         return total / mins
+
+    def _tail_summary(self, now):
+        """尾盤段（13:00–13:45）彙總：淨流、全日占比、尖峰倍數、方向判讀。"""
+        t, day = self.tail, self.tot
+        call_net = t["BC"]["premium"] - t["SC"]["premium"]
+        put_net = t["BP"]["premium"] - t["SP"]["premium"]
+        cp_net = call_net - put_net
+        classified = sum(t[k]["contracts"] for k in ("BC", "SC", "BP", "SP"))
+        tail_gross = sum(t[k]["premium"] for k in ("BC", "SC", "BP", "SP"))
+        day_gross = sum(day[k]["premium"] for k in ("BC", "SC", "BP", "SP"))
+        share = round(tail_gross / day_gross * 100, 1) if day_gross else None
+        # 尖峰倍數：尾盤每分鐘 |C-P| 流速 ÷ 全日每分鐘 |C-P| 中位數
+        tail_mins = [v for hm, v in self.minutes.items() if "13:00" <= hm <= "13:45"]
+        if self.demo and not tail_mins:
+            tail_mins = list(self.minutes.values())
+        vals = sorted(abs(v["cp"]) for v in self.minutes.values())
+        median = vals[len(vals) // 2] if vals else 0
+        per_min = abs(cp_net) / max(1, len(tail_mins)) if classified else 0
+        spike = round(per_min / median, 2) if median else None
+        abnormal = classified > 0 and spike is not None and spike >= 2
+        direction = ("尚無尾盤資料" if not classified else
+                     "尾盤偏多" if abnormal and cp_net > 0 else
+                     "尾盤偏空" if abnormal and cp_net < 0 else "無異常")
+        strength = ("—" if not classified else
+                    "強" if spike is not None and spike >= 3 else
+                    "中" if abnormal else "弱")
+        return {
+            "window": "13:00–13:45", "active": _in_tail(now),
+            "demo_simulated": bool(self.demo),
+            "totals": {k: {"premium": round(v["premium"]), "contracts": v["contracts"]}
+                       for k, v in t.items()},
+            "call_net": round(call_net), "put_net": round(put_net),
+            "cp_net": round(cp_net),
+            "call_net_contracts": t["BC"]["contracts"] - t["SC"]["contracts"],
+            "put_net_contracts": t["BP"]["contracts"] - t["SP"]["contracts"],
+            "classified_contracts": classified,
+            "share_pct": share, "spike_x": spike,
+            "direction": direction, "strength": strength, "abnormal": abnormal,
+        }
+
+    def _load_history(self):
+        if not self.history_path or not os.path.exists(self.history_path):
+            return []
+        try:
+            with open(self.history_path, encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _finalize_history(self, now=None):
+        """把當日尾盤方向與強度存入紀錄（同日覆寫、保留最近 60 天）；demo 不寫。"""
+        if self.demo or not self.history_path:
+            return
+        s = self._tail_summary(now or dt.datetime.now(TW))
+        if not s["classified_contracts"]:
+            return
+        rec = {"date": self.day, "direction": s["direction"],
+               "strength": s["strength"], "cp_net": s["cp_net"],
+               "call_net": s["call_net"], "put_net": s["put_net"],
+               "share_pct": s["share_pct"], "spike_x": s["spike_x"],
+               "contracts": s["classified_contracts"]}
+        hist = [r for r in self._load_history() if r.get("date") != self.day]
+        hist.append(rec)
+        hist = sorted(hist, key=lambda r: r.get("date", ""))[-60:]
+        try:
+            os.makedirs(os.path.dirname(self.history_path), exist_ok=True)
+            tmp = self.history_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(hist, f, ensure_ascii=False)
+            os.replace(tmp, self.history_path)
+        except OSError:
+            pass
 
     def snapshot(self, now=None):
         now = now or dt.datetime.now(TW)
@@ -168,6 +258,9 @@ class OpFlowTracker:
                 vals = sorted(abs(x["cp"]) for x in series)
                 median = vals[len(vals) // 2] or 1
                 tail = abs(self._rate(now, 5)) > 3 * median
+            tail_sum = self._tail_summary(now)
+            if now.hour * 60 + now.minute > TAIL_END:
+                self._finalize_history(now)  # 尾盤結束後存當日訊號，供隔日驗證
             return {
                 "available": classified > 0,
                 "day": self.day,
@@ -184,6 +277,8 @@ class OpFlowTracker:
                 if classified + unknown else None,
                 "rate5": round(self._rate(now, 5)), "rate15": round(self._rate(now, 15)),
                 "tail_alert": tail,
+                "tail": tail_sum,
+                "tail_history": self._load_history()[-10:],
                 "series": series,
                 "note": "快照估算：成交量增量 × 內外盤分類，非逐筆成交；後端啟動前的量不計。",
             }

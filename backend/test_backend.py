@@ -172,6 +172,61 @@ class TestOpFlow(unittest.TestCase):
         self.assertEqual(snap["unknown_contracts"], 3)
         self.assertEqual(snap["series"][0]["cum"], 90300)
 
+    def test_tail_segment_share_spike_and_history(self):
+        import json as _json
+        import os as _os
+        import tempfile
+        tz = dt.timezone(dt.timedelta(hours=8))
+        with tempfile.TemporaryDirectory() as td:
+            hist = _os.path.join(td, "tail_history.json")
+            tr = OpFlowTracker({"C1": "c", "P1": "p"}, history_path=hist)
+            # 上午基準＋小量成交（建立全日中位數）
+            for i in range(10):
+                t = dt.datetime(2026, 12, 21, 9, i, tzinfo=tz)
+                tr.observe("C1", {"price": 100, "bid": 99, "ask": 100,
+                                  "vol": 10 + i * 2}, t)
+            tr.observe("P1", {"price": 200, "bid": 199, "ask": 201, "vol": 5},
+                       dt.datetime(2026, 12, 21, 9, 0, tzinfo=tz))
+            snap_am = tr.snapshot(dt.datetime(2026, 12, 21, 10, 0, tzinfo=tz))
+            self.assertEqual(snap_am["tail"]["classified_contracts"], 0)  # 上午不進尾盤段
+            self.assertEqual(snap_am["tail"]["direction"], "尚無尾盤資料")
+            # 尾盤 13:10 大量 BC＋SP
+            tt = dt.datetime(2026, 12, 21, 13, 10, tzinfo=tz)
+            tr.observe("C1", {"price": 110, "bid": 109, "ask": 110, "vol": 128}, tt)
+            tr.observe("P1", {"price": 190, "bid": 190, "ask": 192, "vol": 55}, tt)
+            snap = tr.snapshot(tt)
+            tail = snap["tail"]
+            self.assertTrue(tail["active"])
+            self.assertEqual(tail["totals"]["BC"]["contracts"], 100)
+            self.assertEqual(tail["totals"]["SP"]["contracts"], 50)
+            self.assertGreater(tail["cp_net"], 0)
+            self.assertGreater(tail["share_pct"], 50)  # 尾盤占全日大半
+            self.assertGreaterEqual(tail["spike_x"], 2)
+            self.assertEqual(tail["direction"], "尾盤偏多")
+            # 13:46 後 snapshot 自動存紀錄；重複呼叫同日只留一筆
+            tr.snapshot(dt.datetime(2026, 12, 21, 13, 46, tzinfo=tz))
+            snap2 = tr.snapshot(dt.datetime(2026, 12, 21, 14, 0, tzinfo=tz))
+            self.assertEqual(len(snap2["tail_history"]), 1)
+            rec = snap2["tail_history"][0]
+            self.assertEqual((rec["date"], rec["direction"]), ("2026-12-21", "尾盤偏多"))
+            with open(hist, encoding="utf-8") as f:
+                self.assertEqual(len(_json.load(f)), 1)
+
+    def test_tail_demo_simulated_no_history_write(self):
+        import os as _os
+        import tempfile
+        tz = dt.timezone(dt.timedelta(hours=8))
+        with tempfile.TemporaryDirectory() as td:
+            hist = _os.path.join(td, "tail_history.json")
+            tr = OpFlowTracker({"C1": "c"}, history_path=hist, demo=True)
+            t0 = dt.datetime(2026, 12, 21, 10, 0, tzinfo=tz)  # 非尾盤時段
+            tr.observe("C1", {"price": 100, "bid": 99, "ask": 100, "vol": 10}, t0)
+            tr.observe("C1", {"price": 100, "bid": 99, "ask": 100, "vol": 30}, t0)
+            snap = tr.snapshot(dt.datetime(2026, 12, 21, 14, 0, tzinfo=tz))
+            self.assertTrue(snap["tail"]["demo_simulated"])
+            self.assertEqual(snap["tail"]["classified_contracts"], 20)
+            self.assertFalse(_os.path.exists(hist))  # demo 不寫正式紀錄
+
     def test_vol_reset_and_non_option_ignored(self):
         tr = OpFlowTracker({"C1": "c"})
         t0 = dt.datetime(2026, 12, 21, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
