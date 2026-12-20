@@ -394,6 +394,102 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     const ivs = [['C', row.c], ['P', row.p]].map(([cp, o]) => Calc.iv(F, row.k, T, Calc.mid(o), cp)).filter(Boolean);
     return ivs.length ? { k: row.k, iv: ivs.reduce((a, b) => a + b, 0) / ivs.length * 100 } : null;
   }
+
+  // 紫線 OP 籌碼突破（自家版）：靈感來自 Threads @annie_gemsilica 分享的「紫線」概念
+  // （OP 買賣累積、上下動態門檻、突破做多/跌破做空、門檻間不動作、背離先反向），
+  // 原作者公式保密，本站用自家後端 C-P 累積淨流（權利金）正規化，定義全寫明、不是同一條線。
+  // 紫值 = C-P 累積淨流 ÷ scale（預設 1 萬元 = 1 紫點，所以 1000 紫點 = 1,000 萬元淨流、2000 = 2,000 萬）。
+  // 門檻：開盤後前 win 分鐘（預設30，後端晚啟動就用有資料的前 win 分鐘並標示）紫線高/低 ± buffer（預設100紫點），
+  // 觀察窗結束後門檻固定當日不再移動（避免追著價格跑）；窗未滿只顯示形成中、不發訊號。
+  let purpleCfg = Object.assign({ win: 30, buffer: 100, scale: 10000 }, ld('txo.purpleCfg.v1', {}));
+  let purplePrev = null, purplePxSamples = [];
+  function purpleCompute(series, cfg) {
+    const pts = (series || []).map(x => ({ t: x.t, v: x.cum / cfg.scale }));
+    if (!pts.length) return null;
+    const winPts = pts.slice(0, cfg.win);
+    const hi = Math.max(...winPts.map(x => x.v)), lo = Math.min(...winPts.map(x => x.v));
+    const upper = hi + cfg.buffer, lower = lo - cfg.buffer;
+    const cur = pts[pts.length - 1].v, ready = pts.length >= cfg.win;
+    const state = !ready ? 'forming' : cur > upper ? 'breakUp' : cur < lower ? 'breakDown' : 'fuzzy';
+    return { pts, cur, upper, lower, hi, lo, ready, state,
+             winFrom: pts[0].t, winTo: winPts[winPts.length - 1].t };
+  }
+  window.__txoPurple = { compute: purpleCompute };
+  async function purpleLog(rec) {
+    try {
+      const log = await Store.load('purplelog');
+      if (log.some(r => r.key === rec.key)) return;
+      log.push(rec); Store.save('purplelog', log.slice(-500));
+    } catch (e) {}
+  }
+  function purpleCard(d, px) {
+    const cfg = purpleCfg, P = purpleCompute(d?.series, cfg);
+    const form = `<form id="purpleForm" style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin-top:8px">
+<label>觀察窗（分鐘）<input id="purpleWin" type="number" min="5" max="120" value="${cfg.win}" style="width:80px"></label>
+<label>門檻緩衝（紫點）<input id="purpleBuf" type="number" min="0" max="1000" value="${cfg.buffer}" style="width:90px"></label>
+<label>1紫點＝淨流（元）<input id="purpleScale" type="number" min="1000" step="1000" value="${cfg.scale}" style="width:110px"></label>
+<button class="pill" type="submit">套用並儲存</button></form>`;
+    if (!d?.available || !P) return `<div class="sig" style="margin-top:12px;border-top:4px solid #b26bff">
+<div><b style="color:#c99aff;font-size:17px">紫線 OP 籌碼突破（自家版）</b></div>
+<p><b>接上群益 API 後啟用。</b>目前沒有盤中 OP 淨流，紫線算不出來，不編造。</p>
+<p class="muted">啟用後：紫線＝本站 C−P 累積淨流正規化（預設 1 萬元＝1 紫點），上下淺綠門檻＝開盤前 ${cfg.win} 分鐘紫線高低 ± ${cfg.buffer} 紫點；突破上門檻偏多觀察、跌破下門檻偏空觀察、門檻之間模糊地帶不動作，期貨與紫線背離跳警示。原作者公式保密，這是自家定義、不是同一條線，準度待驗證。</p>${form}</div>`;
+    // 背離：期貨價（頁面開啟後取樣）vs 紫線，近15分鐘方向相反且幅度夠大
+    const nowMs = Date.now();
+    purplePxSamples = purplePxSamples.filter(x => nowMs - x.at < 20 * 60000);
+    if (px) purplePxSamples.push({ at: nowMs, px });
+    const oldPx = purplePxSamples.find(x => nowMs - x.at >= 10 * 60000);
+    const oldP = P.pts.length > 15 ? P.pts[P.pts.length - 16].v : null;
+    let div = null;
+    if (oldPx && oldP != null && px) {
+      const dPx = (px / oldPx.px - 1) * 100, dP = P.cur - oldP;
+      if (dPx > 0.1 && dP < -cfg.buffer / 2) div = { kind: '多頭背離', up: false, dPx, dP,
+        txt: `期貨近15分鐘漲 ${dPx.toFixed(2)}%，紫線卻跌 ${n(Math.abs(dP))} 紫點：買盤沒跟上，先反向警戒、別追多` };
+      else if (dPx < -0.1 && dP > cfg.buffer / 2) div = { kind: '空頭背離', up: true, dPx, dP,
+        txt: `期貨近15分鐘跌 ${Math.abs(dPx).toFixed(2)}%，紫線卻漲 ${n(dP)} 紫點：賣壓沒跟上，先反向警戒、別追空` };
+    }
+    const stTxt = { forming: [`門檻形成中（已累積 ${P.pts.length}/${cfg.win} 分鐘）`, '#f5c518', '觀察窗未滿，先不判突破、不動作'],
+      breakUp: ['突破上門檻・偏多觀察', '#ff4d4f', `紫線站上上門檻，趨勢盤才考慮順勢做多；目標看紫值 1000（還差 ${n(Math.max(0, 1000 - P.cur))} 紫點）、2000（還差 ${n(Math.max(0, 2000 - P.cur))} 紫點），跌回門檻內就失效`],
+      breakDown: ['跌破下門檻・偏空觀察', '#35d07f', `紫線跌破下門檻，趨勢盤才考慮順勢做空；目標看紫值 −1000（還差 ${n(Math.max(0, P.cur + 1000))} 紫點）、−2000（還差 ${n(Math.max(0, P.cur + 2000))} 紫點），站回門檻內就失效`],
+      fuzzy: ['模糊地帶・不動作', '#f5c518', `紫線在上下門檻之間，距上門檻 ${n(P.upper - P.cur)} 紫點、距下門檻 ${n(P.cur - P.lower)} 紫點；等突破再說，門檻內不猜方向`] }[P.state];
+    // 訊號紀錄＋即時提醒（突破/跌破/到±1000/±2000/背離；同條件30分鐘不重複，IntradayAlerts.fire 把關）
+    const day = d.day || todayISO(), hm = P.pts[P.pts.length - 1].t;
+    const events = [];
+    if (P.ready && purplePrev && purplePrev.day === day) {
+      if (purplePrev.state !== 'breakUp' && P.state === 'breakUp') events.push(['breakUp', `🟣 紫線突破上門檻 ${n(P.upper)}，紫值 ${n(P.cur)}，偏多觀察`, true]);
+      if (purplePrev.state !== 'breakDown' && P.state === 'breakDown') events.push(['breakDown', `🟣 紫線跌破下門檻 ${n(P.lower)}，紫值 ${n(P.cur)}，偏空觀察`, false]);
+      for (const tg of [1000, 2000, -1000, -2000])
+        if ((purplePrev.cur - tg) * (P.cur - tg) < 0 || (purplePrev.cur < tg && P.cur >= tg) || (purplePrev.cur > tg && P.cur <= tg))
+          events.push(['target' + tg, `🟣 紫線到 ${n(tg)} 紫點（現 ${n(P.cur)}），趨勢目標刻度`, tg > 0]);
+    }
+    if (div) events.push(['div' + div.kind, `🟣 紫線${div.kind}：${div.txt}`, div.up]);
+    for (const [type, text, up] of events) {
+      const key = `purple-${day}-${type}-${hm.slice(0, 2)}`;
+      purpleLog({ key, date: day, time: hm, type, text, px, purple: Math.round(P.cur),
+                  upper: Math.round(P.upper), lower: Math.round(P.lower), state: P.state });
+      if (!d.demo) IntradayAlerts.fire(key, text, up);
+    }
+    purplePrev = { day, state: P.state, cur: P.cur };
+    const W = 640, Hh = 150, vs = P.pts.map(x => x.v);
+    const lo2 = Math.min(P.lower, ...vs), hi2 = Math.max(P.upper, ...vs), pad = Math.max(50, (hi2 - lo2) * 0.08);
+    const X = i => 8 + i / Math.max(1, P.pts.length - 1) * (W - 16);
+    const Y = v => 8 + (hi2 + pad - v) / Math.max(1, hi2 - lo2 + pad * 2) * (Hh - 16);
+    const hline = (v, col, label) => v < lo2 - pad || v > hi2 + pad ? '' :
+      `<line x1="8" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-dasharray="6 4" stroke-width="1.5"/><text x="${W - 10}" y="${Y(v) - 3}" fill="${col}" font-size="12" text-anchor="end">${label} ${n(v)}</text>`;
+    const chart = P.pts.length > 1 ? `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto" role="img" aria-label="紫線OP籌碼走勢">
+${hline(2000, '#777', '目標')}${hline(1000, '#999', '目標')}${hline(0, '#888', '零軸')}${hline(-1000, '#999', '目標')}${hline(-2000, '#777', '目標')}
+${hline(P.upper, '#7fe8a8', '上門檻')}${hline(P.lower, '#7fe8a8', '下門檻')}
+<polyline fill="none" stroke="#b26bff" stroke-width="3" points="${P.pts.map((x, i) => X(i).toFixed(1) + ',' + Y(x.v).toFixed(1)).join(' ')}"/></svg>
+<p class="muted">紫線 ${P.pts[0].t}–${hm}，淺綠虛線＝上下門檻，灰虛線＝±1000/±2000 目標刻度（圖面範圍內才顯示）。</p>` : '';
+    return `<div class="sig" style="margin-top:12px;border-top:4px solid #b26bff">
+<div><b style="color:#c99aff;font-size:17px">紫線 OP 籌碼突破（自家版）${d.demo ? '・示範模式' : ''}</b><span class="bd">待驗證</span></div>
+<p>紫值 <b style="color:#c99aff;font-size:28px">${n(P.cur)}</b> 紫點（C−P 累積淨流 ${wanS(d.cp_net)} ÷ ${n(cfg.scale)} 元）・上門檻 <b style="color:#7fe8a8;font-size:18px">${n(P.upper)}</b>・下門檻 <b style="color:#7fe8a8;font-size:18px">${n(P.lower)}</b></p>
+<p><b style="color:${stTxt[1]};font-size:20px">${stTxt[0]}</b>　${stTxt[2]}。</p>
+${div ? `<p><b class="${div.up ? 'r' : 'g'}">⚠️ ${div.kind}：${div.txt}。</b></p>` : '<p class="muted">背離檢查：期貨與紫線近15分鐘方向未明顯相反（頁面開啟後取樣，開頁未滿10分鐘不判背離）。</p>'}
+${chart}
+<p class="muted">定義寫明：紫線＝本站後端 C−P 累積淨流（買Call/賣Put偏多、賣Call/買Put偏空，快照內外盤估算）÷ ${n(cfg.scale)} 元正規化；1000紫點＝${wan(1000 * cfg.scale)}元淨流、2000紫點＝${wan(2000 * cfg.scale)}元。門檻＝${P.winFrom} 起前 ${cfg.win} 分鐘紫線高 ${n(P.hi)}／低 ${n(P.lo)} ± 緩衝 ${cfg.buffer} 紫點，觀察窗到 ${P.winTo}，之後門檻固定當日不移動${d.first_at && d.first_at.slice(11, 16) > '08:50' ? '（後端晚啟動，觀察窗從有資料起算、不是真正開盤）' : ''}。概念來自 Threads @annie_gemsilica 分享，原作者公式保密、門檻是動態的；這是自家定義、不是同一條線，突破準度未驗證，訊號已記錄供每日08:35驗證後續期貨走勢。不改燈號、不是買賣建議，趨勢盤才順勢、盤整盤突破容易假突破。</p>${form}</div>`;
+  }
+
+  window.__txoPurple.card = purpleCard;
   async function opflow(el, bars, temp) {
     const box = el.querySelector('#opflow'); if (!box) return;
     const px = S.chain.underlying.price, g = gates(bars, px), iv = atmIV();
@@ -411,8 +507,8 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     if (!d?.available) {
       box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
 <p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
-<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${histHtml}${gateHtml}`;
-      return;
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${purpleCard(d, px)}${histHtml}${gateHtml}`;
+      bindPurple(el, bars, temp); return;
     }
     const tl = d.tail || {}, tt = tl.totals || {};
     const tailCls = tl.direction?.includes('多') ? 'r' : tl.direction?.includes('空') ? 'g' : '';
@@ -445,8 +541,17 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <div class="sig"><div><b>Put 淨流</b><span class="bd">BP−SP</span></div><p><b class="${cls(-d.put_net)}" style="font-size:24px">${wanS(d.put_net)}</b></p><p class="muted">買 Put（BP）${wan(t.BP.premium)} 元／${n(t.BP.contracts)} 口・賣 Put（SP）${wan(t.SP.premium)} 元／${n(t.SP.contracts)} 口；淨 ${s(d.put_net_contracts)} 口（Put 淨流為負＝賣 Put 較多，偏多）</p></div>
 <div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
 </div>
-<p><b>${verdict}</b>${align}。</p>${tailHtml}${chart}${gateHtml}
+<p><b>${verdict}</b>${align}。</p>${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
 <p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
+    bindPurple(el, bars, temp);
+  }
+  function bindPurple(el, bars, temp) {
+    const f = el.querySelector('#purpleForm'); if (!f) return;
+    f.onsubmit = e => { e.preventDefault();
+      purpleCfg = { win: Math.max(5, Math.min(120, +el.querySelector('#purpleWin').value || 30)),
+        buffer: Math.max(0, Math.min(1000, +el.querySelector('#purpleBuf').value || 0)),
+        scale: Math.max(1000, +el.querySelector('#purpleScale').value || 10000) };
+      sv('txo.purpleCfg.v1', purpleCfg); purplePrev = null; toast('紫線參數已儲存'); opflow(el, bars, temp); };
   }
 
 
@@ -661,5 +766,5 @@ ${capitalCard(livePx || L.c)}
     if (el.querySelector('#disp')) disposition(el);
     if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
   } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li><b>紫線 OP 籌碼突破（自家版）</b>：紫線是本站 C−P 累積淨流正規化（預設1萬元=1紫點），淺綠門檻是開盤前30分鐘高低±100紫點；突破偏多、跌破偏空、門檻間不動作，背離跳警示。原作者公式保密，這是自家定義、待驗證。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();
