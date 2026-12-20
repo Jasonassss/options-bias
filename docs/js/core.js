@@ -249,7 +249,9 @@ function renderBar() {
   const uc = $('uchg'); uc.textContent = c.underlying.change != null ? s(c.underlying.change) : ''; uc.className = cls(c.underlying.change);
   $('exp').textContent = c.expiry ? '合約 ' + c.expiry : '';
   const d = c.updated ? new Date(c.updated) : new Date();
-  $('upd').textContent = '更新 ' + d.toLocaleTimeString('zh-TW', { hour12: false });
+  $('upd').textContent = '更新 ' + d.toLocaleTimeString('zh-TW', { hour12: false })
+    + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
+    + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '');
 }
 function renderAll(full) {
   if (!S.chain) return;

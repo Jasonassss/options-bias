@@ -124,6 +124,15 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
     out["live_hits"] = hit
     if hit:
         out["source"] = "群益 API 即時報價（本機後端）"
+        last = store.status.get("last_quote_at")
+        if last:
+            try:
+                age = (dt.datetime.now(TW) - dt.datetime.fromisoformat(last)).total_seconds()
+            except ValueError:
+                age = 0
+            out["quote_age_sec"] = int(age)
+            if age > 300:  # 斷線/收盤後報價停住，不要假裝還在跳
+                out["source"] += f"（報價 {last[11:16]} 後未更新，可能是收盤或連線中斷）"
         out["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
         out["eod"] = False
         out["demo"] = False

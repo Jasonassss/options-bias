@@ -297,7 +297,16 @@ button.big{width:100%;font-size:16px;margin-top:4px}
     const read = () => ({ api: $('cApi').value, token: $('cTok').value, ms: +$('cMs').value, range: +$('cRg').value });
     $('cTest').onclick = async () => {
       const m = $('cMsg'), old = S.cfg; S.cfg = { ...S.cfg, ...read() }; m.textContent = '測試中…';
-      try { const c = await getJSON(apiBase() + '/api/chain'); m.textContent = `連線成功：${c.rows?.length || 0} 個履約價，來源 ${c.source || '後端'}${c.live === false ? '（群益即時報價尚未連上，先顯示盤後）' : ''}。` }
+      try {
+        const h = await getJSON(apiBase() + '/api/health'), c = await getJSON(apiBase() + '/api/chain');
+        const cap = h.capital || {};
+        m.textContent = `後端有回應（模式 ${h.mode || '–'}）：${c.rows?.length || 0} 個履約價，來源 ${c.source || '後端'}。`
+          + `群益狀態：${cap.detail || cap.state || '未知'}`
+          + (cap.subscribed ? `，已訂閱 ${cap.subscribed} 檔` : '')
+          + (cap.invalid_codes?.length ? `，${cap.invalid_codes.length} 檔代碼驗證不過（例：${cap.invalid_codes.slice(0, 3).join('、')}）` : '')
+          + (cap.last_quote_at ? `，最後報價 ${cap.last_quote_at.slice(11, 19)}` : '，還沒有收到即時報價')
+          + (c.live === false ? '。目前顯示盤後資料，群益連上後會自動切即時。' : '。已是即時報價。');
+      }
       catch (e) { m.textContent = '連不上：' + (e.name === 'AbortError' ? '逾時' : e.message) + '。請確認後端有開、網址與密碼正確。' }
       S.cfg = old;
     };
