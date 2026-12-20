@@ -72,6 +72,37 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
   };
   function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tbl'); w.scrollTop = tr.offsetTop - w.clientHeight / 2 + tr.offsetHeight / 2 }
 
+
+  let spreadAt = 0, spreadAlerted = {};
+  async function spreadCard() {
+    const el = $('spreadcard'); if (!el || Date.now() - spreadAt < 10000) return;
+    spreadAt = Date.now();
+    const warn = +(localStorage.getItem('txo.spreadWarn') || 30), strong = +(localStorage.getItem('txo.spreadStrong') || 50);
+    let d = null; const base = apiBase();
+    if (base != null) { try { d = await getJSON(base + '/api/spread-putcheck') } catch (e) {} }
+    if (!d) { el.innerHTML = '<h2>大小微台價差警示＋跌停價以下 Put 檢查</h2><p class="muted">後端未連上，無法取得小台／微台即時價。啟動群益後端後自動顯示。</p>'; return }
+    const f = d.spread.futures, pc = d.putcheck;
+    const fp = k => f[k].price == null ? '–' : n(f[k].price);
+    const pairHtml = d.spread.pairs.map(p0 => { const p = {...p0, level: p0.diff == null ? null : Math.abs(p0.diff) >= strong ? 'strong' : Math.abs(p0.diff) >= warn ? 'warn' : 'normal'};
+      const col = p.level === 'strong' ? '#ff4d4f' : p.level === 'warn' ? '#ffb020' : 'var(--mute)';
+      if ((p.level === 'warn' || p.level === 'strong') && spreadAlerted[p.pair] !== p.level) {
+        spreadAlerted[p.pair] = p.level;
+        try { const a = new (window.AudioContext || window.webkitAudioContext)(); const o = a.createOscillator(); o.frequency.value = p.level === 'strong' ? 880 : 660; o.connect(a.destination); o.start(); o.stop(a.currentTime + 0.25) } catch (e) {}
+      }
+      if (p.level === 'normal') delete spreadAlerted[p.pair];
+      return `<span style="margin-right:16px">${esc(p.label)} <b style="font-size:20px;color:${col}">${p.diff == null ? '–' : s(p.diff, 0)}</b> 點${p.level === 'strong' ? ' ⚠強警示' : p.level === 'warn' ? ' 警示' : ''}</span>`;
+    }).join('');
+    const puts = pc.available ? (pc.puts.length ? pc.puts.map(x => `<span style="margin-right:14px">Put <b>${n(x.k)}</b> 買/賣 ${n(x.bid, 1)}/${n(x.ask, 1)} 成交 ${n(x.px, 1)} 量 ${n(x.vol)}</span>`).join('') : '跌停價以下無 Put 履約價') : esc(pc.reason || '');
+    el.innerHTML = `<h2>大小微台價差警示＋跌停價以下 Put 檢查${d.demo ? '（示範）' : ''}</h2>
+<p>大台 <b style="font-size:22px">${fp('tx')}</b>　小台 <b style="font-size:22px">${fp('mtx')}</b>　微台 <b style="font-size:22px">${fp('tmf')}</b></p>
+<p>${pairHtml}</p>
+<p class="muted">門檻：警示 <input id="spWarn" type="number" value="${warn}" style="width:56px"> 點／強警示 <input id="spStrong" type="number" value="${strong}" style="width:56px"> 點（預設 30／50，改完即時生效；同一等級只響一次）</p>
+<p>跌停價 <b style="font-size:20px;color:#35d07f">${pc.available ? n(pc.limit_down) : '–'}</b>（昨收 ${pc.available ? n(pc.prev_close) : '–'} × 0.9）以下 Put：${puts}</p>
+<p class="muted">${esc(pc.note || '僅次一交易日結算合約此檢查才有意義；賣出 Put 需保證金並受期交所規則約束，非下單建議，只讀不下單。')}</p>`;
+    const w = $('spWarn'), st = $('spStrong');
+    if (w) w.onchange = () => localStorage.setItem('txo.spreadWarn', w.value);
+    if (st) st.onchange = () => localStorage.setItem('txo.spreadStrong', st.value);
+  }
   P.tquote = {
     render(first) {
       const c = S.chain;
@@ -83,6 +114,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
       const maxOI = Math.max(0, ...rows.map(r => r.c.oi || 0));
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
+      spreadCard();
       if (first) setTimeout(toATM, 50);
       if (S.openK != null && $('sh').classList.contains('on')) { const r = c.rows.find(x => x.k === S.openK); if (r) $('sbody').innerHTML = rowExplain(r) }
     },

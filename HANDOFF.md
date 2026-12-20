@@ -22,7 +22,7 @@
 ## 待接手事項
 - [x] 群益 API 已接通（2026-12-20 18:37 health subscribed 123 檔）；盤中判斷準度追蹤已開始（API即時標記、與盤後分開驗證），每日 08:35 回測排程納入即時判斷紀錄。盤中首次即時價與網站徽章待下個交易日盤中再確認一次。
 - [ ] 通道寬度上限（現價12%）試行中，每日回測追蹤，沒改善就移除。
-- [ ] T字報價程式：Claude 做到一半（大小微台價差警示、跌停價以下 Put 報價檢查，建2檔改1檔後中斷），檔案不在本 repo，待使用者上傳或 Claude 額度 2026-12-22 13:00 重置後由 Claude 補上檔案位置與狀態。
+- [x] T字報價程式兩功能（大小微台價差警示、跌停價以下 Put 檢查）已直接做進 options-bias（2026-12-20），不再等 Claude 檔案；Claude 獨立程式若之後上傳再評估合併。
 
 ## 交接紀錄
 - 2026-12-20 Muse 建立本協議。Claude 下次開工請在此追加一列：日期、做了什麼、PR、未完成事項。
@@ -30,4 +30,5 @@
 - 2026-12-20 Muse 修群益登入代碼 2017（SK_WARNING_REGISTER_REPLYLIB_ONREPLYMESSAGE_FIRST）：PR #30 後 health 顯示登入失敗 2017，與帳密無關。根因是 GetEvents 的 sink 與連線物件未存變數保活、被 GC 回收，OnReplyMessage 等於沒掛；且等 3003 用 ready.wait 阻塞 COM 執行緒未抽送訊息。修正：登入前掛 reply（return -1）與 quote 事件、sink/連線保活、等 3003 期間與主迴圈用 PumpWaitingMessages、2017 錯誤提示註明與帳密無關。修正已同步使用者電腦 backend，待重開後端驗證 health，尚未確認連上。
 - 2026-12-20 Muse 群益登入仍 2017 深入修復（diag2）：PR #31 同步後 health detail 仍舊措辭，疑舊程序佔 8765（原 server 先啟 adapter 才綁 port，舊程序在時新程序假裝重開）。修正：server 先綁 port 失敗即退出、health 帶 build/pid；adapter 工作執行緒先 pythoncom.CoInitialize() STA（原未初始化，事件註冊可能無效）、GetEvents 優先帶 gen module 事件介面、OnConnection 3003 改認第一參數 nKind（實測範例）、登入診斷 diag（事件註冊方式、OnReplyMessage 呼叫次數、Login rc、GetReturnCodeMessage、GetLastLogInfo）進 health detail；新增 backend/diag_skcom.py 一鍵診斷。待使用者關掉所有後端視窗重開，確認 health build=2026-12-20-diag2 後看 diag，尚未確認連上。
 - 2026-12-20 18:37 Muse 確認群益 API 真連上：使用者清掉舊 python 程序後只開一個後端，health build=2026-12-20-diag2、state=subscribed、已訂閱 123 檔、login_rc=0 SK_SUCCESS、last_quote_at 18:37:23。啟動檔在使用者電腦叫 run_backend_new.bat；注意事項：重開前先關舊後端避免兩個同時跑佔 port。實驗室空間已標記 API 已接入，08:35 排程已明訂用即時判斷紀錄（OP流/尾盤標 API即時、與盤後分開驗證）。
+- 2026-12-20 Muse 加入大小微台價差警示＋跌停價以下 Put 檢查：後端加訂 MTX00/TM0000（代碼查證 capfutures/iT邦範例與 2.13.59 實測文件，訂閱前逐一驗證、失效列 invalid_codes）、/api/spread-putcheck、T字頁頂卡片（門檻預設30/50可調、同一等級只響一次）、跌停=昨收×0.9 掃 Put 並註明規則。只讀不下單，燈號邏輯未更動。待使用者重開後端確認 subscribed 增加且微台代碼有效。
 - 2026-12-20 Muse 群益能做的都先做（使用者授權）：新增帳戶只讀查詢（SKOrderLib Initialize→ReadCertByID→GetUserAccount→ConnectByID 等 OnComplete→GetFutureRights 台幣/GetOpenInterestGW，每30秒刷新，/api/account 只給本機瀏覽器、帳號遮罩、不寫檔不上傳、原始碼無任何下單函式有測試把關）；憑證未裝/未驗章（1011/1038/1045）網站明示需裝群益 WebCA 憑證，不假裝讀到。每日決策持倉區與⑤我的帳戶顯示真實權益/浮動損益/可用保證金/部位。新增盤中警示（前端）：即時價穿越 39,300／自動關鍵價最近壓力支撐／通道上下軌／劇本觸發失效價，聲音+畫面橫幅，同價位同方向30分鐘不重複、離開0.15%重新武裝，連線設定可開關。訊號邏輯未更動。待使用者重開後端（run_backend_new.bat，先關舊視窗）驗證 health build=2026-12-20-account-alerts 與帳戶是否讀到（憑證狀態未知）。
