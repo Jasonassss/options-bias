@@ -151,8 +151,8 @@
       : v.bandwidth > 15 ? '帶寬很寬，代表近期波動劇烈，上下軌離現價很遠，參考性降低、追價風險高'
       : '帶寬在中間範圍';
     return `<section class="sec" id="bollinger-ind"><h2>布林通道（${v.period} 日 ±${v.mult}σ）</h2>
-<p>台指期日 K（${L.t} 收 <b>${n(L.c)}</b>）：<b>${state}</b>，%B <b>${v.pctB.toFixed(2)}</b>（0＝下軌、0.5＝中軌、1＝上軌）；
-${squeeze}。中軌就是 ${v.period} 日均線，價格在中軌${L.c >= v.mid ? '上方' : '下方'}（${s(L.c - v.mid)} 點）。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
+<p>台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）：<b style="color:#ff9dff">${state}</b>，%B <b class="num">${v.pctB.toFixed(2)}</b>（0＝下軌、0.5＝中軌、1＝上軌）；
+${squeeze}。中軌就是 ${v.period} 日均線，價格在中軌<b>${L.c >= v.mid ? '上方' : '下方'}</b>（<b class="${cls(L.c - v.mid)}">${s(L.c - v.mid)}</b> 點）。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
 <div class="kpis">
 ${kpi('k-bb', '上軌', n(v.upper), `現價 ${s(L.c - v.upper)} 點`, cls(L.c - v.upper))}
 ${kpi('k-bb', `中軌（${v.period} 日均線）`, n(v.mid), `現價 ${s(L.c - v.mid)} 點`, cls(L.c - v.mid))}
@@ -489,10 +489,10 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const state = pos > 100 ? '已突破上軌' : pos < 0 ? '已跌破下軌'
       : pos >= 80 ? '接近上軌' : pos <= 20 ? '接近下軌' : '在通道中段';
     return `<section class="sec" id="channel-ind"><h2>上升／下降通道（可動態調整）</h2>
-<p>目前是<b>${dirTxt}</b>（斜率 ${s(at.slope, 1)} 點／日），現價 <b>${n(L.c)}</b> 在通道
-<b>${pos.toFixed(0)}%</b> 位置（0%＝下軌、100%＝上軌），<b>${state}</b>。
-上軌 ${n(at.upper)}、中線 ${n(at.mid)}、下軌 ${n(at.lower)}；
-照目前斜率延伸 20 個交易日後，上軌約 ${n(fut.upper)}、下軌約 ${n(fut.lower)}（圖上已畫出延伸段）。
+<p>目前是<b style="color:#8ab4ff">${dirTxt}</b>（斜率 <b class="num">${s(at.slope, 1)}</b> 點／日），現價 <b class="num">${n(L.c)}</b> 在通道
+<b class="num">${pos.toFixed(0)}%</b> 位置（0%＝下軌、100%＝上軌），<b>${state}</b>。
+上軌 <b class="c-res">${n(at.upper)}</b>、中線 <b class="c-neck">${n(at.mid)}</b>、下軌 <b class="c-sup">${n(at.lower)}</b>；
+照目前斜率延伸 20 個交易日後，上軌約 <b class="c-res">${n(fut.upper)}</b>、下軌約 <b class="c-sup">${n(fut.lower)}</b>（圖上已畫出延伸段）。
 通道只是把平行線畫法工具化，突破／跌破不代表一定續漲續跌。</p>
 <div class="seg"><span class="muted">自動抓</span>
 <button data-chan-auto="auto">自動方向</button><button data-chan-auto="up">上升通道</button>
@@ -522,24 +522,24 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const kdState = kd.k >= kd.d ? 'K 在 D 上方（短線動能偏強）' : 'K 在 D 下方（短線動能偏弱）';
     const eff = effLevels(ind), { left, head, neck, target, auto } = eff, fib = fibInfo(bars);
     const levelTxt = neck
-      ? `頸線${eff.src.neck === '自動判斷' ? '候選' : ''} ${n(neck)}（${eff.src.neck}）：現價距它 ${s(L.c - neck)} 點（在頸線${L.c >= neck ? '上方' : '下方'}）`
+      ? `頸線${eff.src.neck === '自動判斷' ? '候選' : ''} <b class="c-neck">${n(neck)}</b>（${eff.src.neck}）：現價距它 <b class="num">${s(L.c - neck)}</b> 點（在頸線<b>${L.c >= neck ? '上方' : '下方'}</b>）`
         + (left ? `；${auto?.pattern?.kind.includes('雙底') ? '第一底' : auto?.pattern?.kind.includes('雙頂') ? '第一高' : '左肩'} ${n(left)}（${eff.src.left}），距 ${s(L.c - left)} 點` : '')
         + (head ? `；${auto?.pattern?.kind.includes('雙') ? '兩底／兩高平均' : '頭部'} ${n(head)}（${eff.src.head}），距 ${s(L.c - head)} 點` : '')
-        + (target ? `；測量目標 ${n(target)}（只是把型態高度量出來，不是保證會到）` : '')
+        + (target ? `；測量目標 <b class="c-tgt">${n(target)}</b>（只是把型態高度量出來，不是保證會到）` : '')
         + '。'
       : '自動判斷找不到頸線候選（下方沒有波段低點），可自己在下方手動填。';
     const P = auto?.pattern;
     const patternTxt = P
-      ? `自動偵測到<b>${P.kind}</b>（${P.status || '觀察中'}）：${P.basis}。`
-        + (P.invalid ? `頸線 ${n(P.neck)}（現價距頸線 ${s(L.c - P.neck)} 點，${(100 * (L.c / P.neck - 1)).toFixed(1)}%）；測量目標 ${n(P.target)}（${P.kind.includes('雙底') ? '突破頸線' : P.kind.includes('雙頂') ? '跌破頸線' : '型態確認'}後才有意義，只是把型態高度量出來）；失效條件：${P.kind.includes('雙底') ? '跌破' : '突破'} ${n(P.invalid)}。` : `測量目標 ${n(P.target)}。`)
+      ? `自動偵測到<b style="color:#d9a7ff">${P.kind}</b>（<b class="num">${P.status || '觀察中'}</b>）：${P.basis}。`
+        + (P.invalid ? `頸線 <b class="c-neck">${n(P.neck)}</b>（現價距頸線 <b class="num">${s(L.c - P.neck)}</b> 點，<b class="num">${(100 * (L.c / P.neck - 1)).toFixed(1)}%</b>）；測量目標 <b class="c-tgt">${n(P.target)}</b>（${P.kind.includes('雙底') ? '突破頸線' : P.kind.includes('雙頂') ? '跌破頸線' : '型態確認'}後才有意義，只是把型態高度量出來）；失效條件：${P.kind.includes('雙底') ? '跌破' : '突破'} <b class="c-inv">${n(P.invalid)}</b>。` : `測量目標 ${n(P.target)}。`)
         + '欄位留空就是用自動值。型態只是參考，不是買賣建議。'
       : '自動偵測：<b>目前無明確頭肩或雙頂／雙底型態</b>，不硬湊；頸線候選改用下方最近的波段低點。';
     const autoList = auto ? auto.levels.filter(x => Math.abs(x.distPct) <= 15).slice(0, 12) : [];
-    const autoHtml = auto ? `<div class="calc"><p><b>自動關鍵價位</b>（波段點左右各 5 根確認＋群聚、整數關卡、均線／雲帶／布林／通道彙整；參考價位，不是買賣建議）：${patternTxt}</p>
+    const autoHtml = auto ? `<div class="calc"><p><b style="color:#fff;font-size:17px">自動關鍵價位</b> <span class="muted">波段點群聚＋整數關卡＋均線／雲帶／布林／通道彙整；參考價位，不是買賣建議。</span></p><p>${patternTxt}</p>
 <div class="kpis">${autoList.map(x => kpi('k-pattern', `${x.type}・${x.label}`, n(x.p), `距現價 ${s(x.dist)} 點（${s(x.distPct, 1)}%）・${x.basis}`, x.type === '壓力' ? 'r' : 'g')).join('')}</div>
 <p class="muted">日 K 是台指期近月合約拼接，換月跳空可能讓舊波段價位失真；價位被突破／跌破後，支撐壓力角色會互換。</p></div>` : '';
     return `<section class="sec" id="pattern-ind"><h2>型態指標：50/200 日線・一目均衡・KD</h2>
-<p>台指期日 K（${L.t} 收 <b>${n(L.c)}</b>）：${maState}${near}；價格在<b>${cloudPos}</b>；${kdState}。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
+<p>台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）：${maState}${near}；價格在<b class="c-info">${cloudPos}</b>；${kdState}。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
 <div class="kpis">
 ${kpi('k-pattern', '50 日均線', n(m50), `現價 ${s(L.c - m50)} 點`, cls(L.c - m50))}
 ${kpi('k-pattern', '200 日均線', n(m200), `現價 ${s(L.c - m200)} 點`, cls(L.c - m200))}
@@ -549,7 +549,7 @@ ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cl
 </div>
 ${autoHtml}
 <div class="calc"><p><b>關鍵價位狀態：</b>${levelTxt}</p>
-<p><b>費氏時間窗（只當提醒）：</b>起算日 ${fib.start}${fib.auto ? '（自動帶入近 60 日最低點那天，可改）' : ''}，到最新一根已過 ${fib.elapsed} 個交易日；+21 個交易日約 ${fib.d21.t}${fib.d21.est ? '（估算，只跳週末、未扣台股假日）' : ''}，+34 個交易日約 ${fib.d34.t}${fib.d34.est ? '（估算，只跳週末、未扣台股假日）' : ''}。時間到不代表一定轉折。</p></div>
+<p><b style="color:#ff9dff">費氏時間窗（只當提醒）：</b>起算日 <b class="num">${fib.start}</b>${fib.auto ? '（自動帶入近 60 日最低點那天，可改）' : ''}，到最新一根已過 <b class="num">${fib.elapsed}</b> 個交易日；+21 個交易日約 <b class="c-info">${fib.d21.t}</b>${fib.d21.est ? '（估算，只跳週末、未扣台股假日）' : ''}，+34 個交易日約 <b class="c-info">${fib.d34.t}</b>${fib.d34.est ? '（估算，只跳週末、未扣台股假日）' : ''}。時間到不代表一定轉折。</p></div>
 <form class="form" id="patForm"><div class="g3">
 <label>左肩（手動覆寫，空白＝自動${left ? ' ' + n(left) : ''}）<input id="patLeft" type="text" inputmode="decimal" value="${esc(pat.left)}" placeholder="${left ? '自動 ' + Math.round(left) : '無自動值'}"></label>
 <label>頭部（手動覆寫，空白＝自動${head ? ' ' + n(head) : ''}）<input id="patHead" type="text" inputmode="decimal" value="${esc(pat.head)}" placeholder="${head ? '自動 ' + Math.round(head) : '無自動值'}"></label>
@@ -572,7 +572,7 @@ ${autoHtml}
     const list = candlePatterns(bars).slice(-10).reverse();
     const latest = list[0];
     const latestTxt = latest && latest.t === L.t
-      ? `最新一根（${L.t}）偵測到<b>${latest.name}</b>（${latest.bias}，${latest.ctx}）：${latest.note}。`
+      ? `最新一根（${L.t}）偵測到<b style="color:#ffb03d">${latest.name}</b>（<b class="${latest.bias === '偏多' ? 'r' : latest.bias === '偏空' ? 'g' : 'num'}">${latest.bias}</b>，${latest.ctx}）：${latest.note}。`
       : `最新一根（${L.t}）<b>無明顯K棒型態</b>（實體佔全距 ${Math.round(Math.abs(L.c - L.o) / Math.max(1, L.h - L.l) * 100)}%，上下影線都不長），不要硬解讀。`;
     return `<section class="sec" id="candle-pat"><h2>K棒型態自動偵測（日K）</h2>
 <p>${latestTxt}型態需隔日確認（隔日收盤往型態方向走才算數），單根型態不是買賣建議；圖上標記開關在上方「K棒型態」。</p>
@@ -626,9 +626,28 @@ ${channelSection(ind)}
   function head(ind) {
     const needM = !['D', 'W', 'M'].includes(st.tf);
     const eff = ind ? effLevels(ind) : null, auto = eff?.auto;
-    const autoTxt = auto
-      ? `自動判斷：最近壓力 <b>${auto.resistance ? n(auto.resistance.p) : '—'}</b>${auto.resistance ? `（${auto.resistance.label}，${auto.resistance.basis}）` : ''}；最近支撐 <b>${auto.support ? n(auto.support.p) : '—'}</b>${auto.support ? `（${auto.support.label}，${auto.support.basis}）` : ''}；頸線候選 <b>${eff.neck ? n(eff.neck) : '—'}</b>（${eff.src.neck}${auto.neckCand ? '，' + auto.neckCand.basis : ''}）${auto.pattern ? `；${auto.pattern.kind}（${auto.pattern.status || '觀察中'}，失效 ${n(auto.pattern.invalid)}）` : '；目前無明確頭肩／雙頂雙底型態'}。${pat.levels ? '圖上虛線顯示中' : '關鍵價位開關關閉中，開啟上方「關鍵價位」看虛線'}，完整清單在下方型態指標區。`
-      : '自動判斷載入中…';
+    const lvCard = (cls, name, price, priceCls, dist, basis) => price == null ? '' :
+      `<div class="lv ${cls}"><div class="lv-name">${name}</div><div class="lv-price ${priceCls}">${n(price)}</div>`
+      + (dist != null ? `<div class="lv-dist ${dist >= 0 ? 'c-res' : 'c-sup'}">距現價 ${s(dist)} 點（${s(dist / auto.close * 100, 1)}%）</div>` : '')
+      + `<div class="lv-basis">${basis}</div></div>`;
+    const P = auto?.pattern;
+    const patCard = !auto ? '' : P
+      ? `<div class="lv pat" style="grid-column:1/-1"><div class="lv-name">${P.kind}・${P.status || '觀察中'}</div>`
+        + `<div class="kvrow"><span>頸線 <b class="c-neck" style="font-size:20px">${n(P.neck)}</b></span>`
+        + (P.target ? `<span>測量目標 <b class="c-tgt" style="font-size:20px">${n(P.target)}</b></span>` : '')
+        + (P.invalid ? `<span>失效 <b class="c-inv" style="font-size:20px">${n(P.invalid)}</b></span>` : '') + `</div>`
+        + `<div class="lv-basis">${P.basis}</div></div>`
+      : `<div class="lv pat" style="grid-column:1/-1"><div class="lv-name">型態</div><div class="lv-basis">目前無明確頭肩／雙頂雙底型態，不硬湊。</div></div>`;
+    const autoCards = auto ? `<div class="lvgrid">`
+      + lvCard('res', '最近壓力', auto.resistance?.p, 'c-res', auto.resistance?.dist,
+          auto.resistance ? `${auto.resistance.label}<br>${auto.resistance.basis}` : '')
+      + lvCard('sup', '最近支撐', auto.support?.p, 'c-sup', auto.support?.dist,
+          auto.support ? `${auto.support.label}<br>${auto.support.basis}` : '')
+      + lvCard('neck', `頸線${eff.src.neck === '自動判斷' ? '候選' : ''}（${eff.src.neck}）`, eff.neck, 'c-neck',
+          eff.neck ? eff.neck - auto.close : null, auto.neckCand?.basis || '')
+      + patCard + `</div>`
+      + `<p class="muted">${pat.levels ? '圖上虛線顯示中' : '關鍵價位開關關閉中，開啟上方「關鍵價位」看虛線'}；完整清單在下方型態指標區。參考價位，不是買賣建議。</p>`
+      : '<p class="muted">自動判斷載入中…</p>';
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
@@ -642,13 +661,14 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
-<div class="seg" style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#211a1c">
-<span style="font-weight:700">關鍵價位（自動判斷）</span>
-<span class="muted">${autoTxt}</span>
+<div class="lvbox">
+<div style="font-weight:800;font-size:18px;color:#fff">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</div>
+${autoCards}
+<div class="seg">
 <label>手動覆寫頸線 <input id="quickNeck" type="text" inputmode="decimal" placeholder="${eff?.neck ? '自動 ' + Math.round(eff.neck) : '例如 39300'}" value="${esc(cleanPrice(pat.neck))}" style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"></label>
 <button data-quick-neck class="pri">手動覆寫</button>
 ${pat.left || pat.head || pat.neck ? '<button data-auto-reset>回復自動判斷</button>' : ''}
-<span class="muted">不用自己判斷，留空就是自動；想改再填，填了以手動為準。</span></div>
+<span class="muted">不用自己判斷，留空就是自動；想改再填，填了以手動為準。</span></div></div>
 <details id="colPanel" ${colOpen ? 'open' : ''} style="margin:8px 0;border:2px solid var(--yel);border-radius:10px;background:#241d12;padding:0 10px 10px">
 <summary style="cursor:pointer;padding:12px 2px;font-size:16px;font-weight:700">指標顏色（點色塊改色）<span style="margin-left:8px;vertical-align:middle">${['ma5', 'ma10', 'ma20', 'ma60', 'bbUpper', 'chanDown', 'up', 'down'].map(k => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${COL[k]};margin-right:3px"></span>`).join('')}</span></summary>
 <p class="muted" style="margin:0 0 8px">每個指標預設顏色都不同。點任一色塊選新顏色，圖上即時變色，自動存在這台裝置。</p>
