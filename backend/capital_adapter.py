@@ -60,6 +60,7 @@ class QuoteStore:
         self._q = {}
         self.status = {"state": "off", "detail": "尚未啟動", "invalid_codes": [],
                        "subscribed": 0, "last_quote_at": None}
+        self.listener = None  # 可選 callback(code, q)：盤中 OP 籌碼流估算用
 
     def put(self, code, q):
         q = dict(q)
@@ -67,6 +68,11 @@ class QuoteStore:
         with self._lock:
             self._q[code] = q
             self.status["last_quote_at"] = q["updated"]
+        if self.listener:
+            try:
+                self.listener(code, q)
+            except Exception:  # noqa: BLE001
+                pass
 
     def get(self, code):
         with self._lock:
@@ -157,6 +163,7 @@ class MockAdapter:
         rnd = random.Random(7)
         root, expiry = chain_root(self.chain.get("code")), self.chain.get("expiry_date") or ""
         base = (self.chain.get("underlying") or {}).get("price") or 0
+        vols = {}  # mock 累計成交量要會增加，盤中 OP 籌碼流估算才有東西可算（示範用）
         while not self._stop.is_set():
             base += rnd.randint(-8, 8)
             self.store.put("TX00", {"price": base, "bid": base - 1, "ask": base + 1,
@@ -168,9 +175,12 @@ class MockAdapter:
                         continue
                     px = max(0.1, round(o["px"] * (1 + rnd.uniform(-0.01, 0.01)), 1))
                     code = option_code(root, row["k"], expiry, side, self.template)
-                    self.store.put(code, {"price": px, "bid": max(0.1, px - 0.5),
-                                          "ask": px + 0.5, "vol": o.get("vol"),
-                                          "ref": o.get("ref")})
+                    vols[code] = vols.get(code, o.get("vol") or 0) + rnd.randint(0, 6)
+                    # 成交價貼近買或賣價，讓內外盤分類在示範模式也跑得起來
+                    bid, ask = max(0.1, px - 0.5), px + 0.5
+                    last = ask if rnd.random() < 0.55 else bid
+                    self.store.put(code, {"price": last, "bid": bid, "ask": ask,
+                                          "vol": vols[code], "ref": o.get("ref")})
             self._stop.wait(2)
 
 

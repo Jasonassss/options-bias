@@ -144,6 +144,70 @@ ${plans.length ? plans.map(planRow).join('') : '<p class="muted">還沒有交易
 ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h2>` + open.map(paperRow).join('') : '<p class="muted">沒有持有中的模擬單。<a href="#paper">模擬單驗證 →</a></p>'}`;
   }
 
+
+  // 盤中 OP 籌碼流（估算）：後端用群益快照的成交量增量×內外盤分類自建近似，
+  // 概念來自市面內外盤淨流指標，但公式自家、非付費指標、不宣稱相同。未連群益不編造。
+  let opAt = 0;
+  const wanS = v => (v > 0 ? '+' : v < 0 ? '−' : '') + wan(Math.abs(v)) + ' 元';
+  function gates(bars, px) {
+    const w = bars.slice(-20), H = Math.max(...w.map(b => b.h)), L = Math.min(...w.map(b => b.l));
+    const strong = L + 0.618 * (H - L), weak = L + 0.382 * (H - L);
+    const pos = px >= strong ? `現價在強關上方（+${n(px - strong)} 點），多方占上風區`
+      : px >= weak ? `現價在弱關與強關之間（距強關 ${n(strong - px)} 點、距弱關 ${n(px - weak)} 點），中性區`
+      : `現價在弱關下方（−${n(weak - px)} 點），空方占上風區`;
+    return { H, L, strong, weak, pos };
+  }
+  function atmIV() {
+    const c = S.chain, F = c?.underlying?.price; if (!c || F == null) return null;
+    const T = Calc.yearsTo(c.expiry_date);
+    const row = c.rows.reduce((m, r) => Math.abs(r.k - F) < Math.abs(m.k - F) ? r : m, c.rows[0]);
+    const ivs = [['C', row.c], ['P', row.p]].map(([cp, o]) => Calc.iv(F, row.k, T, Calc.mid(o), cp)).filter(Boolean);
+    return ivs.length ? { k: row.k, iv: ivs.reduce((a, b) => a + b, 0) / ivs.length * 100 } : null;
+  }
+  async function opflow(el, bars, temp) {
+    const box = el.querySelector('#opflow'); if (!box) return;
+    const px = S.chain.underlying.price, g = gates(bars, px), iv = atmIV();
+    const gateHtml = `<p>強關 <b class="r" style="font-size:18px">${n(g.strong)}</b>・弱關 <b class="g" style="font-size:18px">${n(g.weak)}</b>　${g.pos}。</p>
+<p class="muted">算法：近 20 個交易日波段高 ${n(g.H)}、低 ${n(g.L)}，強關＝低＋0.618×波段、弱關＝低＋0.382×波段（費氏回撤概念，自動計算、非支撐保證）。${iv ? `價平（${n(iv.k)}）IV 約 <b>${iv.iv.toFixed(1)}%</b>（Black-76 反推，${S.src === 'live' && !S.chain.demo ? '即時價' : '盤後價'}）。` : ''}</p>`;
+    let d = null;
+    // 有設後端網址就打後端；頁面本身由本機後端提供時直接打同源
+    const base = S.cfg.api ? apiBase() : /^(127\.|localhost|192\.168\.|10\.)/.test(location.hostname) ? '' : null;
+    if (base != null) { try { d = await getJSON(base + '/api/opflow') } catch (e) {} }
+    if (S.route !== 'decision' || !el.querySelector('#opflow')) return;
+    if (!d?.available) {
+      box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
+<p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速與尾盤異常流提醒。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${gateHtml}`;
+      return;
+    }
+    const t = d.totals;
+    const bull = d.call_net > 0 && d.put_net < 0, bear = d.call_net < 0 && d.put_net > 0;
+    const verdict = bull ? 'BC＋SP 同向偏多：有人積極買 Call、賣 Put。'
+      : bear ? 'SC＋BP 同向偏空：有人積極賣 Call、買 Put。'
+      : 'Call 與 Put 淨流同號，多空訊號不一致，先當中性看。';
+    const align = (temp >= 55 && d.cp_net > 0) || (temp <= 45 && d.cp_net < 0) ? '與市場溫度同向（提醒項，不改溫度權重）'
+      : (temp >= 55 && d.cp_net < 0) || (temp <= 45 && d.cp_net > 0) ? '與市場溫度反向，留意盤中資金跟盤後籌碼不同調（提醒項，不改溫度權重）'
+      : '溫度中性，OP 流當盤中方向參考';
+    const ser = d.series || [], W = 640, Hh = 120;
+    let chart = '';
+    if (ser.length > 1) {
+      const vs = ser.map(x => x.cum), lo = Math.min(0, ...vs), hi = Math.max(0, ...vs);
+      const X = i => 8 + i / (ser.length - 1) * (W - 16), Y = v => 8 + (hi - v) / Math.max(1, hi - lo) * (Hh - 16);
+      chart = `<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:auto" role="img" aria-label="C-P累積淨流走勢">
+<line x1="8" x2="${W - 8}" y1="${Y(0)}" y2="${Y(0)}" stroke="#888" stroke-dasharray="4 4"/>
+<polyline fill="none" stroke="${d.cp_net >= 0 ? '#ff4d4f' : '#35d07f'}" stroke-width="2.5" points="${ser.map((x, i) => X(i).toFixed(1) + ',' + Y(x.cum).toFixed(1)).join(' ')}"/></svg>
+<p class="muted">C−P 累積淨流（權利金）${ser[0].t}–${ser[ser.length - 1].t}，紅在零軸上方＝偏多累積、綠在下方＝偏空累積。</p>`;
+    }
+    box.innerHTML = `<h2>盤中 OP 籌碼流（估算）${d.demo ? '・示範模式' : ''}</h2>
+<div class="sigs">
+<div class="sig"><div><b>Call 淨流</b><span class="bd">BC−SC</span></div><p><b class="${cls(d.call_net)}" style="font-size:24px">${wanS(d.call_net)}</b></p><p class="muted">買 Call（BC）${wan(t.BC.premium)} 元／${n(t.BC.contracts)} 口・賣 Call（SC）${wan(t.SC.premium)} 元／${n(t.SC.contracts)} 口；淨 ${s(d.call_net_contracts)} 口</p></div>
+<div class="sig"><div><b>Put 淨流</b><span class="bd">BP−SP</span></div><p><b class="${cls(-d.put_net)}" style="font-size:24px">${wanS(d.put_net)}</b></p><p class="muted">買 Put（BP）${wan(t.BP.premium)} 元／${n(t.BP.contracts)} 口・賣 Put（SP）${wan(t.SP.premium)} 元／${n(t.SP.contracts)} 口；淨 ${s(d.put_net_contracts)} 口（Put 淨流為負＝賣 Put 較多，偏多）</p></div>
+<div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
+</div>
+<p><b>${verdict}</b>${align}。</p>${chart}${gateHtml}
+<p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
+  }
+
   async function render(el) {
     el.innerHTML = '<p class="empty">計算市場溫度中…</p>';
     const bars = await loadDaily();
@@ -171,6 +235,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <p><b style="font-size:20px;color:${heatCol(c.score)}">${c.score.toFixed(1)}</b> 分（貢獻 ${(c.w * c.score / 100).toFixed(1)}）</p>
 <p>${c.why}</p></div>`).join('')}</div>
 <p class="muted">公式：溫度 ＝ Σ（權重 × 分項分數）÷ 100。法人選擇權 30%（外資/自營商百分位 2:1）、50/200 趨勢 20%、雲帶 15%、KD 15%、通道位置 10%、PCR 百分位 10%。</p></section>
+<section class="sec" id="opflow"><h2>盤中 OP 籌碼流（估算）</h2><p class="muted">載入中…</p></section>
 <div class="cols"><div>${disciplineCard()}</div>
 <section class="sec" id="disp"><h2>計畫與持倉處置</h2><p class="muted">載入中…</p></section></div>`;
     el.querySelector('#discPlus').onclick = () => { disc.count++; sv('txo.discipline.v1', disc); render(el) };
@@ -181,7 +246,12 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
       sv('txo.discipline.v1', disc); toast('紀律規則已儲存'); render(el);
     };
     disposition(el);
+    opAt = Date.now(); opflow(el, useBars, temp);
+    el._opBars = useBars; el._opTemp = temp;
   }
-  P.decision = { render, tick: el => { if (el.querySelector('#disp')) disposition(el) } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  P.decision = { render, tick: el => {
+    if (el.querySelector('#disp')) disposition(el);
+    if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
+  } };
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();
