@@ -219,6 +219,25 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
   }
 
+
+  // 劇本看板：四套劇本、一套紀律。判定邏輯與 K 線頁共用（window.__txoPattern.scenarioInfo），
+  // 依現價與關鍵價位自動標進行中／待觸發／已失效；劇本失效就切換，不硬凹。
+  function scenarioBoard(bars, px) {
+    const info = window.__txoPattern?.scenarioInfo?.(bars, px);
+    if (!info) return '';
+    const stCol = st => st === '進行中' ? '#ff8a3d' : st === '已失效' ? '#888' : '#6c9cff';
+    return `<section class="sec" id="scenario-board"><h2>劇本看板（四套劇本・一套紀律）</h2>
+<p>型態是推演可能性、不是預言：<b>劇本可以很多套，紀律只能一套。</b>現價 <b class="num" style="font-size:18px">${n(info.close)}</b>（${info.date}${px && px !== bars[bars.length - 1].c ? '，即時價估算' : ''}），
+下面依現價自動判定哪套活著；<b>劇本失效就切換下一套、不硬凹</b>，停損／次數／虧損上限不隨劇本改變（下方今日紀律）。不改法人選擇權燈號，也不是買賣建議。</p>
+<div class="sigs">${info.scenarios.map(sc => `<div class="sig" style="border-top:4px solid ${sc.color}">
+<div><b style="color:${sc.color};font-size:17px">${sc.name}</b><span class="bd" style="color:${stCol(sc.status)};font-weight:800">${sc.status}</span></div>
+<p>觸發：<b class="num">${sc.triggerTxt}</b></p>
+<p>失效：<b class="g">${sc.invalidTxt}</b></p>
+<p>目標：<b class="r">${sc.targetTxt}</b></p>
+<p>${sc.note}</p></div>`).join('')}</div>
+<p class="muted">價位來源：A 起點／B 低點／ABC 目標帶來自 K 線頁艾略特 ABC 自動數浪（主觀、未驗證）；W 底頸線與目標來自自動型態偵測；右肩區／頸線來自頭肩右肩觀察（未確認）。細節與參數在 ② K 線頁。</p></section>`;
+  }
+
   async function render(el) {
     el.innerHTML = '<p class="empty">計算市場溫度中…</p>';
     const bars = await loadDaily();
@@ -238,6 +257,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     el.innerHTML = `<section class="hero"><h1>每日決策：${bt}（溫度 ${temp.toFixed(0)}）</h1>
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
+${scenarioBoard(useBars, livePx || L.c)}
 <section class="sec"><h2>市場溫度 ${temp.toFixed(1)} / 100</h2>
 <div class="meter" style="height:16px"><i style="width:${temp}%;background:${heatCol(temp)}"></i></div>
 <p class="muted">0–30 偏冷・30–45 偏空・45–60 中性拉扯・60–75 偏多・75–100 偏熱。分數高代表偏多/擁擠，不代表該追價。</p>
@@ -264,5 +284,5 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     if (el.querySelector('#disp')) disposition(el);
     if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
   } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();
