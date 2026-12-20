@@ -27,3 +27,4 @@
 ## 交接紀錄
 - 2026-12-20 Muse 建立本協議。Claude 下次開工請在此追加一列：日期、做了什麼、PR、未完成事項。
 - 2026-12-20 Muse 修群益後端 SKCOM 連不上：根因是 SKCOM 2.13.59 註冊後只有 CLSID、無 SKCOM.* ProgID，原程式用 ProgID 建立必失敗（WinError -2147221005）。改為 ProgID 優先、失敗走 comtypes GetModule(SKCOM.dll) 以 coclass+interface 建立（官方範例方式），SKCOM.dll 自動搜尋 C:\capital-api 等路徑或 config skcom_dll；GetStockBy*LONG 改帶 SKSTOCKLONG 結構；run_backend.bat 改 ASCII+CRLF（UTF-8 中文 bat 會閃退）。使用者已填帳密、後端可啟動，修正已同步到其電腦 backend，待使用者重開後端驗證 health 是否 connected/subscribed，尚未確認連上。
+- 2026-12-20 Muse 修群益登入代碼 2017（SK_WARNING_REGISTER_REPLYLIB_ONREPLYMESSAGE_FIRST）：PR #30 後 health 顯示登入失敗 2017，與帳密無關。根因是 GetEvents 的 sink 與連線物件未存變數保活、被 GC 回收，OnReplyMessage 等於沒掛；且等 3003 用 ready.wait 阻塞 COM 執行緒未抽送訊息。修正：登入前掛 reply（return -1）與 quote 事件、sink/連線保活、等 3003 期間與主迴圈用 PumpWaitingMessages、2017 錯誤提示註明與帳密無關。修正已同步使用者電腦 backend，待重開後端驗證 health，尚未確認連上。

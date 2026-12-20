@@ -280,7 +280,6 @@ class CapitalAdapter:
     def _run(self, uid, pwd):
         try:
             import comtypes.client
-            from comtypes import COMObject
         except Exception as e:  # noqa: BLE001
             self.store.set_status(state="error",
                                   detail=f"缺 comtypes/pywin32，請先 pip install comtypes pywin32（{e}）")
@@ -295,11 +294,15 @@ class CapitalAdapter:
 
         ready = threading.Event()
 
-        class ReplySink(COMObject):
+        # 事件 sink 用一般 class（capfutures 2.13.59 實測範例寫法）；
+        # 重點是 sink 與 GetEvents 連線物件都要存變數保活，否則被 GC
+        # 回收後事件就斷了，Login 會回 2017
+        # （SK_WARNING_REGISTER_REPLYLIB_ONREPLYMESSAGE_FIRST）。
+        class ReplySink:
             def OnReplyMessage(self, user_id, msg):
-                return -1  # 官方約定：回 -1 表示已確認
+                return -1  # comtypes 以回傳值對應輸出參數 sConfirmCode
 
-        class QuoteSink(COMObject):
+        class QuoteSink:
             def OnConnection(self, kind, code):
                 if code == 3003:  # SK_SUBJECT_CONNECTION_STOCKS_READY
                     ready.set()
@@ -315,17 +318,34 @@ class CapitalAdapter:
                 if q and q.get("code"):
                     store.put(q.pop("code"), q)
 
+        def pump():
+            # STA 下只用 comtypes PumpEvents 收不到連線事件（2.13.59 實測），
+            # 用 pythoncom.PumpWaitingMessages 抽送訊息。
+            try:
+                import pythoncom
+                pythoncom.PumpWaitingMessages()
+            except Exception:  # noqa: BLE001
+                comtypes.client.PumpWaitingMessages()
+
         try:
-            comtypes.client.GetEvents(reply, ReplySink())
-            comtypes.client.GetEvents(quote, QuoteSink())
+            # 順序不可換：登入前先掛 OnReplyMessage（return -1），
+            # 再掛 quote 事件，最後才 Login；sink 與連線物件保活到函式結束。
+            reply_sink, quote_sink = ReplySink(), QuoteSink()
+            reply_conn = comtypes.client.GetEvents(reply, reply_sink)
+            quote_conn = comtypes.client.GetEvents(quote, quote_sink)
             rc = center.SKCenterLib_Login(uid, pwd)
             if rc != 0:
-                store.set_status(state="error",
-                                 detail=f"群益登入失敗，代碼 {rc}（檢查帳密、憑證、API 同意書）")
+                hint = ("（2017=OnReplyMessage 事件未註冊，與帳密無關）" if rc == 2017
+                        else "（檢查帳密、憑證、API 同意書）")
+                store.set_status(state="error", detail=f"群益登入失敗，代碼 {rc}{hint}")
                 return
             store.set_status(state="logging_in", detail="已登入，建立行情連線中")
             quote.SKQuoteLib_EnterMonitorLONG()
-            if not ready.wait(30):
+            deadline = time.time() + 30
+            while not ready.is_set() and time.time() < deadline:
+                pump()  # 等 3003 期間也要抽送訊息，否則事件永遠進不來
+                time.sleep(0.05)
+            if not ready.is_set():
                 store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
                 return
             valid, invalid = [], []
@@ -341,8 +361,8 @@ class CapitalAdapter:
                 page += 1
             store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
                              detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else ""))
-            while True:  # COM 事件泵
-                comtypes.client.PumpWaitingMessages()
+            while True:  # COM 事件泵（reply_conn/quote_conn 保活中）
+                pump()
                 time.sleep(0.05)
         except Exception as e:  # noqa: BLE001
             store.set_status(state="error", detail=f"群益 API 例外：{e}")
