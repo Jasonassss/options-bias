@@ -527,6 +527,31 @@ def chips_day(cache, date):
     return out
 
 
+def margin_snapshot(dates):
+    """融資餘額（證交所 MI_MARGN 信用交易統計，上市）：最近一個有資料的交易日。
+    回 {d, amount_yi（融資金額億元）, prev_yi, chg_yi, units}；抓不到回 None，不編造。
+    供②K線頁融資四象限（鄭詩翰社團深挖，待驗證）。"""
+    import requests
+    for date in reversed(dates[-5:]):
+        try:
+            r = requests.get("https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
+                             params={"date": date.replace("-", ""), "selectType": "MS", "response": "json"},
+                             headers=UA, timeout=60)
+            j = r.json()
+            if j.get("stat") != "OK":
+                continue
+            for tbl in j.get("tables", []):
+                for row in tbl.get("data", []):
+                    if row and row[0].startswith("融資金額"):
+                        prev, today = num(row[4]) / 1e5, num(row[5]) / 1e5  # 仟元→億元
+                        return {"d": date, "amount_yi": round(today, 1), "prev_yi": round(prev, 1),
+                                "chg_yi": round(today - prev, 1), "source": "twse MI_MARGN"}
+            time.sleep(2.5)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  融資餘額 {date} 失敗：{ex}")
+    return None
+
+
 def chips_snapshot(cache, dates):
     """最近兩個交易日的盤後籌碼快訊（供前端算日增減）。"""
     return [chips_day(cache, d) for d in dates[-2:]] if dates else []
@@ -569,6 +594,12 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  盤後籌碼快訊失敗：{ex}")
         CH = []
+    print("融資餘額（證交所 MI_MARGN）")
+    try:
+        MG = margin_snapshot([x["d"] for x in K])
+    except Exception as ex:  # noqa: BLE001
+        print(f"  融資餘額失敗：{ex}")
+        MG = None
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -576,8 +607,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH,
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 
