@@ -156,11 +156,12 @@ ${kpi('k-ma', '20 日線', n(ma2[ma2.length - 1]), ma1[ma1.length - 1] > ma2[ma2
 <label>停損價<input id="p_stop" type="number" inputmode="numeric" value="${u - 100}"></label>
 <label>停利價<input id="p_target" type="number" inputmode="numeric" value="${u + 200}"></label></div>
 <label>口數<input id="p_qty" type="number" inputmode="numeric" min="1" value="1"></label>
+<label>保本停損提醒：獲利達幾點提醒把停損移到開倉價（0＝不用）<input id="p_be" type="number" inputmode="numeric" min="0" value="150"></label>
 <label>理由／備註<input id="p_note" maxlength="120" placeholder="例如：站回 20 日線、外資轉多"></label>
 <div class="calc" id="p_calc"></div>
 <button class="pri big">儲存計畫</button></form>
 <section class="sec"><h2>我的計畫（${plans.length}）</h2><div id="plist"></div><p class="muted">${Store.where()}。</p></section></div>`;
-    const read = () => ({ code: $('p_code').value, dir: +el.querySelector('[name=p_dir]:checked').value, entry: +$('p_entry').value, stop: +$('p_stop').value, target: +$('p_target').value, qty: Math.max(1, +$('p_qty').value || 1), note: $('p_note').value.trim() });
+    const read = () => ({ code: $('p_code').value, dir: +el.querySelector('[name=p_dir]:checked').value, entry: +$('p_entry').value, stop: +$('p_stop').value, target: +$('p_target').value, qty: Math.max(1, +$('p_qty').value || 1), bePts: Math.max(0, +($('p_be')?.value || 0)), note: $('p_note').value.trim() });
     const upd = () => {
       const f = read(), r = planCalc(f);
       $('p_calc').innerHTML = r.ok ? `<p>最多賠 <b class="g">${n(r.risk)} 點 ＝ ${n(r.rm)} 元</b>，目標賺 <b class="r">${n(r.rew)} 點 ＝ ${n(r.wm)} 元</b>。</p><p>風報比 1 : ${n(r.rr, 2)}　${r.rr >= 2 ? '賺的空間是賠的兩倍以上，不錯' : r.rr >= 1 ? '賺賠差不多，勝率要夠高才划算' : '可能賺的比可能賠的少，要想清楚'}。</p>` : `<p class="warn">${r.msg}</p>`;
@@ -181,14 +182,19 @@ ${kpi('k-ma', '20 日線', n(ma2[ma2.length - 1]), ma1[ma1.length - 1] > ma2[ma2
 <div class="ih"><b>${p.dir > 0 ? '做多' : '做空'} ${esc((FUT.find(f => f[0] === p.code) || FUT[0])[1])} × ${p.qty}</b><span class="bd ${c}">${st}</span></div>
 <p>進場 ${n(p.entry)}・停損 ${n(p.stop)}・停利 ${n(p.target)}　現價 ${n(u)}（離進場 ${s((u - p.entry) * p.dir)} 點）</p>
 <p class="muted">風險 ${n(r.rm)} 元・目標 ${n(r.wm)} 元・風報比 1:${n(r.rr, 2)}${p.note ? '・' + esc(p.note) : ''}</p>
-<div class="acts"><label class="chk"><input type="checkbox" data-show="${p.id}"${p.show ? ' checked' : ''}> 畫在 K 線上</label><button data-del="${p.id}">刪除</button></div></div>` }).join('') : '<p class="muted">還沒有計畫。</p>';
+${p.bePts ? `<p>${(u - p.entry) * p.dir >= p.bePts && (p.stop - p.entry) * p.dir < 0
+  ? `<b class="r">🔔 已獲利 ${n((u - p.entry) * p.dir)} 點（達保本門檻 ${n(p.bePts)} 點）：把停損移到開倉價 ${n(p.entry)}，這筆先立於不敗。</b>`
+  : (p.stop - p.entry) * p.dir >= 0 ? `<b>✓ 停損已在開倉價${p.stop === p.entry ? '' : '外側'}（保本狀態）</b>`
+  : `保本提醒：獲利達 <b class="num">${n(p.bePts)}</b> 點（價格到 <b class="num">${n(p.entry + p.bePts * p.dir)}</b>）時提醒移停損到開倉價 ${n(p.entry)}`}</p>` : ''}
+<div class="acts"><label class="chk"><input type="checkbox" data-show="${p.id}"${p.show ? ' checked' : ''}> 畫在 K 線上</label>${p.bePts && (p.stop - p.entry) * p.dir < 0 ? `<button data-be="${p.id}">停損移到開倉價（保本）</button>` : ''}<button data-del="${p.id}">刪除</button></div></div>` }).join('') : '<p class="muted">還沒有計畫。</p>';
     box.onclick = async e => {
       const d = e.target.closest('[data-del]'); if (d) { await Store.save('plans', plans.filter(p => p.id !== d.dataset.del)); plan(el) }
+      const be = e.target.closest('[data-be]'); if (be) { await Store.save('plans', plans.map(p => p.id === be.dataset.be ? { ...p, stop: p.entry } : p)); toast('停損已移到開倉價，保本'); plan(el) }
     };
     box.onchange = async e => { const c = e.target.closest('[data-show]'); if (c) { await Store.save('plans', plans.map(p => p.id === c.dataset.show ? { ...p, show: c.checked } : p)) } };
   }
   P.plan = { render: plan, tick: planList };
-  X['page-plan'] = ['交易計畫怎麼用', '<ul><li>先選做多或做空，填進場、停損、停利。</li><li>下面會即時算出：最多賠多少、目標賺多少、風報比。</li><li>存好的計畫會依現價顯示狀態（等待進場、到進場價附近、已觸停損、已達停利）。</li><li>勾「畫在 K 線上」，K 線圖會出現三條虛線。</li><li>這裡只是計畫，不會下單。</li></ul>'];
+  X['page-plan'] = ['交易計畫怎麼用', '<ul><li>先選做多或做空，填進場、停損、停利。</li><li>下面會即時算出：最多賠多少、目標賺多少、風報比。</li><li>存好的計畫會依現價顯示狀態（等待進場、到進場價附近、已觸停損、已達停利）；保本停損提醒：獲利達你設的門檻點數會跳提醒，按鈕一鍵把停損移到開倉價。</li><li>勾「畫在 K 線上」，K 線圖會出現三條虛線。</li><li>這裡只是計畫，不會下單。</li></ul>'];
 
   /* ================= ② 期貨籌碼 ================= */
   function futchip(el) {
