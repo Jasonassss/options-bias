@@ -1,4 +1,4 @@
-// 大區塊摺疊：每個 .sec / .hero 標題右邊加「隱藏／打開」按鈕，狀態存 localStorage。
+// 大區塊摺疊：每個 .sec / .hero / .lvbox（關鍵價位） 標題右邊加「隱藏／打開」按鈕，狀態存 localStorage。
 // 只改顯示，不改任何判斷邏輯。頁面重繪（innerHTML 換掉）後由 MutationObserver 重新套用。
 (() => {
   const KEY = 'txo.collapse.v1';
@@ -8,13 +8,13 @@
 
   const style = document.createElement('style');
   style.textContent = `
-.sec>h2,.hero>h1{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
+.sec>h2,.hero>h1,.lvbox>h2{display:flex;align-items:flex-start;gap:10px;justify-content:space-between}
 .collapse-btn{flex:none;min-height:40px;min-width:76px;padding:6px 12px;border-radius:999px;border:1px solid #8a6d1f;background:#3a3216;color:var(--yel);font-size:14px;font-weight:700;line-height:1.2}
 .collapse-btn:active{filter:brightness(1.3)}
-.sec.is-collapsed>:not(h2):not(.collapse-head),.hero.is-collapsed>:not(h1):not(.collapse-head){display:none!important}
-.sec:not(.is-collapsed)>.collapse-head>span,.hero:not(.is-collapsed)>.collapse-head>span{visibility:hidden}
+.sec.is-collapsed>:not(h2):not(.collapse-head),.hero.is-collapsed>:not(h1):not(.collapse-head),.lvbox.is-collapsed>:not(h2):not(.collapse-head){display:none!important}
+.sec:not(.is-collapsed)>.collapse-head>span,.hero:not(.is-collapsed)>.collapse-head>span,.lvbox:not(.is-collapsed)>.collapse-head>span{visibility:hidden}
 .collapse-head{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:19px;font-weight:700}
-.sec.is-collapsed>h2,.hero.is-collapsed>h1{margin-bottom:0}
+.sec.is-collapsed>h2,.hero.is-collapsed>h1,.lvbox.is-collapsed>h2{margin-bottom:0!important}
 .kchart-main{padding:8px 8px 4px}
 .kchart-main>h2{font-size:16px;margin:0 2px 4px}
 @media(max-width:640px){
@@ -44,7 +44,7 @@
 
   function enhance() {
     const seen = new Map();
-    document.querySelectorAll('.sec,.hero').forEach(el => {
+    document.querySelectorAll('.sec,.hero,.lvbox').forEach(el => {
       if (el.closest('#card')) return;              // 說明彈窗裡的不加
       let head = el.querySelector(':scope>h2,:scope>h1');
       if (!head) {

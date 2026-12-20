@@ -2,7 +2,8 @@
    ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、亞當理論第二次反射、可自訂關鍵價位與費氏時間窗） */
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
-  const MAS = [5, 10, 20, 60, 120, 240];
+  const MAS = [5, 10, 13, 20, 34, 55, 60, 89, 120, 240];
+  const FIB_MAS = [13, 34, 55, 89];   // 高🎡斐波那契均線組：55判多空、89判大方向/壓力
   // 每個指標的顏色都可自訂，存在這台裝置；33 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
   const COL_DEF = {
     ma5: '#ffff4d', ma10: '#ffa31a', ma20: '#80b2ff', ma60: '#be5eed', ma120: '#30b7e8', ma240: '#eeeeee',
@@ -1401,7 +1402,7 @@ ${vix ? kpi('k-cheng', '台指VIX恐慌指數', vix.vix.toFixed(2), `20日高 ${
         + '欄位留空就是用自動值。型態只是參考，不是買賣建議。'
       : '自動偵測：<b>目前無明確頭肩或雙頂／雙底型態</b>，不硬湊；頸線候選改用下方最近的波段低點。';
     const autoList = auto ? auto.levels.filter(x => Math.abs(x.distPct) <= 15).slice(0, 12) : [];
-    const autoHtml = auto ? `<div class="calc"><p><b style="color:#fff;font-size:17px">自動關鍵價位</b> <span class="muted">波段點群聚＋整數關卡＋均線／雲帶／布林／通道彙整；參考價位，不是買賣建議。</span></p><p>${patternTxt}</p>
+    const autoHtml = auto ? `<div class="calc lvbox" id="auto-key-levels"><h2 style="color:#fff;font-size:17px;margin:0 0 8px">自動關鍵價位 <span class="muted" style="font-size:13px;font-weight:400">波段點群聚＋整數關卡＋均線／雲帶／布林／通道彙整；參考價位，不是買賣建議。</span></h2><p>${patternTxt}</p>
 <div class="kpis">${autoList.map(x => kpi('k-pattern', `${x.type}・${x.label}`, n(x.p), `距現價 ${s(x.dist)} 點（${s(x.distPct, 1)}%）・${x.basis}`, x.type === '壓力' ? 'r' : 'g')).join('')}</div>
 <p class="muted">日 K 是台指期近月合約拼接，換月跳空可能讓舊波段價位失真；價位被突破／跌破後，支撐壓力角色會互換。</p></div>` : '';
     return `<section class="sec" id="pattern-ind"><h2>型態指標：50/200 日線・一目均衡・KD</h2>
@@ -2217,7 +2218,7 @@ ${all.length > st.n ? `<div class="seg"><span class="muted">往前看</span><inp
 ${head(ind)}
 </section>
 <div class="kpis">
-${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p) ? `價格在上面（${s(L.c - lastMA(p))}）` : `價格在下面（${s(L.c - lastMA(p))}）`, cls(L.c - lastMA(p)))).join('')}
+${on.map(p => kpi('k-ma2', `${FIB_MAS.includes(p) ? '斐波那契 ' : ''}${p} ${unit()}均線${p===55?'（多空）':p===89?'（大方向）':''}`, n(lastMA(p)), L.c >= lastMA(p) ? `價格在上面（${s(L.c - lastMA(p))}）` : `價格在下面（${s(L.c - lastMA(p))}）`, cls(L.c - lastMA(p)))).join('')}
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
 ${chengSection(ind)}
@@ -2275,8 +2276,9 @@ ${consolidationSection(ind)}
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
-<div class="seg"><span class="muted">均線</span>${MAS.map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}">${p}</button>`).join('')}
+<div class="seg"><span class="muted">均線</span>${[5,10,20,60,120,240].map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}">${p}</button>`).join('')}
 <button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COL.cost}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button></div>
+<div class="seg"><span class="muted">高🎡斐波那契均線</span>${FIB_MAS.map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}" aria-label="斐波那契 ${p} 日均線">${p}${p===55?' 多空':p===89?' 大方向':''}</button>`).join('')}<span class="muted">55 站上偏多／跌破偏空，89 是大方向與壓力</span></div>
 <div class="seg"><span class="muted">型態指標（日 K）</span>
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}" style="border-left:4px solid ${COL.spanA}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${COL.ma50}">50/200 日線</button>
@@ -2301,8 +2303,8 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="gaps" class="${pat.gaps ? 'on' : ''}" style="border-left:4px solid ${COL.gapUp}">缺口</button>
 <button data-pat="hsWatch" class="${pat.hsWatch ? 'on' : ''}" style="border-left:4px solid ${COL.rightShoulder}">右肩觀察</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
-<div class="lvbox">
-<div style="font-weight:800;font-size:18px;color:#fff">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</div>
+<div class="lvbox" id="k-key-levels">
+<h2 style="font-weight:800;font-size:18px;color:#fff;margin:0 0 8px">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</h2>
 ${autoCards}
 <div class="seg">
 <label>手動覆寫頸線 <input id="quickNeck" type="text" inputmode="decimal" placeholder="${eff?.neck ? '自動 ' + Math.round(eff.neck) : '例如 39300'}" value="${esc(cleanPrice(pat.neck))}" style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"></label>
