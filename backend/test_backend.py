@@ -296,6 +296,21 @@ class TestOpFlow(unittest.TestCase):
         tr.observe("C1", {"price": 101, "bid": 100, "ask": 101, "vol": 5}, t0)  # 量重置
         self.assertFalse(tr.snapshot(t0)["available"])
 
+    def test_login_2017_event_order_and_keepalive(self):
+        # 2017 回歸：登入前掛 OnReplyMessage return -1、sink/連線保活、
+        # 等 3003 期間 PumpWaitingMessages 抽送（COM 無法在 Linux 跑，驗原始碼順序）
+        import os as _os
+        src = open(_os.path.join(_os.path.dirname(__file__), "capital_adapter.py"),
+                   encoding="utf-8").read()
+        self.assertIn("def OnReplyMessage", src)
+        self.assertIn("return -1", src)
+        self.assertLess(src.index("reply_conn = comtypes.client.GetEvents(reply, reply_sink)"),
+                        src.index("SKCenterLib_Login(uid, pwd)"))
+        self.assertLess(src.index("quote_conn = comtypes.client.GetEvents(quote, quote_sink)"),
+                        src.index("SKCenterLib_Login(uid, pwd)"))
+        self.assertIn("PumpWaitingMessages", src)
+        self.assertNotIn("ready.wait(30)", src)
+
 
 if __name__ == "__main__":
     unittest.main()
