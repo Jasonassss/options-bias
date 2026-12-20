@@ -12,14 +12,17 @@
   2. pip install comtypes pywin32（位元數要與 SKCOM 元件一致，建議 64 位元）
   3. python server.py        # 或雙擊 run_backend.bat
   4. 網頁「⚙ 設定」後端網址填 http://127.0.0.1:8765
-     （手機要用：電腦與手機同網段，填 http://<電腦區網IP>:8765，
-      並把 config 的 host 改 0.0.0.0、務必設 token）
+     （手機在外面要用：電腦與手機裝 Tailscale 同帳號，config 的
+      hosts 填 ["127.0.0.1", "<電腦 Tailscale IP>"]，手機網址填
+      http://<電腦 Tailscale IP>:8765；只綁這兩個位址、不綁區網，
+      可設 "token_required": false 免密碼，只有自己 Tailscale
+      帳號下的裝置連得到。改用 0.0.0.0 則務必設 token）
 
 只用 Python 標準函式庫（群益轉接層除外），Linux 也能跑 mock/盤後模式測試。
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-bcsp-walls-quadrant"
+BACKEND_BUILD = "2026-12-21-tailscale-hosts"
 import json
 import os
 import re
@@ -49,7 +52,22 @@ def load_config(path):
         with open(path, encoding="utf-8") as f:
             cfg.update(json.load(f))
     cfg["token"] = os.environ.get("TXO_TOKEN", cfg["token"])
+    if cfg.get("token_required") is False:
+        cfg["token"] = ""  # 明確免密碼：只應搭配 hosts 只綁本機/Tailscale
     return cfg
+
+
+def bind_hosts(cfg):
+    """要綁的位址清單：config hosts（清單）優先，否則單一 host。去重保序。"""
+    hosts = cfg.get("hosts")
+    if not isinstance(hosts, list) or not hosts:
+        hosts = [cfg.get("host", "127.0.0.1")]
+    out = []
+    for h in hosts:
+        h = str(h).strip()
+        if h and h not in out:
+            out.append(h)
+    return out or ["127.0.0.1"]
 
 
 def read_json(path, default=None):
@@ -354,26 +372,45 @@ def main():
         except OSError:
             pass
     backend = Backend(cfg)
-    try:  # 先綁 port 再啟動 adapter：舊程序佔 port 時新程序直接退出，不會假裝重開成功
-        srv = ThreadingHTTPServer((cfg["host"], cfg["port"]), make_handler(backend))
-    except OSError as e:
-        print(f"[錯誤] 連接埠 {cfg['port']} 開不了（{e}）。"
+    # 先綁 port 再啟動 adapter：舊程序佔 port 時新程序直接退出，不會假裝重開成功。
+    # hosts 可同時綁本機＋Tailscale IP（不綁區網）；某個位址綁不了
+    # （例如 Tailscale 還沒連上）只警告，其餘照常服務，全部失敗才退出。
+    servers, errors = [], []
+    for host in bind_hosts(cfg):
+        try:
+            servers.append(ThreadingHTTPServer((host, cfg["port"]),
+                                               make_handler(backend)))
+        except OSError as e:
+            errors.append((host, e))
+    if not servers:
+        print(f"[錯誤] 連接埠 {cfg['port']} 開不了（{errors[0][1]}）。"
               "舊後端還在跑（health 會是舊版）；請關掉所有後端黑色視窗再雙擊一次。")
         return 1
+    for host, e in errors:
+        print(f"[警告] {host}:{cfg['port']} 綁不了（{e}），先跳過；"
+              "若是 Tailscale IP，確認 Tailscale 已連上後重開後端。")
     backend.start_adapter()
-    url = f"http://{cfg['host']}:{cfg['port']}"
-    print(f"後端啟動：{url}  mode={cfg['mode']} build={BACKEND_BUILD} pid={os.getpid()}")
+    urls = [f"http://{srv.server_address[0]}:{cfg['port']}" for srv in servers]
+    print(f"後端啟動：{'、'.join(urls)}  mode={cfg['mode']} "
+          f"build={BACKEND_BUILD} pid={os.getpid()}")
     print(f"群益狀態：{backend.store.status['detail']}")
-    print(f"狀態頁：{url}/api/health")
-    print("網頁「⚙ 設定」後端網址填上面這個網址；Ctrl+C 結束。")
+    print(f"狀態頁：{urls[0]}/api/health")
+    print("網頁「⚙ 設定」後端網址填上面其中一個網址；Ctrl+C 結束。")
     if a.open:
         import threading
         import webbrowser
-        threading.Timer(1.0, webbrowser.open, args=(url + "/api/health",)).start()
+        threading.Timer(1.0, webbrowser.open, args=(urls[0] + "/api/health",)).start()
+    import threading
+    for srv in servers[1:]:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        srv.serve_forever()
+        servers[0].serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        for srv in servers:
+            srv.shutdown()
+            srv.server_close()
     return 0
 
 

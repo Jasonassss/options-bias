@@ -195,6 +195,25 @@ class TestHttp(unittest.TestCase):
         cfg.update({"capital_id": "", "capital_password": ""})
         self.assertEqual(srv.config_problems(cfg, "/nonexistent/config.json"), [])
 
+    def test_bind_hosts_and_token_not_required(self):
+        self.assertEqual(srv.bind_hosts({"host": "127.0.0.1"}), ["127.0.0.1"])
+        self.assertEqual(
+            srv.bind_hosts({"hosts": ["127.0.0.1", "100.68.142.113", "127.0.0.1"]}),
+            ["127.0.0.1", "100.68.142.113"])
+        self.assertEqual(srv.bind_hosts({"hosts": [], "host": "127.0.0.1"}),
+                         ["127.0.0.1"])
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                         encoding="utf-8") as f:
+            json.dump({"token": "secret", "token_required": False,
+                       "hosts": ["127.0.0.1", "100.68.142.113"]}, f)
+            path = f.name
+        try:
+            cfg = srv.load_config(path)
+            self.assertEqual(cfg["token"], "")  # 明確免密碼時 token 不生效
+        finally:
+            os.remove(path)
+
     def test_config_example_has_no_secrets(self):
         ex = json.load(open(os.path.join(srv.HERE, "config.example.json"),
                             encoding="utf-8"))
