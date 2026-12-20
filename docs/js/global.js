@@ -80,7 +80,7 @@ ${vixBanner(label, v)}
     if (D.err) { el.innerHTML = '<p class="empty">外圍指標資料暫缺（產生器還沒跑出 global.json），其他分頁不受影響。</p>'; return }
     const tx = D.tx;
     const vx = D.vx_fut;
-    el.innerHTML = `<section class="hero"><h1>富台・摩台・VIX・夜盤</h1>
+    el.innerHTML = `<section class="hero"><h1>富台・摩台・費半・VIX・夜盤</h1>
 <p>外資在海外交易的台股期貨（富台、摩台）、市場恐慌程度（台股 VIX、美國 VIX 與 VIX 期貨），加上台指期日盤/夜盤價差。這些是「隔夜情緒」指標：台股休市時海外先動，隔天開盤常往那個方向跳。</p></section>
 ${ovBanner()}
 
@@ -99,12 +99,20 @@ ${tx ? `<div class="lvgrid">
       : '<p class="muted">日/夜盤資料暫缺。</p>'}
 </section>
 
-<section class="sec"><h2>海外台股期貨 <small class="muted">看外資動向</small></h2>
+<section class="sec"><h2>海外台股期貨與費半 <small class="muted">看外資動向與半導體領先指標</small></h2>
 <div class="lvgrid">
 ${quoteCard('富台指（SGX 富時台灣期貨）', D.ftse_tw, '新加坡交易的富時台灣指數期貨，外資避險與布局台股的主要海外工具；台股休市時它先反映外資態度。')}
 ${quoteCard('摩台指（HKEX MSCI 台灣期貨）', D.msci_tw, '港交所的 MSCI 台灣(美元)指數期貨，結算價；夜盤收盤看隔夜外資情緒。')}
+${quoteCard('費半（費城半導體指數 SOX）', D.sox, '美國半導體股指數，台積電 ADR、輝達、博通都在裡面。費半大漲的隔天，台股半導體族群通常跟著開高；費半大跌，台積電與半導體權值股容易被拖累。跟燈號對照：燈號偏多但費半連跌，半導體權重高的台股要打折看；燈號偏空但費半強彈，隔天可能有半導體帶頭的反彈。')}
 </div>
-<p class="muted">富台/摩台跟台指期方向不一致時（例如夜盤台指漲、富台跌），隔天開盤容易拉扯，先看誰的成交量大。資料：${esc(D.ftse_tw?.source || 'TradingView 延遲行情')}；${esc(D.msci_tw?.source || '港交所每日報告')}。</p></section>
+<p class="muted">富台/摩台跟台指期方向不一致時（例如夜盤台指漲、富台跌），隔天開盤容易拉扯，先看誰的成交量大。資料：${esc(D.ftse_tw?.source || 'TradingView 延遲行情')}；${esc(D.msci_tw?.source || '港交所每日報告')}；${esc(D.sox?.source || 'TradingView 延遲行情 NASDAQ:SOX')}。</p></section>
+
+<section class="sec"><h2>各指數期貨 <small class="muted">隔夜情緒・開盤跳空預判（延遲行情）</small></h2>
+<div class="lvgrid">${(D.futures || []).map(f => quoteCard(
+      `${esc(f.label)}（${esc(f.market)}）`, f.price ? f : null,
+      f.note || '期貨幾乎全天交易，台股休市時先反映全球情緒；美股期貨大漲/大跌的隔天，台股開盤通常同方向跳空，科技股權重高時那斯達克期貨影響最大。')).join('')}
+</div>
+<p class="muted">台指期、富台期、摩台期、VIX 期貨在上方各區。看盤順序建議：先看那斯達克/S&P 期貨方向，再看費半與富台/摩台，最後對照台指期夜盤價差與法人燈號；方向一致時跳空較可信，互相矛盾時開盤容易拉扯。</p></section>
 
 ${vixCard('台股 VIX（臺指選擇權波動率指數）', D.tw_vix,
       '台股 VIX 是用台指選擇權價格算出的恐慌程度：越高代表大家越怕、權利金越貴。衝到歷史高百分位常對應股市底部區（恐慌極端後賣壓衰竭），壓到低百分位常是高檔過度樂觀。跟 options-bias 燈號對照：燈號偏多但 VIX 在頂部訊號區，要小心追高；燈號偏空但 VIX 進底部訊號區，可能是最後一段恐慌。')}
