@@ -437,6 +437,101 @@ def write_if_changed(fn, obj):
     return True
 
 
+def _parse_large(text):
+    """期交所選擇權大額交易人表 HTML：取「所有契約」列（買權、賣權各一列）。
+    欄位：前五大買方(特定)、%、前十大買方(特定)、%、前五大賣方(特定)、%、前十大賣方(特定)、%、全市場。
+    淨留倉定義（本站）：前十大買方 − 前十大賣方；特定法人同理用括號內數字。"""
+    out = []
+    for row in re.findall(r"<tr[^>]*>(.*?)</tr>", text, re.S | re.I):
+        cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", c)).strip()
+                 for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", row, re.S | re.I)]
+        cells = [c for c in cells if c]
+        if len(cells) >= 9 and cells[0] == "所有 契約":
+            def pair(s):
+                m = re.findall(r"[\d,]+", s)
+                return (int(m[0].replace(",", "")), int(m[1].replace(",", ""))) if len(m) >= 2 else (None, None)
+            b10, b10s = pair(cells[3]); s10, s10s = pair(cells[7])
+            if None not in (b10, s10, b10s, s10s):
+                out.append({"top10_net": b10 - s10, "spec_net": b10s - s10s,
+                            "top10_buy": b10, "top10_sell": s10, "total_oi": intish(num(cells[-1]))})
+    return out  # [買權, 賣權]
+
+
+def chips_day(cache, date):
+    """單日盤後籌碼快訊：三大法人現貨買賣超（證交所 BFI82U）、選擇權最大未平倉履約價與
+    近月 PCR（期交所選擇權行情彙總，排除當日到期契約）、十大交易人/特定法人淨留倉
+    （期交所大額交易人表）。抓不到的欄位回 None，不編造；結果快取 cache/chips_YYYYMMDD.json。"""
+    fn = os.path.join(cache, f"chips_{date.replace('-', '')}.json")
+    if os.path.exists(fn):
+        try:
+            return json.load(open(fn, encoding="utf-8"))
+        except ValueError:
+            pass
+    import requests
+    out = {"d": date, "spot": None, "maxoi": None, "pcr_near": None, "near_code": None, "large": None}
+    # 三大法人現貨（上市；自營商＝自行買賣＋避險）
+    try:
+        r = requests.get("https://www.twse.com.tw/rwd/zh/fund/BFI82U",
+                         params={"response": "json", "dayDate": date.replace("-", ""), "type": "day"},
+                         headers=UA, timeout=60)
+        j = r.json()
+        if j.get("stat") == "OK" and j.get("date") == date.replace("-", ""):
+            v = {row[0]: num(row[3]) / 1e8 for row in j["data"]}  # 億元
+            dealer = sum(x for k, x in v.items() if k.startswith("自營商"))
+            out["spot"] = {"dealer": round(dealer, 1), "trust": round(v.get("投信", 0), 1),
+                           "foreign": round(v.get("外資及陸資(不含外資自營商)", 0) + v.get("外資自營商", 0), 1),
+                           "total": round(v.get("合計", 0), 1)}
+        time.sleep(2.5)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  三大法人現貨 {date} 失敗：{ex}")
+    # 選擇權行情彙總：最大未平倉履約價（全契約合計，排除當日到期）＋近月（最近月選）PCR
+    t = post("/cht/3/optDataDown", {"down_type": "1", "commodity_id": "TXO", "commodity_id2": "",
+                                    "queryStartDate": date.replace("-", "/"), "queryEndDate": date.replace("-", "/")})
+    if t:
+        rows, H = rows_of(t)
+        c_exp = next((i for h, i in H.items() if "到期日" in h), None)
+        if c_exp is not None and "未沖銷契約數" in H:
+            agg, per = {}, {}
+            for r in rows:
+                if len(r) < len(H) - 1 or r[H["交易時段"]].strip() != "一般":
+                    continue
+                if r[c_exp].strip() <= date.replace("-", ""):
+                    continue  # 當日到期已結算，不計（與期交所 PCR/大額表口徑一致）
+                cp = 0 if "買" in r[H["買賣權"]] else 1
+                oi = num(r[H["未沖銷契約數"]]) or 0
+                agg.setdefault(num(r[H["履約價"]]), [0, 0])[cp] += oi
+                per.setdefault(r[H["到期月份(週別)"]].strip(), [0, 0])[cp] += oi
+            if agg:
+                mc = max(agg.items(), key=lambda x: x[1][0]); mp = max(agg.items(), key=lambda x: x[1][1])
+                out["maxoi"] = {"call": {"k": intish(mc[0]), "oi": int(mc[1][0])},
+                                "put": {"k": intish(mp[0]), "oi": int(mp[1][1])}}
+                near = min((e for e in per if re.fullmatch(r"\d{6}", e)), default=None)
+                if near and per[near][0]:
+                    out["near_code"] = near
+                    out["pcr_near"] = round(per[near][1] / per[near][0], 3)
+    # 大額交易人（所有契約）
+    try:
+        r = requests.post(f"{BASE}/cht/3/largeTraderOptQry",
+                          data={"queryDate": date.replace("-", "/"), "contractId": "TXO"},
+                          headers=UA, timeout=60)
+        lt = _parse_large(r.content.decode("utf-8", errors="ignore"))
+        if len(lt) >= 2:
+            out["large"] = {"call": lt[0], "put": lt[1]}
+        time.sleep(1.2)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  大額交易人 {date} 失敗：{ex}")
+    if out["spot"] or out["maxoi"] or out["large"]:
+        os.makedirs(cache, exist_ok=True)
+        with open(fn, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False)
+    return out
+
+
+def chips_snapshot(cache, dates):
+    """最近兩個交易日的盤後籌碼快訊（供前端算日增減）。"""
+    return [chips_day(cache, d) for d in dates[-2:]] if dates else []
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=400)
@@ -468,6 +563,12 @@ def main():
         print(f"  上市成交金額失敗：{ex}")
         TO = []
     O = opt_oi(a.cache)
+    print("盤後籌碼快訊（三大法人現貨/最大OI/近月PCR/十大交易人）")
+    try:
+        CH = chips_snapshot(a.cache, [x["d"] for x in K])
+    except Exception as ex:  # noqa: BLE001
+        print(f"  盤後籌碼快訊失敗：{ex}")
+        CH = []
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -475,8 +576,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO,
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 
