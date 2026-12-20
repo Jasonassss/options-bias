@@ -1535,6 +1535,129 @@ ${kpi('k-turn', '測壓次數（近10日）', v.tests.length + ' 次不過', `�
 <b>只能當降部位警戒、不能當做空訊號</b>，已列⑦準確度✗不行。突破10日高（測壓通過）188次20日均 <b class="r">+2.15%</b>勝率68%，那邊才有區分。
 每日狀態存本機供08:35驗證主張對錯；不改燈號、不是買賣建議。</p></section>`;
   }
+  // Abby空軍守則（來源 @abby.crycry，2026-12-20）：獨立標註卡，不混入現有指標、不改燈號。
+  // 1) 低流動性掃盤警示：夜盤60分K掃破前10根前高/前低≥0.12%後，同根或下一根收盤猴回區間內
+  //    ＝掃流動性（假突破/假跌破）；午夜12點前不追、等12點後確認；真恐慌拋售不會只到午夜
+  //    （12點後仍收在區間外＝真突破/真跌破確認，掃盤假設失效）。
+  // 2) 動能Tempo：1H/4H/1D方向（收盤 vs 20期均線）一致性＋漲跌速度（ROC）強弱；
+  //    動能太強逆勢危險、大壓力區上下刷警示。
+  // 3) 保本出場紀律：連結交易計畫既有保本停損提醒。
+  function abbyInfo(daily, raw5m) {
+    const b60 = bars60From5m(raw5m);
+    if (b60.length < 40) return null;
+    const med = a => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null };
+    // 同時段夜盤量中位數（量縮基準；排除事件當晚避免自己污染基準）
+    const hourVols = {};
+    for (const b of b60) if (b.night) (hourVols[b.t.slice(11, 13)] ||= []).push(b);
+    const events = [], lastEv = {};
+    for (let i = 10; i < b60.length - 1; i++) {
+      const b = b60[i]; if (!b.night) continue;
+      const prior = b60.slice(i - 10, i);
+      const ph = Math.max(...prior.map(x => x.h)), pl = Math.min(...prior.map(x => x.l));
+      for (const [dir, lvl, exc] of [[1, ph, b.h / ph - 1], [-1, pl, 1 - b.l / pl]]) {
+        if (exc < 0.0012) continue;
+        const inside = c => dir > 0 ? c < lvl : c > lvl;
+        const recI = inside(b.c) ? i : inside(b60[i + 1].c) ? i + 1 : null;
+        if (recI == null || i - (lastEv[dir] ?? -99) <= 3) continue;
+        lastEv[dir] = i;
+        const hour = +b.t.slice(11, 13);
+        const peers = (hourVols[b.t.slice(11, 13)] || []).filter(x => x.sess !== b.sess).map(x => x.v);
+        const volRatio = peers.length >= 5 ? b.v / med(peers) : null;
+        const entry = b60[recI].c, fade = -dir;
+        const fwd = k => recI + k < b60.length ? fade * (b60[recI + k].c / entry - 1) * 100 : null;
+        let sessClose = null;
+        for (let j = recI; j < b60.length && b60[j].sess === b.sess && b60[j].night; j++) sessClose = b60[j].c;
+        // 午夜確認：同晚12點後是否又收回區間外（掃盤假設失效＝真突破/真跌破）
+        const post = b60.filter(x => x.sess === b.sess && x.night && +x.t.slice(11, 13) < 5);
+        const reconfirmed = post.length ? dir * (post[post.length - 1].c - lvl) > 0 : null;
+        events.push({ i, t: b.t, sess: b.sess, dir, lvl, exc: exc * 100, pre: hour >= 15,
+                      volRatio, lowVol: volRatio != null && volRatio <= 0.8, entry,
+                      f4: fwd(4), f12: fwd(12),
+                      fsess: sessClose ? fade * (sessClose / entry - 1) * 100 : null, reconfirmed });
+      }
+    }
+    const stat = evs => {
+      const g = k => { const v = evs.map(e => e[k]).filter(x => x != null);
+        return v.length ? { n: v.length, win: v.filter(x => x > 0).length / v.length * 100,
+                            avg: v.reduce((a, x) => a + x, 0) / v.length } : null };
+      return { n: evs.length, f4: g('f4'), f12: g('f12'), fsess: g('fsess') };
+    };
+    // Tempo：三週期方向＋速度
+    const smaLast = (C, p) => C.length >= p ? C.slice(-p).reduce((a, x) => a + x, 0) / p : null;
+    const tempoOf = (bars, rocK, label) => {
+      const C = bars.map(b => b.c), L = bars[bars.length - 1], ma = smaLast(C, 20);
+      if (!L || ma == null || C.length <= rocK) return { label, ok: false };
+      return { label, ok: true, t: L.t, close: L.c, ma, dir: L.c > ma ? 1 : L.c < ma ? -1 : 0,
+               roc: (L.c / C[C.length - 1 - rocK] - 1) * 100 };
+    };
+    const b4 = bars4From60(b60);
+    const t1 = tempoOf(b60, 6, '1H'), t4 = tempoOf(b4, 3, '4H'), tD = tempoOf(daily, 5, '1D');
+    const rocs = [];
+    for (let i = 6; i < b60.length; i++) rocs.push(Math.abs(b60[i].c / b60[i - 6].c - 1) * 100);
+    rocs.sort((a, b) => a - b);
+    const strongThr = rocs.length ? rocs[Math.floor(rocs.length * 2 / 3)] : null;
+    const strong = t1.ok && strongThr != null && Math.abs(t1.roc) >= strongThr;
+    const dirs = [t1, t4, tD].filter(x => x.ok).map(x => x.dir);
+    const aligned = dirs.length === 3 && dirs.every(d => d === dirs[0] && d !== 0);
+    // 上下刷：近12根60分收盤穿越20均線次數≥3，或近壓力（前20根高點0.5%內）反覆掃高回收
+    const C60 = b60.map(b => b.c);
+    let flips = 0, prevSign = 0;
+    for (let i = Math.max(19, b60.length - 12); i < b60.length; i++) {
+      const ma = C60.slice(i - 19, i + 1).reduce((a, x) => a + x, 0) / 20;
+      const sg = Math.sign(C60[i] - ma);
+      if (prevSign && sg && sg !== prevSign) flips++;
+      if (sg) prevSign = sg;
+    }
+    const last = b60[b60.length - 1];
+    const prior10 = b60.slice(-11, -1);
+    const watch = { ph: Math.max(...prior10.map(x => x.h)), pl: Math.min(...prior10.map(x => x.l)) };
+    const nearRes = last.c >= watch.ph * 0.995;
+    const lastSess = [...b60].reverse().find(b => b.night)?.sess;
+    const sessEvents = events.filter(e => e.sess === lastSess);
+    return { b60, events, statAll: stat(events), statPre: stat(events.filter(e => e.pre)),
+             statLow: stat(events.filter(e => e.lowVol)), tempo: [t1, t4, tD], aligned, strong,
+             strongThr, flips, whipsaw: flips >= 3, watch, nearRes, last, lastSess, sessEvents };
+  }
+  function abbySection(ind) {
+    const a = abbyInfo(ind.bars, cacheD.m5?.bars);
+    if (!a) return '';
+    // 記錄掃盤事件＋Tempo狀態供每日08:35驗證（事件以時間去重，保留200筆）
+    try {
+      const log = ld('txo.abbylog', []);
+      const seen = new Set(log.filter(x => x.t).map(x => x.t + x.dir));
+      for (const e of a.events) if (!seen.has(e.t + e.dir))
+        log.push({ t: e.t, sess: e.sess, dir: e.dir, lvl: e.lvl, exc: +e.exc.toFixed(2), pre: e.pre,
+                   lowVol: e.lowVol, volRatio: e.volRatio ? +e.volRatio.toFixed(2) : null, entry: e.entry });
+      const day = a.lastSess, di = log.findIndex(x => x.tempoDay === day);
+      const trec = { tempoDay: day, dirs: a.tempo.map(x => x.ok ? x.dir : 0), aligned: a.aligned,
+                     strong: a.strong, roc1h: a.tempo[0].ok ? +a.tempo[0].roc.toFixed(2) : null, close: a.last.c };
+      if (di >= 0) log[di] = trec; else log.push(trec);
+      sv('txo.abbylog', log.slice(-200));
+    } catch (e) {}
+    const dirTxt = d => d > 0 ? '<b class="r">偏多</b>' : d < 0 ? '<b class="g">偏空</b>' : '中性';
+    const tempoRows = a.tempo.map(x => x.ok
+      ? `<div class="sig"><div><b style="font-size:17px">${x.label}</b><span class="bd">${x.t} 收 ${n(x.close)}</span></div>
+<p>方向 ${dirTxt(x.dir)}（20期均線 ${n(x.ma)}，現價 ${s(x.close - x.ma)} 點）・速度 <b class="${cls(x.roc)}">${s(x.roc, 2)}%</b>${x.label === '1H' ? '／6小時' : x.label === '4H' ? '／12小時' : '／5日'}</p></div>`
+      : `<div class="sig"><div><b>${x.label}</b><span class="bd">資料不足</span></div></div>`).join('');
+    const statTxt = (label, st) => st.n
+      ? `${label} <b class="num">${st.n}</b> 次${st.f4 ? `，回收後4根60分反向勝率 <b class="num">${st.f4.win.toFixed(0)}%</b>、平均 <b class="${cls(st.f4.avg)}">${s(st.f4.avg, 2)}%</b>` : ''}${st.fsess ? `，到夜盤收盤勝率 <b class="num">${st.fsess.win.toFixed(0)}%</b>、平均 <b class="${cls(st.fsess.avg)}">${s(st.fsess.avg, 2)}%</b>` : ''}`
+      : `${label} 0 次`;
+    const evRows = a.events.slice(-6).reverse().map(e =>
+      `<li>${e.t} ${e.dir > 0 ? '<b class="r">掃高</b>' : '<b class="g">掃低</b>'} ${n(e.lvl)}（掃出 ${e.exc.toFixed(2)}%）${e.pre ? '・午夜前' : '・午夜後'}${e.lowVol ? '・量縮' : ''}，回收價 ${n(e.entry)}；後4根 ${e.f4 == null ? '待結算' : `<b class="${cls(e.f4)}">${s(e.f4, 2)}%</b>`}、夜盤收盤 ${e.fsess == null ? '待結算' : `<b class="${cls(e.fsess)}">${s(e.fsess, 2)}%</b>`}${e.reconfirmed == null ? '' : e.reconfirmed ? '・<b>12點後仍在區間外＝真突破確認，掃盤假設失效</b>' : '・12點後守在區間內，掃盤回收成立'}</li>`).join('');
+    const sessVerdict = a.sessEvents.length
+      ? a.sessEvents.map(e => `${e.t.slice(11)} ${e.dir > 0 ? '掃高' : '掃低'} ${n(e.lvl)} 後猴回 ${n(e.entry)}${e.reconfirmed ? '，但12點後價格又站回區間外——這次不是假突破，是真突破，別逆勢摸頭/摸底' : e.reconfirmed === false ? '，12點後守在區間內，掃流動性成立，午夜前追的那邊被掃' : '，等12點後確認：守在區間內才是掃盤，站回區間外就是真突破'}`).join('；')
+      : `最近夜盤（${a.lastSess}）無掃破回收事件。盯前高 <b class="num">${n(a.watch.ph)}</b>／前低 <b class="num">${n(a.watch.pl)}</b>（前10根60分）：午夜前單向掃破又快速猴回＝掃流動性不追；掃破後收在區間外、12點後還守得住＝真突破才跟。`;
+    return `<section class="sec" id="abby-ind"><h2>Abby空軍守則（來源 @abby.crycry）</h2>
+<p class="muted">獨立標註卡：只用台指期60分/4小時/日K判讀，不混入現有指標、不改法人燈號、不是買賣建議。</p>
+<p><b>① 低流動性掃盤警示。</b>白話：夜盤人少、量縮時，價格常被單向掃破前高/前低去觸發停損，然後快速猴回原區間——那是掃流動性，不是真突破。<b>午夜12點前的假突破/假跌破不追，等12點後確認</b>；真恐慌拋售不會只到午夜，12點後還收在區間外、越跌越深，才是真的。</p>
+<p>${sessVerdict}</p>
+<p>回測（60分K ${a.b60[0].t} 起、夜盤掃破前10根高低≥0.12%且同根/下一根回收）：${statTxt('全部', a.statAll)}；${statTxt('午夜前', a.statPre)}；${statTxt('量縮（同時段量≤中位數0.8倍）', a.statLow)}。勝率過半但平均接近0＝小贏多次、偶爾被真突破碾一次，所以只當「不追」警示、不能當逆勢進場訊號，見⑦準確度。</p>
+<ul class="cmp-why">${evRows}</ul>
+<p><b>② 動能Tempo判讀。</b>三週期方向${a.aligned ? `<b>一致（${dirTxt(a.tempo[0].dir)}）</b>，順勢那邊勝率較高、逆勢要更小心` : '<b>不一致</b>，短中線打架，縮小部位等一邊確認'}；1H速度 ${a.tempo[0].ok ? `<b class="${cls(a.tempo[0].roc)}">${s(a.tempo[0].roc, 2)}%/6小時</b>` : '–'}${a.strong ? `，<b>已達強動能區（歷史前1/3，門檻 ${a.strongThr.toFixed(2)}%）：動能太強時逆勢危險，回測逆勢勝率僅約40%、平均為負，不要摸頭摸底</b>` : `（強動能門檻 ${a.strongThr ? a.strongThr.toFixed(2) : '–'}%/6小時，未達）`}。${a.whipsaw ? `<b>⚠️ 上下刷警示：近12根60分收盤穿越20均線 ${a.flips} 次${a.nearRes ? '、且貼近前高壓力區' : ''}，大壓力區上下刷最容易兩邊停損，先等方向出來。</b>` : `上下刷檢核：近12根穿越20均線 ${a.flips} 次，未達上下刷警示（≥3次）。`}</p>
+<div class="sigs">${tempoRows}</div>
+<p><b>③ 保本出場紀律。</b>進場後先求不敗：獲利達門檻就把停損移到開倉價，剩下的是市場給的。用既有<a href="#plan">交易計畫頁保本停損提醒</a>（預設獲利150點提醒、一鍵移停損到開倉價），不要用感覺凹單。</p>
+<p class="muted">規則寫死：掃盤＝夜盤60分掃破前10根高低≥0.12%、同根或下一根收盤回區間內，同方向3根內不重複計；量縮＝該根量≤同時段歷史中位數0.8倍；Tempo方向＝收盤 vs 20期均線，速度＝1H看6小時/4H看12小時/1D看5日漲跌幅。事件與Tempo狀態存本機 txo.abbylog，每日08:35驗證掃盤後4/12根與夜盤收盤走勢、12點確認對錯。</p></section>`;
+  }
   function mtfSection(ind) {
     const info = multiTfInfo(ind.bars, cacheD.m5?.bars);
     if (!info) return '';
@@ -1666,7 +1789,7 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     const needM = !['D', 'W', 'M'].includes(st.tf);
     if (!cacheD.d && cacheD.d !== false) { el.innerHTML = '<p class="empty">載入 K 線中…</p>'; await load('d') }
     if (needM && !cacheD.m5 && cacheD.m5 !== false) { el.innerHTML = '<p class="empty">載入分 K 中…</p>'; await load('m5') }
-    if (!needM && volCfg.mtfOn && !cacheD.m5 && cacheD.m5 !== false) await load('m5');
+    if (!needM && !cacheD.m5 && cacheD.m5 !== false) await load('m5'); // 多週期/4小時/Abby卡都要60分資料
     const all = bars();
     if (!all.length) {
       el.innerHTML = head() + `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`; bind(el); return;
@@ -1704,6 +1827,7 @@ ${volCfg.on || volCfg.macdOn ? volMacdSection(ind) : ''}
 ${volCfg.mtfOn ? mtfSection(ind) : ''}
 ${hs4Section(ind)}
 ${turnSection(ind)}
+${abbySection(ind)}
 ${consolidationSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
@@ -2293,7 +2417,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, turnInfo, turnSection, wChecklist };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, turnInfo, turnSection, wChecklist, abbyInfo, abbySection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
@@ -2303,6 +2427,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-turn': ['轉折判讀怎麼看', '<ul><li><b>5MA</b>＝最近5天收盤平均，短線成本線。</li><li><b>扣抵</b>＝明天5MA會扣掉哪一天的舊收盤；明日收盤高於扣抵值，5MA續往上，低於它就轉下（扣抵扭轉）。</li><li><b>空方轉折確認</b>要跌破5MA＋扣抵扭轉同時成立；只成立一個是警戒。</li><li><b>不過高長上引線</b>：高點沒過前5日高、上引線又長，代表上方賣壓；<b>測壓</b>是碰近10日高點壓力收不上去的次數，3次不過列警戒、收盤站上壓力轉強。</li><li>回測三條空方規則反而偏漲，只能降部位警戒、不能做空，見⑦準確度。</li></ul>'],
+    'k-abby': ['Abby空軍守則怎麼看', '<ul><li><b>掃盤</b>：夜盤量縮時價格掃破前高/前低又快速猴回區間，是掃停損流動性；午夜12點前不追假突破，等12點後還守在區間外才算真突破。</li><li><b>Tempo</b>：1H/4H/1D方向一致＋速度強＝順勢，逆勢危險；大壓力區上下刷先等方向。</li><li><b>保本</b>：獲利達門檻把停損移到開倉價，交易計畫頁有提醒與一鍵按鈕。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
