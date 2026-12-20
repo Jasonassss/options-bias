@@ -1221,7 +1221,7 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
       const sess = night && hm < base ? new Date((x[0] + 480 - 24 * 60) * 60000).toISOString().slice(0, 10) : t.slice(0, 10);
       const key = sess + (night ? 'N' : 'D') + Math.floor(mins / 60);
       const g = groups.get(key);
-      if (!g) groups.set(key, { t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], night });
+      if (!g) groups.set(key, { t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], night, sess });
       else { g.h = Math.max(g.h, x[2]); g.l = Math.min(g.l, x[3]); g.c = x[4]; g.v += x[5] }
     }
     return [...groups.values()];
@@ -1291,6 +1291,84 @@ ${chart}
 <label>金額參考線（億元）<input id="volAmtYi" type="number" inputmode="numeric" min="0" step="500" value="${volCfg.amtYi}"></label>
 </div><div class="seg"><button type="submit" class="pri">套用門檻</button><span class="muted">存在這台裝置；開關在上方「量價/MACD」。</span></div></form>
 </section>`;
+  }
+
+  // 秋爸幣圈手法移植：60分K合成4小時K（日盤08:45起、夜盤15:00起，每4根60分合成1根，
+  // 場次尾巴不足4根的殘根照樣顯示並標根數），自動偵測頭肩底/頂與頸線回測確認。
+  function bars4From60(b60) {
+    const groups = new Map();
+    for (const b of b60) {
+      const key = (b.sess || b.t.slice(0, 10)) + (b.night ? 'N' : 'D');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(b);
+    }
+    const out = [];
+    for (const arr of groups.values()) for (let i = 0; i < arr.length; i += 4) {
+      const ch = arr.slice(i, i + 4);
+      out.push({ t: ch[0].t, o: ch[0].o, h: Math.max(...ch.map(x => x.h)), l: Math.min(...ch.map(x => x.l)),
+                 c: ch[ch.length - 1].c, v: ch.reduce((a, x) => a + x.v, 0), n60: ch.length, night: ch[0].night });
+    }
+    return out;
+  }
+  function hs4Info(raw5m) {
+    const b4 = bars4From60(bars60From5m(raw5m));
+    if (b4.length < 30) return { b4, pat: null, insufficient: true };
+    const alt = swingPoints(b4, 2), lastI = b4.length - 1, L = b4[lastI];
+    let pat = null;
+    for (let k = alt.length - 5; k >= 0 && !pat; k--) {
+      const [a, b, c, d, e] = alt.slice(k, k + 5);
+      if (lastI - e.i > 80 || e.i - a.i > 90) continue;
+      const bottom = a.type === 'L' && c.p < a.p * 0.99 && c.p < e.p * 0.99
+        && Math.abs(a.p - e.p) / c.p < 0.06 && Math.abs(b.p - d.p) / c.p < 0.04;
+      const top = a.type === 'H' && c.p > a.p * 1.01 && c.p > e.p * 1.01
+        && Math.abs(a.p - e.p) / c.p < 0.06 && Math.abs(b.p - d.p) / c.p < 0.04;
+      if (!bottom && !top) continue;
+      const dir = bottom ? 1 : -1, neck = (b.p + d.p) / 2;
+      // 狀態機：右肩確認（e.i+2）後掃描 突破頸線→回測守住／跌回失效
+      let status = '形成中（未突破頸線）', breakT = '', retestT = '';
+      if (dir * (L.c - c.p) < 0) status = '已失效（跌破/突破頭部）';
+      else {
+        let broke = false;
+        for (let j = e.i + 3; j <= lastI; j++) {
+          const bar = b4[j];
+          if (!broke && dir * (bar.c - neck) > 0) { broke = true; breakT = bar.t; status = '已突破頸線（等回測確認）'; continue }
+          if (broke) {
+            if (dir * (bar.c - neck) < -0.001 * neck) { status = '跌回頸線，突破失效'; retestT = bar.t; break }
+            const touched = dir > 0 ? bar.l <= neck * 1.003 : bar.h >= neck * 0.997;
+            if (touched && dir * (bar.c - neck) > 0) { status = '回測頸線守住（確認）'; retestT = bar.t; break }
+          }
+        }
+      }
+      pat = { kind: bottom ? '頭肩底' : '頭肩頂', dir, left: a, neckL: b, head: c, neckR: d, right: e,
+              neck, target: neck + dir * Math.abs(neck - c.p), status, breakT, retestT };
+    }
+    return { b4, pat, last: L, swings: alt.slice(-6) };
+  }
+  function hs4Section(ind) {
+    const info = hs4Info(cacheD.m5?.bars);
+    if (!info.b4.length) return '';
+    const L = info.b4[info.b4.length - 1];
+    // 每日記錄狀態供08:35驗證（同日覆寫，保留60筆）
+    try {
+      const log = ld('txo.hs4log', []), day = L.t.slice(0, 10);
+      const rec = { day, t: L.t, close: L.c, kind: info.pat?.kind || '無型態',
+                    neck: info.pat ? Math.round(info.pat.neck) : null,
+                    target: info.pat ? Math.round(info.pat.target) : null, status: info.pat?.status || '無明確型態' };
+      const i = log.findIndex(x => x.day === day);
+      if (i >= 0) log[i] = rec; else log.push(rec);
+      sv('txo.hs4log', log.slice(-60));
+    } catch (e) {}
+    const p = info.pat;
+    const body = !p
+      ? `<p><b>目前無明確 4 小時頭肩底／頭肩頂，不硬湊。</b>4 小時 K 共 <b class="num">${info.b4.length}</b> 根（${info.b4[0].t} 起），最新一根 ${L.t} 收 <b class="num">${n(L.c)}</b>（含 ${L.n60} 根 60 分）。</p>
+<p>最近波段點：${info.swings.map(x => `${x.type === 'H' ? '高' : '低'} <b class="num">${n(x.p)}</b>（${x.t}）`).join(' → ')}</p>
+<p><b>雙劇本（等型態出現才啟動）：</b>劇本A＝出現頭肩底、突破頸線後回測守住，才當反彈確認往測量目標看；劇本B＝出現頭肩頂、跌破頸線後反彈不過頸線，才當轉弱確認。沒有型態就沒有劇本，不先猜方向。</p>`
+      : `<p><b style="font-size:18px">${p.kind}</b>・狀態：<b>${p.status}</b>${p.breakT ? `（突破 ${p.breakT}）` : ''}${p.retestT ? `（回測 ${p.retestT}）` : ''}</p>
+<p>左肩 <b class="num">${n(p.left.p)}</b>（${p.left.t}）→ 頭部 <b class="num">${n(p.head.p)}</b>（${p.head.t}）→ 右肩 <b class="num">${n(p.right.p)}</b>（${p.right.t}）；頸線 <b class="c-neck" style="font-size:18px">${n(p.neck)}</b>（兩${p.dir > 0 ? '高' : '低'}點 ${n(p.neckL.p)}／${n(p.neckR.p)} 平均）；測量目標 <b class="c-tgt" style="font-size:18px">${n(p.target)}</b>；現價 <b class="num">${n(L.c)}</b> 距頸線 <b class="num">${s(L.c - p.neck)}</b> 點。</p>
+<p><b>雙劇本分支：</b>劇本A（${p.dir > 0 ? '偏多' : '偏空'}延續）＝${p.dir > 0 ? '突破頸線後回測守住，往測量目標' : '跌破頸線後反彈不過頸線，往測量目標'} ${n(p.target)}；劇本B（失效）＝${p.dir > 0 ? '跌回頸線下方' : '站回頸線上方'}，型態作廢、切換劇本不硬凹。保本紀律：進場後獲利達門檻，先把停損移到開倉價（交易計畫頁可設定提醒）。</p>`;
+    return `<section class="sec" id="hs4-ind"><h2>4 小時頭肩底／頭肩頂（秋爸幣圈手法移植）</h2>
+${body}
+<p class="muted">規則寫死：60 分 K 每 4 根合成 4 小時（日盤 08:45／夜盤 15:00 起算，殘根標根數）；波段點左右各 2 根確認；頭部須比雙肩${'高/低'} 1% 以上、雙肩差 &lt;6%、頸線兩點差 &lt;4%。回測誠實話：4 小時資料只有約 6 週（${info.b4.length} 根）、完整型態 0 次，無法驗證；日 K 同規則 2019–2026 只有 6 次突破，回測頸線守住 3 次後 20 日平均 -1.08%（反而比沒回測直接走的 +6.35% 差，樣本太小）。所以只當劇本框架、待驗證，不當訊號、不改燈號。每日狀態存本機供 08:35 驗證。</p></section>`;
   }
   function mtfSection(ind) {
     const info = multiTfInfo(ind.bars, cacheD.m5?.bars);
@@ -1459,6 +1537,7 @@ ${adamSection(ind)}
 ${elliottSection(ind)}
 ${volCfg.on || volCfg.macdOn ? volMacdSection(ind) : ''}
 ${volCfg.mtfOn ? mtfSection(ind) : ''}
+${hs4Section(ind)}
 ${consolidationSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
