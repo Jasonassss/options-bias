@@ -79,7 +79,24 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
      盤後無內外盤資料時顯示總量/未平倉並誠實標示。黃底=量最大列，合成價=K+C-P。 */
   /* 白話判讀＋即時提醒：把淨流翻成一句話，異常時主動跳提醒。
      判讀/提醒邏輯待驗證（⑦準確度），提醒紀錄存 localStorage 供 08:35 驗證。 */
-  let chipPrev = null;
+  let chipPrev = null, chipSettingsSynced = false;
+  const CHIP_TYPES = [['flip', '翻向'], ['surge', '淨流異常'], ['main', '主力轉移'], ['inout', '內外盤極端']];
+  function chipSettings() {
+    let d = { enabled: localStorage.getItem('txo.chipAlerts') !== '0', sound: true, types: {} };
+    try { const v = JSON.parse(localStorage.getItem('txo.chipAlertSettings') || 'null'); if (v) d = { ...d, ...v, types: v.types || {} } } catch (e) {}
+    for (const [t] of CHIP_TYPES) if (d.types[t] == null) d.types[t] = true;
+    return d;
+  }
+  function saveChipSettings(st, sync) {
+    localStorage.setItem('txo.chipAlertSettings', JSON.stringify(st));
+    localStorage.setItem('txo.chipAlerts', st.enabled ? '1' : '0');
+    if (sync !== false) { const b = apiBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(st) }).catch(() => {}) }
+  }
+  function syncChipSettingsFromBackend() {
+    if (chipSettingsSynced) return; chipSettingsSynced = true;
+    const b = apiBase(); if (b == null) return;
+    getJSON(b + '/api/chip-alerts').then(d => { if (d?.settings) saveChipSettings({ ...chipSettings(), ...d.settings }, false) }).catch(() => {});
+  }
   function chipVerdict(c, rows, totC, totP) {
     const cp = totC - totP, denom = Math.abs(totC) + Math.abs(totP);
     const ratio = denom ? cp / denom : 0;
@@ -96,13 +113,13 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     return { cp, ratio, mood, main, syn, synDiff };
   }
   function chipAlerts(c, rows, v) {
-    const on = localStorage.getItem('txo.chipAlerts') !== '0';
+    const st = chipSettings(), on = st.enabled;
     const prev = chipPrev;
     chipPrev = { cp: v.cp, mainK: v.main?.k, mainSd: v.main?.sd, at: Date.now() };
     if (!on || !prev || typeof Alerts === 'undefined') return;
     const px = c.underlying?.price;
     const log = (type, text) => { try { const a = JSON.parse(localStorage.getItem('txo.chipAlertLog') || '[]'); a.push({ t: new Date().toISOString(), type, text, px, cp: Math.round(v.cp) }); localStorage.setItem('txo.chipAlertLog', JSON.stringify(a.slice(-200))) } catch (e) {} };
-    const fire = (key, type, text, up) => { if (Alerts.fire('chip:' + key, text, up)) log(type, text) };
+    const fire = (key, type, text, up) => { if (st.types[type] === false) return; if (Alerts.fire('chip:' + key, text, up, { sound: st.sound })) log(type, text) };
     if (Math.abs(prev.cp) > 200 && Math.abs(v.cp) > 200 && Math.sign(prev.cp) !== Math.sign(v.cp))
       fire('flip' + Math.sign(v.cp), 'flip', `⚠️ 籌碼翻向：C−P淨流由${prev.cp > 0 ? '偏多' : '偏空'}翻成${v.cp > 0 ? '偏多' : '偏空'}（${s(v.cp)}），代表選擇權資金方向剛剛反轉，先別追原方向`, v.cp > 0);
     if (Math.abs(v.cp) > 500 && Math.abs(v.cp) > Math.abs(prev.cp) * 2)
@@ -123,7 +140,8 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     const tot = k => rows.reduce((a, r) => a + (r[k].net || 0), 0);
     const totC = tot('c'), totP = tot('p'), v = chipVerdict(c, rows, totC, totP);
     if (hasNet) chipAlerts(c, rows, v);
-    const alertsOn = localStorage.getItem('txo.chipAlerts') !== '0';
+    syncChipSettingsFromBackend(); const cst = chipSettings();
+    const chipControls = `<div style="margin-top:10px;font-size:15px;line-height:2"><b>籌碼提醒開關</b>（後端監控，頁面沒開也跳 Windows 通知；同條件30分鐘不重複。電腦關機/後端沒開就不會響）<br><label><input type="checkbox" id="chipAlertOn" ${cst.enabled ? 'checked' : ''}> 跳訊息（總開關）</label>　<label><input type="checkbox" id="chipAlertSound" ${cst.sound ? 'checked' : ''}> 聲音（取消勾選＝靜音，只跳訊息不響）</label> <button id="chipAlertTest" type="button">測試通知</button><br>提醒類型：${CHIP_TYPES.map(([t, label]) => `<label><input type="checkbox" class="chipAlertType" data-t="${t}" ${cst.types[t] ? 'checked' : ''}> ${label}</label>`).join('　')}</div>`;
     const verdict = hasNet ? `<div style="border:2px solid ${v.mood[1]};border-radius:12px;padding:14px 16px;margin:10px 0;background:rgba(255,255,255,.04)">
 <div style="font-size:30px;font-weight:800;color:${v.mood[1]}">${v.mood[0]}</div>
 <p style="font-size:17px;margin:6px 0">${v.mood[2]}。</p>
@@ -133,7 +151,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 <span>合成價 <b style="font-size:26px">${v.syn == null ? '–' : n(v.syn, 0)}</b>${v.synDiff == null ? '' : `（比期貨${v.synDiff > 5 ? '貴' : v.synDiff < -5 ? '便宜' : '差不多'} ${s(v.synDiff, 0)}）`}<br><small class="muted">用選擇權價格反推的指數，偏貴＝買權相對熱</small></span>
 </div>
 <label style="font-size:15px"><input type="checkbox" id="chipAlertOn" ${alertsOn ? 'checked' : ''}> 籌碼即時提醒（後端監控，頁面沒開也跳 Windows 通知＋聲音；同條件30分鐘不重複。電腦關機/後端沒開就不會響，手機推播目前做不到）</label> <button id="chipAlertTest" type="button">測試通知</label>
-</div>` : `<div style="border:2px solid #ffb020;border-radius:12px;padding:14px 16px;margin:10px 0"><div style="font-size:24px;font-weight:800;color:#ffb020">等即時報價累積中</div><p style="font-size:16px">盤後資料沒有內外盤，判讀要等群益後端盤中累積後自動出現。先看下方總量：量最大的履約價（黃底）就是目前最熱門的價位。</p></div>`;
+</div>` : `<div style="border:2px solid #ffb020;border-radius:12px;padding:14px 16px;margin:10px 0"><div style="font-size:24px;font-weight:800;color:#ffb020">等即時報價累積中</div><p style="font-size:16px">盤後資料沒有內外盤，判讀要等群益後端盤中累積後自動出現。先看下方總量：量最大的履約價（黃底）就是目前最熱門的價位。</p>${chipControls}</div>`;
     const bar = v2 => v2 == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v2))}%"></span></span> ${n(v2, 1)}`;
     const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
     el.innerHTML = `<h2>選擇權籌碼表（${esc(c.expiry || '')}）</h2>
@@ -145,7 +163,9 @@ ${verdict}
 <tbody>${rows.map(r => `<tr${Math.max(r.c.vol || 0, r.p.vol || 0) === maxVol && maxVol ? ' style="background:#5a4a00"' : r.k === c.atm ? ' style="outline:2px solid var(--yel)"' : ''}>${cell(r.c)}<td style="font-size:16px;font-weight:700;text-align:center">${n(r.k)}</td><td>${r.c.px != null && r.p.px != null ? n(r.k + r.c.px - r.p.px, 1) : '–'}</td><td class="${cls(r.p.net)}" style="font-size:16px;font-weight:700">${r.p.net == null ? '–' : s(r.p.net)}</td><td>${bar(r.p.inout)}</td><td>${n(r.p.vol)}</td><td>${n(r.p.px, 1)}</td></tr>`).join('')}
 <tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(totC)}">${hasNet ? s(totC) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(v.cp) : '–'}</td><td class="${cls(totP)}">${hasNet ? s(totP) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
 </tbody></table></div>`;
-    const t = $('chipAlertOn'); if (t) t.onchange = () => { localStorage.setItem('txo.chipAlerts', t.checked ? '1' : '0'); const b = apiBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: t.checked }) }).catch(() => {}) };
+    const upd = () => { const st = chipSettings(); const on = $('chipAlertOn'), so = $('chipAlertSound'); if (on) st.enabled = on.checked; if (so) st.sound = so.checked; document.querySelectorAll('.chipAlertType').forEach(x => st.types[x.dataset.t] = x.checked); saveChipSettings(st) };
+    ['chipAlertOn', 'chipAlertSound'].forEach(id => { const x = $(id); if (x) x.onchange = upd });
+    document.querySelectorAll('.chipAlertType').forEach(x => x.onchange = upd);
     const tb = $('chipAlertTest'); if (tb) tb.onclick = () => { const b = apiBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true }) }).catch(() => {}) };
   }
   let spreadAt = 0, spreadAlerted = {};
