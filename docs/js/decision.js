@@ -61,9 +61,13 @@
     }
     const ai = idx(ch.a.t), bi = idx(ch.b.t), i = bars.length - 1;
     const slope = (ch.b.p - ch.a.p) / Math.max(1, bi - ai);
-    const base = ch.a.p + slope * (i - ai), other = base + ch.offset;
+    // 通道寬度上限試行（與 K 線頁同步，預設開啟、12% 現價，回測驗證中，沒用就移除）
+    const capOn = saved.capOn !== false, capPct = Math.max(1, Math.min(50, +saved.capPct || 12));
+    const rawW = Math.abs(ch.offset), effW = capOn ? Math.min(rawW, bars[i].c * capPct / 100) : rawW;
+    const base = ch.a.p + slope * (i - ai), other = base + Math.sign(ch.offset || 1) * effW;
     const upper = Math.max(base, other), lower = Math.min(base, other);
-    return { slope, upper, lower, pos: (bars[i].c - lower) / Math.max(1, upper - lower) * 100 };
+    return { slope, upper, lower, pos: (bars[i].c - lower) / Math.max(1, upper - lower) * 100,
+             capped: effW < rawW, rawW, effW, capPct };
   }
   const pctile = arr => arr?.length ? arr.filter(v => v <= arr[arr.length - 1]).length / arr.length * 100 : null;
 
@@ -83,7 +87,7 @@
       { name: 'KD 動能', w: 15, score: ind.kd.k,
         why: `K ${ind.kd.k.toFixed(1)}、D ${ind.kd.d.toFixed(1)}，直接用 K 值當分數` },
       { name: '通道位置', w: 10, score: clamp(ch.pos),
-        why: `${ch.slope >= 0 ? '上升' : '下降'}通道上軌 ${n(ch.upper)}、下軌 ${n(ch.lower)}，現價在 ${ch.pos.toFixed(0)}% 位置` },
+        why: `${ch.slope >= 0 ? '上升' : '下降'}通道上軌 ${n(ch.upper)}、下軌 ${n(ch.lower)}，現價在 ${ch.pos.toFixed(0)}% 位置${ch.capped ? `（寬度上限 ${ch.capPct}% 試行中：原始寬 ${n(ch.rawW)} 點收至 ${n(ch.effW)} 點，回測驗證中）` : ''}` },
       { name: 'P/C 未平倉比', w: 10, score: pp ?? 50,
         why: pp == null ? '沒有 PCR 資料，用中性 50 分' : `PCR ${n(pcrArr[pcrArr.length - 1], 1)}%，在近 ${pcrArr.length} 天的百分位 ${pp.toFixed(1)}（台灣慣例 PCR 高＝下方有人撐）` },
     ];
