@@ -239,7 +239,7 @@ const Alerts = {
       });
     } catch (e) {}
   },
-  banner(text, up) {
+  banner(text, up, sound) {
     let el = $('alertBanner');
     if (!el) {
       el = document.createElement('div'); el.id = 'alertBanner';
@@ -250,13 +250,14 @@ const Alerts = {
     el.style.background = up ? '#c62828' : '#1b7a43';
     el.textContent = text + '（點一下關閉）';
     clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 30000);
-    try { if (Notification?.permission === 'granted') new Notification('options-bias 盤中警示', { body: text }) } catch (e) {}
+    try { if (Notification?.permission === 'granted') new Notification('options-bias 盤中警示', { body: text, silent: sound === false }) } catch (e) {}
   },
-  fire(key, text, up) { // 其他模組（籌碼表等）共用：同 key 30 分鐘不重複
+  fire(key, text, up, opts) { // 其他模組（籌碼表等）共用：同 key 30 分鐘不重複；opts.sound=false 靜音只跳訊息
     if (!this.enabled() || S.src !== 'live' || S.chain?.demo) return false;
     if (this.fired[key] && Date.now() - this.fired[key] < 30 * 60 * 1000) return false;
     this.fired[key] = Date.now();
-    this.beep(up); this.banner(text, up); toast(text);
+    if (!opts || opts.sound !== false) this.beep(up);
+    this.banner(text, up, opts?.sound); toast(text);
     return true;
   },
   check() {

@@ -19,7 +19,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-chip-alerts-backend"
+BACKEND_BUILD = "2026-12-20-chip-alert-switches"
 import json
 import os
 import re
@@ -76,7 +76,8 @@ class Backend:
         self.store.listener = self.opflow.observe
         self.chip_alerts = ChipAlertMonitor(
             log_path=os.path.join(HERE, "data", "chip_alert_log.jsonl"),
-            enabled=bool(cfg.get("chip_alerts", True)))
+            settings=cfg.get("chip_alerts", True),
+            settings_path=os.path.join(HERE, "data", "chip_alert_settings.json"))
 
     def eod_chain(self):
         return read_json(os.path.join(DOCS, "data", "chain.json"), {"rows": []})
@@ -226,6 +227,7 @@ def make_handler(backend):
                     "demo": backend.cfg.get("mode") == "mock"})
             if path == "/api/chip-alerts":
                 return self._json({"enabled": backend.chip_alerts.enabled,
+                                   "settings": backend.chip_alerts.settings(),
                                    "last": backend.chip_alerts.last,
                                    "note": "後端監控，頁面沒開也跳 Windows 通知＋聲音；"
                                            "電腦關機/後端沒開就不會響，手機推播目前做不到"})
@@ -262,11 +264,19 @@ def make_handler(backend):
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             except Exception:  # noqa: BLE001
                 return self._json({"error": "body 必須是 JSON"}, 400)
+            patch = {}
             if "enabled" in body:
-                backend.chip_alerts.enabled = bool(body["enabled"])
-            if body.get("test"):
-                backend.chip_alerts.test_notify()
-            return self._json({"ok": True, "enabled": backend.chip_alerts.enabled})
+                patch["enabled"] = bool(body["enabled"])
+            if "sound" in body:
+                patch["sound"] = bool(body["sound"])
+            if isinstance(body.get("types"), dict):
+                patch["types"] = body["types"]
+            if patch:
+                backend.chip_alerts.set_settings(patch)
+            sent = backend.chip_alerts.test_notify() if body.get("test") else None
+            return self._json({"ok": True, "enabled": backend.chip_alerts.enabled,
+                               "settings": backend.chip_alerts.settings(),
+                               "test_sent": sent})
 
         def do_PUT(self):
             path = urlparse(self.path).path

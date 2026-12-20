@@ -433,6 +433,38 @@ class ChipAlertsBackendTest(unittest.TestCase):
         out = m.evaluate(self._chain(-600, 0), now=1030)  # 30分鐘內同條件不重複
         self.assertFalse(any(o["type"] == "flip" for o in out))
 
+    def test_mute_and_type_switches(self):
+        from chip_alerts import ChipAlertMonitor
+        sent = []
+        m = ChipAlertMonitor(settings={"enabled": True, "sound": False,
+                                       "types": {"flip": False}},
+                             notify=lambda t, x, sound=True: sent.append((x, sound)))
+        self.assertFalse(m.sound)
+        m.evaluate(self._chain(600, 0), now=1000)
+        out = m.evaluate(self._chain(-600, 0), now=1010)
+        self.assertFalse(any(o["type"] == "flip" for o in out))  # 翻向類型關閉
+        # 靜音測試通知：跳訊息但 sound=False；總開關關閉不跳
+        self.assertTrue(m.test_notify())
+        self.assertEqual(sent[-1][1], False)
+        m.set_settings({"enabled": False})
+        n = len(sent)
+        self.assertFalse(m.test_notify())
+        self.assertEqual(len(sent), n)
+
+    def test_settings_persist(self):
+        import tempfile, os
+        from chip_alerts import ChipAlertMonitor
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "s.json")
+            m = ChipAlertMonitor(settings=True, settings_path=path,
+                                 notify=lambda *a, **k: None)
+            m.set_settings({"sound": False, "types": {"inout": False}})
+            m2 = ChipAlertMonitor(settings=True, settings_path=path,
+                                  notify=lambda *a, **k: None)
+            self.assertFalse(m2.settings()["sound"])
+            self.assertFalse(m2.settings()["types"]["inout"])
+            self.assertTrue(m2.settings()["types"]["flip"])
+
     def test_disabled_no_fire(self):
         from chip_alerts import ChipAlertMonitor
         m = ChipAlertMonitor(enabled=False, notify=lambda t, x: None)

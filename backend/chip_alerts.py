@@ -22,15 +22,73 @@ def _fmt(v):
     return f"{v:+,.0f}"
 
 
+TYPES = ("flip", "surge", "main", "inout")
+
+
+def normalize_settings(cfg=None):
+    """config chip_alerts 可為 bool 或 {enabled, sound, types:{flip,surge,main,inout}}。
+    sound=False 為靜音（只跳訊息不響）；types 個別開關某類提醒。"""
+    if isinstance(cfg, bool) or cfg is None:
+        cfg = {"enabled": True if cfg is None else cfg}
+    types = cfg.get("types") or {}
+    return {"enabled": bool(cfg.get("enabled", True)),
+            "sound": bool(cfg.get("sound", True)),
+            "types": {t: bool(types.get(t, True)) for t in TYPES}}
+
+
 class ChipAlertMonitor:
-    def __init__(self, log_path=None, enabled=True, notify=None, dedup_sec=DEDUP_SEC):
+    def __init__(self, log_path=None, enabled=True, notify=None, dedup_sec=DEDUP_SEC,
+                 settings=None, settings_path=None):
         self.log_path = log_path
-        self.enabled = enabled
+        self.settings_path = settings_path
+        base = settings if settings is not None else enabled
+        # 持久化設定（網站開關寫入）優先於 config 預設，重開後端不遺失
+        if settings_path and os.path.exists(settings_path):
+            try:
+                with open(settings_path, encoding="utf-8") as f:
+                    base = json.load(f)
+            except Exception:  # noqa: BLE001 壞檔退回 config
+                pass
+        self._settings = normalize_settings(base)
         self.notify = notify or windows_notify
         self.dedup_sec = dedup_sec
         self.prev = None
         self.fired = {}  # key -> ts
         self.last = []
+
+    @property
+    def enabled(self):
+        return self._settings["enabled"]
+
+    @enabled.setter
+    def enabled(self, v):
+        self.set_settings({"enabled": bool(v)})
+
+    @property
+    def sound(self):
+        return self._settings["sound"]
+
+    def settings(self):
+        return normalize_settings(self._settings)
+
+    def set_settings(self, patch):
+        cur = self.settings()
+        if "enabled" in patch:
+            cur["enabled"] = bool(patch["enabled"])
+        if "sound" in patch:
+            cur["sound"] = bool(patch["sound"])
+        for t, v in (patch.get("types") or {}).items():
+            if t in TYPES:
+                cur["types"][t] = bool(v)
+        self._settings = cur
+        if self.settings_path:
+            try:
+                os.makedirs(os.path.dirname(self.settings_path), exist_ok=True)
+                with open(self.settings_path, "w", encoding="utf-8") as f:
+                    json.dump(cur, f, ensure_ascii=False)
+            except OSError:
+                pass
+        return self.settings()
 
     def _fire(self, key, typ, text, px, cp, now):
         if now - self.fired.get(key, -1e18) < self.dedup_sec:
@@ -47,7 +105,12 @@ class ChipAlertMonitor:
             except OSError:
                 pass
         try:
-            self.notify("options-bias 籌碼提醒", text)
+            self.notify("options-bias 籌碼提醒", text, sound=self.sound)
+        except TypeError:  # 舊簽名 notify(title, text)
+            try:
+                self.notify("options-bias 籌碼提醒", text)
+            except Exception:  # noqa: BLE001
+                pass
         except Exception:  # noqa: BLE001 通知失敗不影響監控
             pass
         print(f"[籌碼提醒] {text}", flush=True)
@@ -79,6 +142,8 @@ class ChipAlertMonitor:
         out = []
 
         def fire(key, typ, text):
+            if not self._settings["types"].get(typ, True):
+                return
             if self._fire(key, typ, text, px, cp, now):
                 out.append({"type": typ, "text": text})
 
@@ -106,21 +171,30 @@ class ChipAlertMonitor:
         return out
 
     def test_notify(self):
-        self.notify("options-bias 籌碼提醒",
-                    "測試通知：後端提醒正常，頁面沒開也會跳這個通知＋聲音。")
+        """測試通知尊重開關：總開關關閉不跳；靜音時只跳訊息不響。"""
+        if not self.enabled:
+            return False
+        try:
+            self.notify("options-bias 籌碼提醒",
+                        "測試通知：後端提醒正常，頁面沒開也會跳這個通知"
+                        + ("＋聲音。" if self.sound else "（目前靜音，只跳訊息不響）。"),
+                        sound=self.sound)
+        except TypeError:
+            self.notify("options-bias 籌碼提醒", "測試通知：後端提醒正常。")
         return True
 
 
-def windows_notify(title, text):
+def windows_notify(title, text, sound=True):
     """Windows toast（WinRT，免安裝套件）＋提示音；非 Windows 只印出。"""
     if sys.platform != "win32":
         print(f"[通知] {title}: {text}", flush=True)
         return
-    try:
+    if sound:
+      try:
         import winsound
         threading.Thread(target=lambda: [winsound.Beep(f, 180) for f in (880, 1320)],
                          daemon=True).start()
-    except Exception:  # noqa: BLE001
+      except Exception:  # noqa: BLE001
         pass
     ps = (
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, "
@@ -130,7 +204,9 @@ def windows_notify(title, text):
         "$texts = $xml.GetElementsByTagName('text'); "
         f"$texts.Item(0).AppendChild($xml.CreateTextNode({json.dumps(title, ensure_ascii=False)})) | Out-Null; "
         f"$texts.Item(1).AppendChild($xml.CreateTextNode({json.dumps(text, ensure_ascii=False)})) | Out-Null; "
-        "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
+        + ("" if sound else "$audio = $xml.CreateElement('audio'); "
+           "$audio.SetAttribute('silent','true'); $xml.DocumentElement.AppendChild($audio) | Out-Null; ")
+        + "$toast = [Windows.UI.Notifications.ToastNotification]::new($xml); "
         "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier("
         "'options-bias').Show($toast)"
     )
