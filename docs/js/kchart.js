@@ -1,9 +1,9 @@
 /* ② K 線：多週期（5／15／30／60 分、日、週、月）＋常用均線＋平均成本線
-   ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、可自訂關鍵價位與費氏時間窗） */
+   ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、亞當理論第二次反射、可自訂關鍵價位與費氏時間窗） */
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
   const MAS = [5, 10, 20, 60, 120, 240];
-  // 每個指標的顏色都可自訂，存在這台裝置；32 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
+  // 每個指標的顏色都可自訂，存在這台裝置；33 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
   const COL_DEF = {
     ma5: '#ffff4d', ma10: '#ffa31a', ma20: '#80b2ff', ma60: '#be5eed', ma120: '#30b7e8', ma240: '#eeeeee',
     cost: '#ff1ab2', ma50: '#ff1a1a', ma200: '#1affff',
@@ -13,7 +13,7 @@
     chanUp: '#d17e47', chanDown: '#1a66ff', chanMid: '#c5acf6',
     neck: '#d1c847', head: '#f6acc5', left: '#88d147', target: '#1aff47', fib: '#ff80ff',
     planEntry: '#a1ff80', planStop: '#1affb2', planTarget: '#57ff1a',
-    up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300',
+    up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300', adam: '#ff6e40',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -27,6 +27,7 @@
     ['neck', '頸線'], ['head', '頭部'], ['left', '左肩'], ['target', '測量目標'],
     ['fib', '費氏時間窗'], ['planEntry', '計畫進場'], ['planStop', '計畫停損'],
     ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'], ['candlePat', 'K棒型態標記'],
+    ['adam', '亞當理論投影'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -44,6 +45,8 @@
   let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
   // 布林通道：中軌＝N 日 SMA，上下軌＝中軌 ± 倍數 × N 日收盤標準差（母體標準差，看盤軟體慣例）
   let bb = Object.assign({ on: true, period: 20, mult: 2 }, ld('txo.bollinger.v1', {}));
+  // 亞當理論：start 留空＝自動抓最近波段高／低點當反射起點，填日期＝手動指定
+  let adam = Object.assign({ on: true, start: '' }, ld('txo.adam.v1', {}));
   const cacheD = { d: null, m5: null, loading: {} };
 
   async function load(kind) {
@@ -581,6 +584,72 @@ ${autoHtml}
 <li><b>確認與失效：</b>偏多型態隔日收盤續漲、或突破型態高點才算確認；跌破型態低點就是失效。偏空反之。型態出現在趨勢末端才有意義，盤整區的型態參考價值低。</li></ul></section>`;
   }
 
+
+  // ---------- 亞當理論（Adam Theory, J. Welles Wilder）第二次反射 ----------
+  // 把過去一段走勢以目前價格為軸心，水平＋垂直翻轉投影到未來：
+  // 未來第 j 根的投影價 = 2×現價 − 過去第 j 根的收盤價。
+  // 起點自動判斷：近 5 日趨勢向上取最近確認波段低點、向下取最近確認波段高點
+  // （段長至少 8 根、至多 60 根，太短投影沒意義、太長會把圖撐爆），可手動改日期。
+  // 這只是鏡射推測，沒有統計保證，不是買賣建議。
+  function adamInfo(bars) {
+    const lastI = bars.length - 1, L = bars[lastI];
+    if (!L || bars.length < 30) return null;
+    let startI = -1, auto = true, swingType = '';
+    if (adam.start) {
+      startI = bars.findIndex(b => b.t >= adam.start);
+      if (startI >= 0 && lastI - startI >= 3 && lastI - startI <= 120) auto = false;
+      else startI = -1;
+    }
+    if (startI < 0) {
+      auto = true;
+      const upTrend = L.c >= bars[lastI - 5].c;
+      const alt = swingPoints(bars).filter(s => lastI - s.i >= 8 && lastI - s.i <= 60);
+      const pick = [...alt].reverse().find(s => s.type === (upTrend ? 'L' : 'H')) || alt[alt.length - 1];
+      if (!pick) return null;
+      startI = pick.i; swingType = pick.type;
+    }
+    const len = lastI - startI, C = L.c;
+    const proj = [];
+    for (let j = 1; j <= len; j++) proj.push({ j, srcT: bars[lastI - j].t, p: 2 * C - bars[lastI - j].c });
+    const end = proj[proj.length - 1];
+    const dirUp = end.p >= C;
+    const extreme = proj.reduce((a, x) => (dirUp ? x.p > a.p : x.p < a.p) ? x : a, proj[0]);
+    return { startI, startT: bars[startI].t, startBar: bars[startI], auto, swingType,
+             len, close: C, date: L.t, proj, end, extreme, dirUp,
+             endDate: addWeekdays(L.t, len), extremeDate: addWeekdays(L.t, extreme.j) };
+  }
+  function adamSection(ind) {
+    const a = adamInfo(ind.bars);
+    if (!a) return '';
+    const dirTxt = a.dirUp ? '向上' : '向下';
+    const dirCls = a.dirUp ? 'c-res' : 'c-sup';
+    const startDesc = a.auto
+      ? `自動判斷：近 5 日趨勢${a.swingType === 'L' ? '向上，取最近確認波段低點' : '向下，取最近確認波段高點'} <b class="c-info">${a.startT}</b>（當日${a.swingType === 'L' ? '低' : '高'} <b class="num">${n(a.swingType === 'L' ? a.startBar.l : a.startBar.h)}</b>、收 <b class="num">${n(a.startBar.c)}</b>）`
+      : `手動指定起點 <b class="c-info">${a.startT}</b>（當日收 <b class="num">${n(a.startBar.c)}</b>）`;
+    return `<section class="sec" id="adam-ind"><h2>亞當理論・第二次反射投影</h2>
+<p>亞當理論（J. Welles Wilder）的做法：把過去一段走勢<b>以目前價格為軸心，水平＋垂直翻轉</b>，鏡射投影到未來，
+假設「市場會重演剛走完的這段路，只是方向反過來」。投影公式：<b>未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價</b>。</p>
+<p>${startDesc}，回望 <b class="num">${a.len}</b> 根日 K；現價 <b class="num">${n(a.close)}</b>（${a.date}）。
+投影方向<b class="${dirCls}">${dirTxt}</b>：投影極值（目標價）<b class="${dirCls}" style="font-size:20px">${n(a.extreme.p)}</b>
+（約 <b class="c-info">${a.extremeDate}</b>，距現價 <b class="${dirCls}">${s(a.extreme.p - a.close)}</b> 點，鏡射自 ${a.extreme.srcT} 收盤）；
+投影終點約 <b class="c-info">${a.endDate}</b>、<b class="num">${n(a.end.p)}</b>（鏡射自起點日收盤 ${n(a.startBar.c)}：2×${n(a.close)} − ${n(a.startBar.c)} ＝ ${n(a.end.p)}）。</p>
+<div class="lvgrid">
+<div class="lv ${a.dirUp ? 'res' : 'sup'}"><div class="lv-name">投影目標價（極值）</div><div class="lv-price ${dirCls}">${n(a.extreme.p)}</div><div class="lv-dist ${dirCls}">距現價 ${s(a.extreme.p - a.close)} 點（${s((a.extreme.p / a.close - 1) * 100, 1)}%）</div><div class="lv-basis">約 ${a.extremeDate}（未來第 ${a.extreme.j} 根，日期只跳週末估算、未扣台股假日）</div></div>
+<div class="lv neck"><div class="lv-name">投影終點</div><div class="lv-price c-neck">${n(a.end.p)}</div><div class="lv-dist ${a.end.p >= a.close ? 'c-res' : 'c-sup'}">距現價 ${s(a.end.p - a.close)} 點</div><div class="lv-basis">約 ${a.endDate}（未來第 ${a.len} 根）・方向${dirTxt}</div></div>
+<div class="lv pat"><div class="lv-name">反射起點${a.auto ? '（自動）' : '（手動）'}</div><div class="lv-price c-info">${a.startT.slice(5)}</div><div class="lv-basis">${a.startT} 收 ${n(a.startBar.c)}・回望 ${a.len} 根・現價 ${n(a.close)}</div></div>
+</div>
+<form class="form" id="adamForm"><div class="g3">
+<label>反射起點日期（留空＝自動）<input id="adamStart" type="date" max="${a.date}" value="${esc(adam.start)}"></label>
+</div>
+<div class="seg"><button type="submit" class="pri">套用起點</button><button type="button" id="adamAuto">回復自動判斷</button>
+<span class="muted">圖上橘色虛線就是投影（顏色可在上方改色面板調整），開關在上方「亞當理論」。設定存在這台裝置。</span></div></form>
+<ul class="cmp-why">
+<li><b>限制：</b>第二次反射只是把過去走勢鏡射到未來，<b>沒有統計保證</b>，市場不會照鏡子走；起點選哪裡，投影就完全不同，換一個起點目標價差很多。</li>
+<li><b>怎麼用比較合理：</b>把投影目標當「如果走勢重演，大概會到哪」的參考價位，配合通道、關鍵價位、布林等一起看；投影方向與其他指標矛盾時，不要只信鏡射。</li>
+<li>日 K 是近月合約拼接，換月跳空會讓鏡射失真。這不是買賣建議，也不改法人選擇權燈號。</li>
+</ul></section>`;
+  }
+
   // ---------- 畫面 ----------
   async function render(el) {
     const needM = !['D', 'W', 'M'].includes(st.tf);
@@ -614,6 +683,7 @@ ${patternSection(ind)}
 ${candleSection(ind)}
 ${bbSection(ind)}
 ${channelSection(ind)}
+${adamSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
@@ -660,6 +730,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="candle" class="${pat.candle ? 'on' : ''}" style="border-left:4px solid ${COL.candlePat}">K棒型態</button>
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
+<button data-adam-on class="${adam.on ? 'on' : ''}" style="border-left:4px solid ${COL.adam}">亞當理論</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
 <div class="lvbox">
 <div style="font-weight:800;font-size:18px;color:#fff">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</div>
@@ -745,6 +816,14 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
                offset: (chan.offset < 0 ? -width : width), mode: slope >= 0 ? 'up' : 'down' };
       sv('txo.channel.v1', chan); render(el);
     };
+    el.querySelector('[data-adam-on]')?.addEventListener('click', () => { adam.on = !adam.on; sv('txo.adam.v1', adam); render(el) });
+    const af = el.querySelector('#adamForm');
+    if (af) af.onsubmit = e => {
+      e.preventDefault();
+      adam.start = el.querySelector('#adamStart').value; adam.on = true;
+      sv('txo.adam.v1', adam); render(el);
+    };
+    el.querySelector('#adamAuto')?.addEventListener('click', () => { adam.start = ''; adam.on = true; sv('txo.adam.v1', adam); render(el) });
     el.querySelector('[data-klast]')?.addEventListener('click', () => { st.off = 0; re() });
     const r = el.querySelector('#koff'); if (r) r.onchange = () => { st.off = +r.max - +r.value; re() };
   }
@@ -770,14 +849,16 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       ...(showPat && pat.cloud ? [seg(ind.cloudA), seg(ind.cloudB)] : [])];
     const inView = shown.flat().filter(v => v != null);
     // 通道與雲帶往未來延伸 20 根（雲帶未來值今天就已知：先行帶往後移 26 根）
-    const FUT = showPat && (chan.on || pat.cloud) ? 20 : 0;
+    const adamA = showPat && adam.on ? adamInfo(ind.bars) : null;
+    const FUT = showPat && (chan.on || pat.cloud || adamA) ? Math.max(20, adamA ? adamA.len : 0) : 0;
     const ch = showPat && chan.on ? ensureChan(ind.bars) : null;
     const chanVals = ch ? [s0, s0 + k.length + FUT - 1].flatMap(gi => {
       const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
     }) : [];
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
     // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
-    const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
+    const adamVals = adamA ? adamA.proj.map(x => x.p) : [];
+    const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals, ...adamVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
     for (const [v, , t] of patLines) if (t !== '測量目標') { lo = Math.min(lo, v); hi = Math.max(hi, v) }
     const pad = (hi - lo) * .05; lo -= pad; hi += pad;
     const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / (k.length + FUT), x = i => i * bw + bw / 2;
@@ -912,6 +993,25 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         for (const hd of handles) g += `<circle cx="${hd.x}" cy="${hd.y}" r="11" fill="#1a1300" stroke="#f5c518" stroke-width="2"/><text x="${hd.x}" y="${hd.y + 4}" class="ax" text-anchor="middle" fill="#f5c518">${hd.label}</text>`;
       }
     }
+    if (adamA) {
+      // 第二次反射投影：從最新一根收盤往右鏡射，虛線＋目標標籤（圖外標邊緣）
+      const ai = ind.bars.length - 1 - s0;
+      if (ai >= 0 && ai < k.length) {
+        const pts = [`${x(ai).toFixed(1)},${y(adamA.close).toFixed(1)}`,
+          ...adamA.proj.map(pr => `${x(ai + pr.j).toFixed(1)},${y(pr.p).toFixed(1)}`)].join(' ');
+        g += `<polyline clip-path="url(#kclip)" points="${pts}" fill="none" stroke="${COL.adam}" stroke-width="2" stroke-dasharray="6 4"/>`;
+        const halo2 = 'style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700"';
+        const ex = ai + adamA.extreme.j, ep = adamA.extreme.p;
+        if (ep >= lo && ep <= hi)
+          g += `<circle cx="${x(ex)}" cy="${y(ep)}" r="5" fill="none" stroke="${COL.adam}" stroke-width="2"/>`
+            + `<text x="${Math.min(x(ex), W - padR - 4)}" y="${y(ep) + (adamA.dirUp ? -10 : 18)}" class="ax" text-anchor="end" fill="${COL.adam}" ${halo2}>亞當投影目標 ${n(ep)}</text>`;
+        else
+          g += `<text x="${W - padR - 4}" y="${ep > hi ? padT + 11 : H - 4}" class="ax" text-anchor="end" fill="${COL.adam}" ${halo2}>亞當投影目標 ${n(ep)} ${ep > hi ? '↑（圖外）' : '↓（圖外）'}</text>`;
+        const endX = ai + adamA.len;
+        if (adamA.end.p >= lo && adamA.end.p <= hi)
+          g += `<text x="${Math.min(x(endX), W - padR - 4)}" y="${y(adamA.end.p) + (adamA.dirUp ? 16 : -8)}" class="ax" text-anchor="end" fill="${COL.adam}" ${halo2}>投影終點 ${n(adamA.end.p)}</text>`;
+      }
+    }
     const Lb = k[k.length - 1];
     g += `<rect x="${W - padR + 1}" y="${y(Lb.c) - 9}" width="${padR - 2}" height="18" rx="3" fill="#f5c518"/><text x="${W - padR + 4}" y="${y(Lb.c) + 4}" class="ax" fill="#1a1300">${n(Lb.c)}</text>`;
     g += `<text x="0" y="${H + VH + 14}" class="ax">${lab(k[0])}</text><text x="${W - padR}" y="${H + VH + 14}" class="ax" text-anchor="end">${lab(Lb)}</text>`;
@@ -987,12 +1087,13 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
+    'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）常是大行情前的壓縮，方向等突破確認；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
