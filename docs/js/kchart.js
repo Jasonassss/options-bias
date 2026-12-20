@@ -18,7 +18,7 @@
     elliottA: '#448aff', elliottB: '#ff4081', elliottC: '#b2ff59',
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
-    ma100: '#00bfa5', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
+    ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -38,7 +38,7 @@
     ['elliottA', '艾略特 A 浪'], ['elliottB', '艾略特 B 浪'], ['elliottC', '艾略特 C 浪'],
     ['macdDif', 'MACD DIF'], ['macdDea', 'MACD DEA'], ['macdHistUp', 'MACD 柱（正）'], ['macdHistDown', 'MACD 柱（負）'],
     ['volAmt', '上市成交金額'], ['volRatio', '量比'], ['volAvg', '均量'],
-    ['ma100', '100 均線（均線組）'], ['srRes', '壓力區色帶'], ['srSup', '支撐區色帶'],
+    ['ma100', '100 均線（均線組）'], ['ma13','13日均線（斐波那契）'], ['ma34','34日均線（斐波那契）'], ['ma55','55日均線（斐波那契多空）'], ['ma89','89日均線（斐波那契大方向）'], ['srRes', '壓力區色帶'], ['srSup', '支撐區色帶'],
     ['trendUp', '上升趨勢線'], ['trendDown', '下降趨勢線'], 
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
@@ -674,7 +674,7 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const bars = ind.bars;
     if (!bars.length || bars.length < 120) return '';
     const mg = maGroupInfo(bars), z = srZones(bars), tr = trendInfo(bars);
-    const maCols = [COL.ma20, COL.ma50, COL.ma100, COL.ma200];
+    const maCols = mg.periods.map(pp => COL['ma'+pp] || [COL.ma20,COL.ma50,COL.ma100,COL.ma200][mg.periods.indexOf(pp)]);
     const zoneCard = (zz, cls, name) => !zz ? '' :
       `<div class="lv ${cls}"><div class="lv-name">${name}</div>
 <div class="lv-price ${cls === 'res' ? 'c-res' : 'c-sup'}">${n(zz.lo)}–${n(zz.hi)}</div>
@@ -683,10 +683,12 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const posTxt = z.inside
       ? `現價正在<b class="c-neck">${n(z.inside.lo)}–${n(z.inside.hi)}</b> 區間裡面，區間內多空拉鋸，站上區間上緣才轉強、跌破下緣轉弱`
       : `現價在最近壓力區下方、支撐區上方，往上先看壓力區、往下先看支撐區`;
+    const isFib = mg.periods.join(',') === '13,34,55,89';
+    const fibTxt = isFib ? `<p><b>斐波那契判讀（高🎡）：</b>55日 <b style="color:${COL.ma55}">${n(mg.vals[2])}</b> 判斷多空——現價${mg.close>=mg.vals[2]?'<b class="c-sup">站上55，短中線偏多</b>':'<b class="c-res">在55下方，短中線偏空</b>'}；89日 <b style="color:${COL.ma89}">${n(mg.vals[3])}</b> 判斷大方向與壓力——現價${mg.close>=mg.vals[3]?'<b class="c-sup">站上89，大方向偏多</b>':'<b class="c-res">在89下方，大方向未轉多，89是上方壓力</b>'}；55${mg.vals[2]>=mg.vals[3]?'在89上方（55-89多頭排列）':'在89下方（55-89空頭排列，差 '+n(mg.vals[3]-mg.vals[2])+' 點）'}。週K收盤也要看：週五收盤站上55才算週線確認，盤中越線不算。</p>` : '';
     return `<section class="sec" id="qqq-ind"><h2>均線組＋支撐壓力區＋趨勢線（QQQ 圖手法）</h2>
 <p>均線組 <b>${mg.periods.join('／')}</b>：現價 <b class="num">${n(mg.close)}</b> 站上 <b class="num">${mg.above}／${mg.periods.length}</b> 條，
 排列<b>${mg.order}</b>。${mg.periods.map((p, j) => `<span style="color:${maCols[j]}"><b>${p}日 ${n(mg.vals[j])}</b>（5日斜率 ${s(mg.slopes[j])}）</span>`).join('　')}。
-短均在長均下方且下彎＝反彈先當修正看；站回短均且斜率轉上，才是短線轉強的第一步。</p>
+短均在長均下方且下彎＝反彈先當修正看；站回短均且斜率轉上，才是短線轉強的第一步。</p>${fibTxt}
 <p>${posTxt}。壓力區不是一條線：<b class="c-res">${z.res1 ? n(z.res1.lo) + '–' + n(z.res1.hi) : '—'}</b> 是套牢／賣壓密集帶，
 要<b>收盤站上區間上緣</b>才算突破，盤中碰到不算；支撐區 <b class="c-sup">${z.sup1 ? n(z.sup1.lo) + '–' + n(z.sup1.hi) : '—'}</b> 跌破下緣才算失守。</p>
 <p>${tr.dir === 'down' ? '下降' : '上升'}趨勢線（${tr.a.t} ${n(tr.a.p)} → ${tr.b.t} ${n(tr.b.p)}，斜率 <b class="num">${s(tr.slope, 1)}</b> 點／日）：
@@ -698,13 +700,15 @@ ${zoneCard(z.res2, 'res', '下一道壓力區')}${zoneCard(z.sup2, 'sup', '下�
 <form class="form" id="qqqForm"><div class="g3">
 ${mg.periods.map((p, j) => `<label>均線${j + 1}週期<input id="qqqP${j}" type="number" min="2" max="400" step="1" value="${p}"></label>`).join('')}
 </div><div class="seg"><button type="submit" class="pri">套用週期</button>
-<button type="button" id="qqqReset">回復 20/50/100/200</button>
+<button type="button" id="qqqReset">預設 20/50/100/200</button>
+<button type="button" id="qqqFib">斐波那契 13/34/55/89</button>
 <button type="button" id="qqqTrendAuto">趨勢線回復自動</button>
 <button type="button" id="qqqEdit" class="${qqqCfg.edit ? 'on' : ''}">拖曳趨勢線：${qqqCfg.edit ? '開（拖圖上圓點）' : '關'}</button>
 <span class="muted">開關在上方「均線組／壓力區色帶／趨勢線」，顏色在改色面板。設定存在這台裝置。</span></div></form>
 <ul class="cmp-why">
 <li><b>回測（2019起約1,700根日K）：</b>站上均線條數越多、後20日平均報酬越好（0條 +0.30%／4條 +2.03%），但「多頭排列」本身區分度弱、空頭排列後反而常反彈，排列不要單獨當訊號。</li>
 <li><b>壓力區突破</b>後20日平均 +0.66%、勝率56%，偏弱；跌破支撐區後平均 +0.53%（常是假跌破），所以突破／跌破都要收盤確認、不要追第一根。</li>
+<li><b>斐波那契13/34/55/89回測（1,934根）：</b>站上55後20日 +2.23%/勝67.6%、站上89 +2.25%/66.8%，與站上50（+2.20%）、87（+2.26%）幾乎一樣；55上穿89僅8次、20日 -0.36%（太慢、樣本小）。55/89當多空與大方向濾網可以，交叉不要當進場訊號。</li>
 <li>區間由波段點群聚＋成交密集自動算，換月跳空會讓舊區間失真；這是參考，不是買賣建議，不改燈號。</li></ul></section>`;
   }
 
@@ -1742,6 +1746,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       qqqCfg.on = true; sv('txo.qqqma.v1', qqqCfg); render(el);
     };
     el.querySelector('#qqqReset')?.addEventListener('click', () => { qqqCfg.p = [20,50,100,200]; qqqCfg.on = true; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    el.querySelector('#qqqFib')?.addEventListener('click', () => { qqqCfg.p = [13,34,55,89]; qqqCfg.on = true; sv('txo.qqqma.v1', qqqCfg); render(el) });
     el.querySelector('#qqqTrendAuto')?.addEventListener('click', () => { qqqCfg.a = qqqCfg.b = null; qqqCfg.trend = true; sv('txo.qqqma.v1', qqqCfg); render(el) });
     el.querySelector('#qqqEdit')?.addEventListener('click', () => {
       qqqCfg.edit = !qqqCfg.edit; qqqCfg.trend = true;
@@ -2014,7 +2019,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       }
     }
     if (showPat && qqqCfg.on) {
-      const mg = maGroupInfo(ind.bars), maCols = [COL.ma20, COL.ma50, COL.ma100, COL.ma200];
+      const mg = maGroupInfo(ind.bars), maCols = mg.periods.map((pp,j) => COL['ma'+pp] || [COL.ma20,COL.ma50,COL.ma100,COL.ma200][j]);
       mg.series.forEach((a, j) => { g += path(seg(a), maCols[j], 1.8) });
       mg.periods.forEach((pp, j) => {
         const v = mg.vals[j];
