@@ -587,10 +587,21 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
     const { L, comps, temp } = temperature(useBars);
     const tfRecords = await Store.load('tfjudge');
     const tfNow = tfJudge(useBars, raw5m, livePx || L.c);
-    if (tfNow && !tfRecords.some(r => r.date === tfNow.date)) {
-      tfRecords.push({ date: tfNow.date, px: tfNow.px,
+    // 燈號標籤複製 bias.html judge() 同一計分（只記錄供驗證，不改燈號邏輯）
+    const biasArr = S.market?.bias;
+    let light = null;
+    if (biasArr?.foreign?.length) {
+      const fl = biasArr.foreign, dl = biasArr.dealer, nn = fl.length, k = Math.min(5, nn - 1);
+      let sc = (fl[nn - 1] > 0 ? 2 : fl[nn - 1] < 0 ? -2 : 0) + (dl[nn - 1] > 0 ? 1 : dl[nn - 1] < 0 ? -1 : 0)
+        + (k > 0 ? (fl[nn - 1] - fl[nn - 1 - k] > 0 ? 1 : fl[nn - 1] - fl[nn - 1 - k] < 0 ? -1 : 0) : 0);
+      light = sc >= 4 ? '強烈偏多' : sc >= 2 ? '偏多' : sc <= -4 ? '強烈偏空' : sc <= -2 ? '偏空' : '分歧／震盪';
+    }
+    if (tfNow) {
+      const rec = { date: tfNow.date, px: tfNow.px,
         short: tfNow.rows[0]?.bias || '中性', mid: tfNow.rows[1]?.bias || '中性',
-        long: tfNow.rows[2]?.bias || '中性', scen: tfNow.scen });
+        long: tfNow.rows[2]?.bias || '中性', scen: tfNow.scen, light, temp };
+      const ex = tfRecords.find(r => r.date === tfNow.date);
+      if (ex) Object.assign(ex, rec); else tfRecords.push(rec);
       Store.save('tfjudge', tfRecords.slice(-365));
     }
     const [bt, bs] = band(temp);
