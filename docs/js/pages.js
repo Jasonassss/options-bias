@@ -28,7 +28,9 @@
       { name: '最大痛點拉力', v: mpBias, why: mp.k == null ? '沒有未平倉資料，算不出來。' : `指數 ${n(u)}，最大痛點 ${n(mp.k)}，相差 ${s(u - mp.k)} 點。有一種說法是結算前價格容易被拉向最大痛點，僅供參考。` },
     ];
     const bull = sigs.filter(x => x.v > 0).length, bear = sigs.filter(x => x.v < 0).length;
-    const head = `${esc(c.underlying.name || '台指期')} ${n(u)}，今天${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點`;
+    // 盤後資料不是今天時不要寫「今天漲/跌」，標明資料日期（週末看週五資料最容易誤會）
+    const dayLbl = S.mode === 'live' || !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/');
+    const head = `${esc(c.underlying.name || '台指期')} ${n(u)}，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點`;
     const sub = `${sigs.length} 個訊號裡 ${bull} 個偏多、${bear} 個偏空。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
