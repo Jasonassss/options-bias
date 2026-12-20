@@ -220,6 +220,9 @@ def vix_signal(series, hi_abs, lo_abs, label):
     elif last["v"] <= lo_abs:
         sig = {"kind": "top_watch", "name": "過度樂觀（頂部觀察）",
                "why": f"{label} 已壓到 {lo_abs} 以下的低波動水準，但百分位第 {pct:.0f} 還沒到極端區（10 以下），先當頂部風險觀察。"}
+    if sig and len(vals) < 250:
+        # 2026-12-20 回測：台股 VIX 只有 74 筆、單一行情段，百分位與「底部觀察」很不穩
+        sig["why"] += f"注意：歷史只有 {len(vals)} 筆（單一行情段），百分位不穩，訊號先打折看。"
     aux = []
     if chg_pct is not None and chg_pct >= 20:
         aux.append(f"單日急升 {chg_pct:+.1f}%（恐慌升溫）")
@@ -234,16 +237,24 @@ def vix_signal(series, hi_abs, lo_abs, label):
 
 
 def forward_stats(vix_series, index_series, kind, days=20):
-    """VIX 進到極端區後，台股加權指數 days 個交易日後的報酬統計（同區連續日子只取第一天）。"""
+    """VIX 進到極端區後，指數 days 個交易日後的報酬統計（同區連續日子只取第一天）。
+
+    2026-12-20 回測修正：門檻只能用訊號日「以前」的資料算（擴張窗、至少 60 筆、
+    最多往回 1260 筆約 5 年）。舊版用全樣本 90/10 百分位當門檻，含未來函數，
+    歷史統計會被高估——當天根本算不出那個門檻。
+    """
     if not vix_series or not index_series:
         return None
-    vals = [x["v"] for x in vix_series]
-    hi, lo = quantile(vals, 0.90), quantile(vals, 0.10)
     idx = {x["d"]: x["v"] for x in index_series}
     dates = [x["d"] for x in index_series]
     rets, in_zone = [], False
-    for x in vix_series:
-        zone = x["v"] >= hi if kind == "bottom" else x["v"] <= lo
+    for i, x in enumerate(vix_series):
+        prior = [y["v"] for y in vix_series[max(0, i - 1260):i]]
+        if len(prior) < 60:
+            in_zone = False
+            continue
+        thr = quantile(prior, 0.90 if kind == "bottom" else 0.10)
+        zone = x["v"] >= thr if kind == "bottom" else x["v"] <= thr
         if zone and not in_zone:
             # 找訊號日當天或之後第一個台股交易日
             j = next((i for i, d in enumerate(dates) if d >= x["d"]), None)
@@ -251,9 +262,9 @@ def forward_stats(vix_series, index_series, kind, days=20):
                 rets.append((idx[dates[j + days]] / idx[dates[j]] - 1) * 100)
         in_zone = zone
     if len(rets) < 3:
-        return {"n": len(rets), "note": "樣本太少，不做統計"}
+        return {"n": len(rets), "note": "樣本太少，不做統計", "method": "門檻只用訊號日以前資料（擴張窗）"}
     rets.sort()
-    return {"n": len(rets), "days": days,
+    return {"n": len(rets), "days": days, "method": "門檻只用訊號日以前資料（擴張窗）",
             "median": round(rets[len(rets) // 2], 2),
             "avg": round(sum(rets) / len(rets), 2),
             "win": round(sum(1 for r in rets if r > 0) / len(rets) * 100, 0),
