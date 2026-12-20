@@ -73,6 +73,27 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
   function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tbl'); w.scrollTop = tr.offsetTop - w.clientHeight / 2 + tr.offsetHeight / 2 }
 
 
+
+  /* 籌碼表（影片 Excel 版自動化）：逐履約價 成交/總量/內外盤比/淨流，
+     淨流公式同影片 = ((內外盤比-50)/50)×總量；即時由後端快照分類 buy-sell，
+     盤後無內外盤資料時顯示總量/未平倉並誠實標示。黃底=量最大列，合成價=K+C-P。 */
+  function chipCard(c) {
+    const el = $('chipcard'); if (!el) return;
+    const rows = c.rows.filter(r => Math.abs(r.k - c.atm) <= 1500);
+    const hasNet = rows.some(r => r.c.net != null || r.p.net != null);
+    const maxVol = Math.max(0, ...rows.map(r => Math.max(r.c.vol || 0, r.p.vol || 0)));
+    const tot = k => rows.reduce((a, r) => a + (r[k].net || 0), 0);
+    const bar = v => v == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v))}%"></span></span> ${n(v, 1)}`;
+    const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
+    el.innerHTML = `<h2>選擇權籌碼表（${esc(c.expiry || '')}）</h2>
+<p class="muted">${hasNet ? '群益即時快照估算內外盤（後端啟動後累積）；淨流＝((內外盤比−50)/50)×總量，紅＝外盤主動買多、綠＝內盤主動賣多。' : '目前盤後資料無內外盤比，淨流欄待群益即時連上後自動累積；先看總量與未平倉。'}黃底＝總量最大履約價，合成價＝履約價＋Call−Put。</p>
+<div style="overflow:auto"><table style="width:100%;min-width:900px;border-collapse:collapse;font-size:14px;text-align:right">
+<thead><tr><th colspan="4" style="color:var(--org)">CALL 買權</th><th>履約價</th><th>合成價</th><th colspan="4" style="color:var(--blu)">PUT 賣權</th></tr>
+<tr>${'<th>成交</th><th>總量</th><th>內外盤比</th><th>淨流</th>'.repeat(1)}<th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交</th></tr></thead>
+<tbody>${rows.map(r => `<tr${Math.max(r.c.vol || 0, r.p.vol || 0) === maxVol && maxVol ? ' style="background:#5a4a00"' : r.k === c.atm ? ' style="outline:2px solid var(--yel)"' : ''}>${cell(r.c)}<td style="font-size:16px;font-weight:700;text-align:center">${n(r.k)}</td><td>${r.c.px != null && r.p.px != null ? n(r.k + r.c.px - r.p.px, 1) : '–'}</td><td class="${cls(r.p.net)}" style="font-size:16px;font-weight:700">${r.p.net == null ? '–' : s(r.p.net)}</td><td>${bar(r.p.inout)}</td><td>${n(r.p.vol)}</td><td>${n(r.p.px, 1)}</td></tr>`).join('')}
+<tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(tot('c'))}">${hasNet ? s(tot('c')) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(tot('c') - tot('p')) : '–'}</td><td class="${cls(tot('p'))}">${hasNet ? s(tot('p')) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
+</tbody></table></div>`;
+  }
   let spreadAt = 0, spreadAlerted = {};
   async function spreadCard() {
     const el = $('spreadcard'); if (!el || Date.now() - spreadAt < 10000) return;
@@ -114,7 +135,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
       const maxOI = Math.max(0, ...rows.map(r => r.c.oi || 0));
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
-      spreadCard();
+      chipCard(c); spreadCard();
       if (first) setTimeout(toATM, 50);
       if (S.openK != null && $('sh').classList.contains('on')) { const r = c.rows.find(x => x.k === S.openK); if (r) $('sbody').innerHTML = rowExplain(r) }
     },

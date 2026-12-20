@@ -19,7 +19,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-account-alerts"
+BACKEND_BUILD = "2026-12-20-chip-table"
 import json
 import os
 import re
@@ -98,6 +98,17 @@ class Backend:
         if self.cfg.get("mode") == "mock" and out["live"]:
             out["demo"] = True
             out["source"] = "示範報價（後端 mock，不是真實行情）"
+        # 籌碼表：逐履約價內外盤淨流（口數）併進 chain，前端公式同影片
+        # 淨流 = ((內外盤比-50)/50) × 總量；後端以快照分類 buy-sell 等價呈現
+        by = self.opflow.snapshot().get("by_code", {})
+        root, expiry = chain_root(out.get("code")), out.get("expiry_date") or ""
+        for row in out.get("rows", []):
+            for side in ("c", "p"):
+                v = by.get(option_code(root, row["k"], expiry, side, self.template))
+                if v:
+                    row[side]["cum"] = row[side]["net"] = v["net"]
+                    row[side]["inout"] = v["inout"]
+                    row[side]["buy_vol"], row[side]["sell_vol"] = v["buy"], v["sell"]
         out["backend_status"] = dict(self.store.status)
         return out
 
