@@ -179,6 +179,10 @@ class MockAdapter:
             base += rnd.randint(-8, 8)
             self.store.put("TX00", {"price": base, "bid": base - 1, "ask": base + 1,
                                     "vol": 0, "ref": base})
+            self.store.put("MTX00", {"price": base + 5, "bid": base + 4, "ask": base + 6,
+                                     "vol": 0, "ref": base})
+            self.store.put("TM0000", {"price": base + 55, "bid": base + 54, "ask": base + 56,
+                                      "vol": 0, "ref": base})
             for row in self.chain.get("rows", []):
                 for side in ("c", "p"):
                     o = row.get(side) or {}

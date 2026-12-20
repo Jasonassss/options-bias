@@ -379,3 +379,26 @@ class TestAccountReadOnly(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSpreadPutcheck(unittest.TestCase):
+    def test_spread_levels(self):
+        from capital_adapter import QuoteStore
+        from spread import spread_snapshot
+        st = QuoteStore()
+        st.put("TX00", {"price": 39571}); st.put("MTX00", {"price": 39576})
+        st.put("TM0000", {"price": 39626})
+        d = spread_snapshot(st, {})
+        lv = {p["pair"]: p["level"] for p in d["pairs"]}
+        self.assertEqual(lv["mtx-tx"], "normal")
+        self.assertEqual(lv["tmf-tx"], "strong")
+
+    def test_limit_down_puts(self):
+        from spread import limit_down_puts
+        chain = {"expiry_date": "2026-12-23",
+                 "underlying": {"price": 39571, "change": 814},
+                 "rows": [{"k": 34000, "p": {"px": 1.0, "bid": 0.5, "ask": 1.5, "vol": 3}},
+                          {"k": 39000, "p": {"px": 100}}]}
+        d = limit_down_puts(chain)
+        self.assertAlmostEqual(d["limit_down"], (39571 - 814) * 0.9, places=1)
+        self.assertEqual([x["k"] for x in d["puts"]], [34000])

@@ -31,6 +31,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
                              chain_root, merge_live_chain, option_code)
 from op_flow import OpFlowTracker  # noqa: E402
+from spread import limit_down_puts, spread_snapshot  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -41,6 +42,7 @@ TW = dt.timezone(dt.timedelta(hours=8))
 def load_config(path):
     cfg = {"host": "127.0.0.1", "port": 8765, "token": "", "mode": "capital",
            "capital_id": "", "capital_password": "", "tx_code": "TX00",
+           "mtx_code": "MTX00", "tmf_code": "TM0000",
            "option_code_template": "{root}{strike}{month_code}{year_digit}"}
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -84,7 +86,8 @@ class Backend:
             self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
         else:
             root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
-            codes = [self.cfg["tx_code"]] + [
+            codes = [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
+                     self.cfg.get("tmf_code", "TM0000")] + [
                 option_code(root, r["k"], expiry, side, self.template)
                 for r in chain.get("rows", []) for side in ("c", "p")]
             CapitalAdapter(self.store, self.cfg, codes).start()
@@ -179,6 +182,16 @@ def make_handler(backend):
                     out["reason"] = ("示範模式累積中，稍等幾秒" if out["demo"] else
                                      "群益即時報價尚未連上或尚無成交增量，接上群益 API 後啟用")
                 return self._json(out)
+            if path == "/api/spread-putcheck":
+                codes = {"tx": backend.cfg["tx_code"],
+                         "mtx": backend.cfg.get("mtx_code", "MTX00"),
+                         "tmf": backend.cfg.get("tmf_code", "TM0000")}
+                txq = backend.store.get(codes["tx"]) or {}
+                return self._json({
+                    "spread": spread_snapshot(backend.store, codes),
+                    "putcheck": limit_down_puts(backend.chain(), txq.get("ref")),
+                    "backend_status": dict(backend.store.status),
+                    "demo": backend.cfg.get("mode") == "mock"})
             if path == "/api/quote":
                 return self._json({"quotes": backend.store.snapshot(),
                                    "status": backend.store.status})
