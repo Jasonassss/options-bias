@@ -331,9 +331,9 @@ const Chart = {
 /* ---------- 路由 ---------- */
 const MAIN = [
   ['ov', ['overview', 'decision', 'ext', 'turn', 'edge', 'bias', 'cmp']], ['k', ['kline', 'plan', 'futchip']], ['op', ['tquote', 'vix', 'endday', 'gamma', 'chips']],
-  ['sig', ['rank', 'paper', 'rules']], ['acc', ['account']], ['stk', ['stocks']], ['accu', ['accuracy']],
+  ['sig', ['rank', 'paper', 'rules']], ['acc', ['account']], ['stk', ['stocks']], ['accu', ['accuracy']], ['ey', ['endyoung']],
 ];
-const SUBN = { overview: '總覽', decision: '每日決策', ext: '富台・摩台・VIX・夜盤', turn: '轉折警示', edge: '送分題監控', bias: '法人選擇權多空', cmp: '外資期權・價差對照', kline: 'K 線・成本', plan: '交易計畫', futchip: '期貨籌碼', tquote: 'T 字報價', vix: '波動・恐慌指數', endday: '末日・結算', gamma: 'Gamma 監測', chips: '期權籌・莊家・C／P 曲線', rank: '排行榜', paper: '模擬單驗證', rules: '規則明細', account: '我的帳戶', stocks: '個股・族群熱力圖', accuracy: '準確度／不行清單' };
+const SUBN = { overview: '總覽', decision: '每日決策', ext: '富台・摩台・VIX・夜盤', turn: '轉折警示', edge: '送分題監控', bias: '法人選擇權多空', cmp: '外資期權・價差對照', kline: 'K 線・成本', plan: '交易計畫', futchip: '期貨籌碼', tquote: 'T 字報價', vix: '波動・恐慌指數', endday: '末日・結算', gamma: 'Gamma 監測', chips: '期權籌・莊家・C／P 曲線', rank: '排行榜', paper: '模擬單驗證', rules: '規則明細', account: '我的帳戶', stocks: '個股・族群熱力圖', accuracy: '準確度／不行清單', endyoung: 'End Young指標（還原版）' };
 function route() {
   if ($('sh').classList.contains('on')) close();
   const h = location.hash.slice(1);
