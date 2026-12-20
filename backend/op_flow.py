@@ -22,6 +22,7 @@
 import datetime as dt
 import json
 import os
+import re
 import threading
 
 TW = dt.timezone(dt.timedelta(hours=8))
@@ -72,7 +73,7 @@ class OpFlowTracker:
         self.tail = {k: {"premium": 0.0, "contracts": 0}
                      for k in ("BC", "SC", "BP", "SP", "unknown")}  # 13:00–13:45 尾盤段
         self.minutes = {}  # "HH:MM" -> {call, put, cp}（權利金淨流，分鐘增量）
-        self.by_code = {}  # code -> {buy, sell, unknown} 口數（籌碼表逐履約價淨流/內外盤比）
+        self.by_code = {}  # code -> {buy, sell, unknown, buy_premium, sell_premium}（籌碼表/牆偵測）
         self.first_at = None
         self.last_at = None
         self.ticks = 0  # 有成交量增量的快照數
@@ -115,8 +116,14 @@ class OpFlowTracker:
             pass
 
     # ---------- 主入口：QuoteStore 每收到一筆報價就呼叫 ----------
+    def _meta(self, code):
+        m = self.code_map.get(code)
+        if isinstance(m, dict):
+            return m.get("side"), m.get("strike")
+        return m, None
+
     def observe(self, code, q, now=None):
-        side = self.code_map.get(code)
+        side, _strike = self._meta(code)
         if side not in ("c", "p"):
             return
         now = now or dt.datetime.now(TW)
@@ -139,9 +146,13 @@ class OpFlowTracker:
                 key = "BC" if direction == "buy" else "SC"
             else:
                 key = "BP" if direction == "buy" else "SP"
-            bc = self.by_code.setdefault(code, {"buy": 0, "sell": 0, "unknown": 0})
-            bc["buy" if direction == "buy" else "sell" if direction == "sell" else "unknown"] += delta
+            bc = self.by_code.setdefault(code, {"buy": 0, "sell": 0, "unknown": 0,
+                                                "buy_premium": 0.0, "sell_premium": 0.0})
+            bc.setdefault("buy_premium", 0.0); bc.setdefault("sell_premium", 0.0)
             premium = delta * (price or 0) * MULT
+            bc["buy" if direction == "buy" else "sell" if direction == "sell" else "unknown"] += delta
+            if direction in ("buy", "sell"):
+                bc[direction + "_premium"] += premium
             self.tot[key]["contracts"] += delta
             self.tot[key]["premium"] += premium
             if _in_tail(now) or self.demo:  # demo 以示範流量模擬尾盤段（頁面會標示）
@@ -167,6 +178,53 @@ class OpFlowTracker:
             t = (now - dt.timedelta(minutes=i)).strftime("%H:%M")
             total += self.minutes.get(t, {}).get("cp", 0.0)
         return total / mins
+
+
+    def _quadrant(self):
+        """四象限：BC+SP偏多 / SC+BP偏空 / BC+BP買方主導波動放大 / SC+SP賣方主導區間。"""
+        t = self.tot
+        call_net = t["BC"]["premium"] - t["SC"]["premium"]
+        put_net = t["BP"]["premium"] - t["SP"]["premium"]
+        gross = sum(t[k]["premium"] for k in ("BC", "SC", "BP", "SP"))
+        if not gross:
+            return {"key": "none", "label": "尚無資料", "strength": 0,
+                    "call_net": 0, "put_net": 0}
+        if call_net > 0 and put_net < 0:
+            key, label = "bull", "BC＋SP 同向偏多"
+        elif call_net < 0 and put_net > 0:
+            key, label = "bear", "SC＋BP 同向偏空"
+        elif call_net > 0 and put_net > 0:
+            key, label = "buyer", "BC＋BP 買方主導・波動放大"
+        else:
+            key, label = "seller", "SC＋SP 賣方主導・區間盤整"
+        # 強度：兩邊淨流較弱一邊占總流量比例（兩邊都強才高），0-100
+        strength = round(min(abs(call_net), abs(put_net)) / gross * 200)
+        return {"key": key, "label": label, "strength": min(100, strength),
+                "call_net": round(call_net), "put_net": round(put_net)}
+
+    def _walls(self):
+        """SC壓力牆/SP支撐牆：逐履約價賣方累積（權利金）前3名。"""
+        agg = {"SC": {}, "SP": {}, "BC": {}, "BP": {}}
+        for code, v in self.by_code.items():
+            side, strike = self._meta(code)
+            if strike is None:
+                m = re.search(r"(\d{4,6})", code or "")
+                strike = int(m.group(1)) if m else None
+            if side not in ("c", "p") or strike is None:
+                continue
+            for kind, field in (("buy", "buy"), ("sell", "sell")):
+                key = ("BC" if kind == "buy" else "SC") if side == "c" else \
+                      ("BP" if kind == "buy" else "SP")
+                a = agg[key].setdefault(strike, {"strike": strike, "contracts": 0, "premium": 0.0})
+                a["contracts"] += v.get(field, 0)
+                a["premium"] += v.get(field + "_premium", 0.0)
+        out = {}
+        for key, rows in agg.items():
+            top = sorted((r for r in rows.values() if r["contracts"] > 0),
+                         key=lambda r: -r["premium"])[:3]
+            out[key] = [{"strike": r["strike"], "contracts": r["contracts"],
+                         "premium": round(r["premium"])} for r in top]
+        return out
 
     def _tail_summary(self, now):
         """尾盤段（13:00–13:45）彙總：淨流、全日占比、尖峰倍數、方向判讀。"""
@@ -224,7 +282,11 @@ class OpFlowTracker:
         s = self._tail_summary(now or dt.datetime.now(TW))
         if not s["classified_contracts"]:
             return
+        q = self._quadrant(); w = self._walls()
         rec = {"date": self.day, "direction": s["direction"],
+               "quadrant": q["key"], "quadrant_label": q["label"],
+               "quadrant_strength": q["strength"],
+               "sc_walls": w["SC"], "sp_walls": w["SP"],
                "strength": s["strength"], "cp_net": s["cp_net"],
                "call_net": s["call_net"], "put_net": s["put_net"],
                "share_pct": s["share_pct"], "spike_x": s["spike_x"],
@@ -283,6 +345,9 @@ class OpFlowTracker:
                 "tail_alert": tail,
                 "tail": tail_sum,
                 "tail_history": self._load_history()[-10:],
+                "quadrant": self._quadrant(),
+                "walls": self._walls(),
+                "bcsp_history": [r for r in self._load_history() if r.get("quadrant")][-10:],
                 "series": series,
                 "by_code": {c: {**v, "net": v["buy"] - v["sell"],
                                 "inout": round(v["buy"] / (v["buy"] + v["sell"]) * 100, 2)
