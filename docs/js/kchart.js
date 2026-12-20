@@ -42,7 +42,11 @@
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
   let pat = Object.assign({ cloud: true, ma50200: true, levels: true, candle: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
   // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
-  let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
+  // capOn/capPct：通道寬度上限試行（2026-12-20 起，預設開啟、12% 現價）——崩跌時自動通道
+  // 寬度可達現價 21%，位置 % 與市場溫度通道分項被撐高；回測（2019-11~2026-12，1,734 根）
+  // 顯示 12% 上限（約歷史 90 百分位、僅 8.8% 日子觸發）位置與後續走勢負相關略改善。
+  // 每日回測排程追蹤中，沒用就移除。手動寬度超過上限時同樣以有效寬度顯示，原始值保留。
+  let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null, capOn: true, capPct: 12 }, ld('txo.channel.v1', {}));
   // 布林通道：中軌＝N 日 SMA，上下軌＝中軌 ± 倍數 × N 日收盤標準差（母體標準差，看盤軟體慣例）
   let bb = Object.assign({ on: true, period: 20, mult: 2 }, ld('txo.bollinger.v1', {}));
   // 亞當理論：start 留空＝自動抓最近波段高／低點當反射起點，填日期＝手動指定
@@ -467,13 +471,20 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
              offset: Math.round(dir === 'up' ? width : -width), auto: true };
   }
   const chanIdx = (bars, t) => { const i = bars.findIndex(b => b.t >= t); return i < 0 ? bars.length - 1 : i };
+  // 寬度上限試行：有效寬度 = min(原始寬度, 現價 × capPct%)，錨點基準軌不動、另一軌往內收
+  const chanCap = (bars, ch) => {
+    const raw = Math.abs(ch.offset), px = bars[bars.length - 1]?.c || 0;
+    const cap = ch.capOn === false || !px ? Infinity : px * Math.max(1, Math.min(50, +ch.capPct || 12)) / 100;
+    return { raw, eff: Math.min(raw, cap), capped: raw > cap };
+  };
   // 通道在第 gi 根（可為未來根數）的上下軌與中線
   function channelAt(bars, ch, gi) {
     const ai = chanIdx(bars, ch.a.t), bi = chanIdx(bars, ch.b.t);
     const slope = (ch.b.p - ch.a.p) / Math.max(1, bi - ai);
-    const base = ch.a.p + slope * (gi - ai), other = base + ch.offset;
+    const cap = chanCap(bars, ch);
+    const base = ch.a.p + slope * (gi - ai), other = base + Math.sign(ch.offset || 1) * cap.eff;
     return { slope, base, upper: Math.max(base, other), lower: Math.min(base, other),
-             mid: (base + other) / 2, ai, bi };
+             mid: (base + other) / 2, ai, bi, rawWidth: cap.raw, effWidth: cap.eff, capped: cap.capped };
   }
   function ensureChan(bars) {
     if (!chan.a || !chan.b || chan.offset == null) {
@@ -497,10 +508,14 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
 上軌 <b class="c-res">${n(at.upper)}</b>、中線 <b class="c-neck">${n(at.mid)}</b>、下軌 <b class="c-sup">${n(at.lower)}</b>；
 照目前斜率延伸 20 個交易日後，上軌約 <b class="c-res">${n(fut.upper)}</b>、下軌約 <b class="c-sup">${n(fut.lower)}</b>（圖上已畫出延伸段）。
 通道只是把平行線畫法工具化，突破／跌破不代表一定續漲續跌。</p>
+<p class="muted">⚠️ <b>通道寬度上限試行中，回測驗證中</b>：寬度上限 ${chan.capOn === false ? '已關閉' : `現價 ${chan.capPct || 12}%`}，
+原始寬度 <b class="num">${n(at.rawWidth)}</b> 點${at.capped ? `，已收至有效寬度 <b class="num">${n(at.effWidth)}</b> 點（錨點軌不動、另一軌往內收），位置 % 與市場溫度通道分項同步用收窄後算法` : '，未觸發上限'}。
+每日回測追蹤有用與否，沒用就移除。</p>
 <div class="seg"><span class="muted">自動抓</span>
 <button data-chan-auto="auto">自動方向</button><button data-chan-auto="up">上升通道</button>
 <button data-chan-auto="down">下降通道</button>
-<button data-chan-edit class="${chan.edit ? 'on' : ''}">拖曳調整：${chan.edit ? '開（拖圖上圓點）' : '關'}</button></div>
+<button data-chan-edit class="${chan.edit ? 'on' : ''}">拖曳調整：${chan.edit ? '開（拖圖上圓點）' : '關'}</button>
+<button data-chan-cap class="${chan.capOn === false ? '' : 'on'}">寬度上限試行：${chan.capOn === false ? '關' : '開'}</button></div>
 <form class="form" id="chanForm"><div class="g3">
 <label>錨點 A 日期<input id="chanAt" type="date" max="${L.t}" value="${esc(chan.a.t)}"></label>
 <label>錨點 A 價位<input id="chanAp" type="number" inputmode="numeric" step="1" value="${Math.round(chan.a.p)}"></label>
@@ -509,6 +524,7 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
 <label>錨點 B 價位<input id="chanBp" type="number" inputmode="numeric" step="1" value="${Math.round(chan.b.p)}"></label>
 <label>斜率（點／日）<input id="chanSlope" type="number" inputmode="decimal" step="0.1" value="${at.slope.toFixed(1)}"></label>
 <label>通道寬度（點）<input id="chanWidth" type="number" inputmode="numeric" min="10" step="10" value="${Math.round(Math.abs(chan.offset))}"></label>
+<label>寬度上限（% 現價，試行）<input id="chanCapPct" type="number" inputmode="decimal" min="1" max="50" step="1" value="${chan.capPct || 12}"></label>
 </div>
 <div class="seg"><button type="submit" class="pri">套用調整</button>
 <span class="muted">改斜率會自動換算錨點 B 價位；設定存在這台裝置。開「拖曳調整」後，圖上 A／B 圓點改斜率與位置、另一軌圓點改寬度，拖的時候即時重繪；關閉時滑動 K 棒照常看價。</span></div></form>
@@ -803,6 +819,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       sv('txo.channel.v1', chan); render(el);
     });
     el.querySelector('[data-chan-edit]')?.addEventListener('click', () => { chan.edit = !chan.edit; chan.on = true; sv('txo.channel.v1', chan); render(el) });
+    el.querySelector('[data-chan-cap]')?.addEventListener('click', () => { chan.capOn = chan.capOn === false; chan.on = true; sv('txo.channel.v1', chan); render(el) });
     const cf = el.querySelector('#chanForm');
     if (cf) cf.onsubmit = e => {
       e.preventDefault();
@@ -813,7 +830,8 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       // 斜率欄位與錨點 B 價位連動：以斜率為準換算 B（使用者改哪個都一致）
       const bp = Math.round(ap + slope * Math.max(1, bi - ai));
       chan = { ...chan, on: true, a: { t: at, p: ap }, b: { t: bt, p: bp },
-               offset: (chan.offset < 0 ? -width : width), mode: slope >= 0 ? 'up' : 'down' };
+               offset: (chan.offset < 0 ? -width : width), mode: slope >= 0 ? 'up' : 'down',
+               capPct: Math.max(1, Math.min(50, +el.querySelector('#chanCapPct')?.value || 12)) };
       sv('txo.channel.v1', chan); render(el);
     };
     el.querySelector('[data-adam-on]')?.addEventListener('click', () => { adam.on = !adam.on; sv('txo.adam.v1', adam); render(el) });
