@@ -3,7 +3,7 @@
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
   const MAS = [5, 10, 20, 60, 120, 240];
-  // 每個指標的顏色都可自訂，存在這台裝置；31 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
+  // 每個指標的顏色都可自訂，存在這台裝置；32 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
   const COL_DEF = {
     ma5: '#ffff4d', ma10: '#ffa31a', ma20: '#80b2ff', ma60: '#be5eed', ma120: '#30b7e8', ma240: '#eeeeee',
     cost: '#ff1ab2', ma50: '#ff1a1a', ma200: '#1affff',
@@ -13,7 +13,7 @@
     chanUp: '#d17e47', chanDown: '#1a66ff', chanMid: '#c5acf6',
     neck: '#d1c847', head: '#f6acc5', left: '#88d147', target: '#1aff47', fib: '#ff80ff',
     planEntry: '#a1ff80', planStop: '#1affb2', planTarget: '#57ff1a',
-    up: '#ff4d4f', down: '#35d07f',
+    up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -26,7 +26,7 @@
     ['chanUp', '上升通道'], ['chanDown', '下降通道'], ['chanMid', '通道中線'],
     ['neck', '頸線'], ['head', '頭部'], ['left', '左肩'], ['target', '測量目標'],
     ['fib', '費氏時間窗'], ['planEntry', '計畫進場'], ['planStop', '計畫停損'],
-    ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'],
+    ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'], ['candlePat', 'K棒型態標記'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -39,7 +39,7 @@
   let colOpen = true;   // 改色面板預設展開，避免使用者找不到
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
-  let pat = Object.assign({ cloud: true, ma50200: true, levels: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
+  let pat = Object.assign({ cloud: true, ma50200: true, levels: true, candle: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
   // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
   let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
   // 布林通道：中軌＝N 日 SMA，上下軌＝中軌 ± 倍數 × N 日收盤標準差（母體標準差，看盤軟體慣例）
@@ -218,8 +218,26 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     return alt;
   }
   function detectPattern(bars, alt) {
-    const lastI = bars.length - 1;
-    const recent = alt.filter(s => s.i >= lastI - 150);
+    const lastI = bars.length - 1, L = bars[lastI];
+    // 形成中型態：最後一個已確認波段之後的極值，右邊還沒滿 5 根、波段未確認，
+    // 但價格已離開極值 1% 以上，先當「暫定波段點」參與偵測並標明形成中。
+    // （例：第二底剛出現 2 根就反彈，不加這步，W 底要等 5 根後才看得到。）
+    const alt2 = [...alt], lastSw = alt[alt.length - 1];
+    if (lastSw && lastI - lastSw.i >= 2) {
+      const tail = bars.slice(lastSw.i + 1);
+      if (lastSw.type === 'H') {
+        const m = tail.reduce((a, b) => b.l < a.l ? b : a, tail[0]);
+        const mi = bars.indexOf(m);
+        if (mi < lastI && m.l < lastSw.p && L.c / m.l - 1 >= 0.01)
+          alt2.push({ type: 'L', i: mi, t: m.t, p: m.l, prov: true });
+      } else {
+        const m = tail.reduce((a, b) => b.h > a.h ? b : a, tail[0]);
+        const mi = bars.indexOf(m);
+        if (mi < lastI && m.h > lastSw.p && 1 - L.c / m.h >= 0.01)
+          alt2.push({ type: 'H', i: mi, t: m.t, p: m.h, prov: true });
+      }
+    }
+    const recent = alt2.filter(s => s.i >= lastI - 150);
     // 頭肩頂／底：H-L-H-L-H（或反向），頭部明顯高／低於雙肩，頸線兩點接近
     for (let k = recent.length - 5; k >= 0; k--) {
       const [a, b, c, d, e] = recent.slice(k, k + 5);
@@ -242,17 +260,90 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
       const [a, b, c] = recent.slice(k, k + 3);
       if (lastI - c.i > 60 || c.i - a.i < 10 || c.i - a.i > 90) continue;
       if (a.type === 'H' && Math.abs(a.p - c.p) / a.p < 0.015 && b.p < Math.min(a.p, c.p) * 0.975) {
-        const head = (a.p + c.p) / 2;
-        return { kind: '疑似雙頂', left: a.p, head, neck: b.p, target: b.p - (head - b.p),
-                 basis: `兩高點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)} 接近，頸線取中間低點 ${b.t} ${n(b.p)}` };
+        const head = (a.p + c.p) / 2, confirmed = L.c < b.p;
+        return { kind: '疑似雙頂（M頭）', left: a.p, head, neck: b.p, target: b.p - (head - b.p),
+                 status: confirmed ? '已跌破頸線確認' : '形成中，尚未跌破頸線',
+                 invalid: Math.max(a.p, c.p), pts: [a, b, c],
+                 basis: `兩高點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)}（差 ${(Math.abs(a.p - c.p) / a.p * 100).toFixed(2)}%，隔 ${c.i - a.i} 根）接近，頸線取中間低點 ${b.t} ${n(b.p)}${c.prov ? '；第二高點右邊未滿 5 根，波段尚未確認' : ''}` };
       }
       if (a.type === 'L' && Math.abs(a.p - c.p) / a.p < 0.015 && b.p > Math.max(a.p, c.p) * 1.025) {
-        const head = (a.p + c.p) / 2;
-        return { kind: '疑似雙底', left: a.p, head, neck: b.p, target: b.p + (b.p - head),
-                 basis: `兩低點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)} 接近，頸線取中間高點 ${b.t} ${n(b.p)}` };
+        const head = (a.p + c.p) / 2, confirmed = L.c > b.p;
+        return { kind: '疑似雙底（W底）', left: a.p, head, neck: b.p, target: b.p + (b.p - head),
+                 status: confirmed ? '已突破頸線確認' : '形成中，尚未突破頸線',
+                 invalid: Math.min(a.p, c.p), pts: [a, b, c],
+                 basis: `兩低點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)}（差 ${(Math.abs(a.p - c.p) / a.p * 100).toFixed(2)}%，隔 ${c.i - a.i} 根）接近，頸線取中間反彈高點 ${b.t} ${n(b.p)}${c.prov ? '；第二底右邊未滿 5 根，波段尚未確認，先以暫定低點看待' : ''}` };
       }
     }
     return null;
+  }
+  // ---------- K 棒型態自動偵測 ----------
+  // 同一形狀在高檔／低檔意義相反（錘子 vs 上吊、倒錘 vs 射擊之星），
+  // 所以先看位置（近 20 日區間百分位）與前 5 日趨勢，再給型態名稱。
+  // 型態只是「多空拉鋸的痕跡」，需隔日確認，不是買賣建議。
+  function candlePatterns(bars) {
+    const out = [], N = bars.length;
+    const body = b => Math.abs(b.c - b.o), range = b => Math.max(1, b.h - b.l);
+    const upper = b => b.h - Math.max(b.o, b.c), lower = b => Math.min(b.o, b.c) - b.l;
+    const bull = b => b.c > b.o, bear = b => b.c < b.o;
+    for (let i = Math.max(20, N - 180); i < N; i++) {
+      const b = bars[i], p = bars[i - 1], p2 = bars[i - 2];
+      const w20 = bars.slice(i - 19, i + 1);
+      const hi20 = Math.max(...w20.map(x => x.h)), lo20 = Math.min(...w20.map(x => x.l));
+      const pos = hi20 > lo20 ? (b.c - lo20) / (hi20 - lo20) : 0.5;
+      const ctx = pos >= 0.67 ? '高檔' : pos <= 0.33 ? '低檔' : '盤整區';
+      const trend5 = p.c / bars[i - 6].c - 1;
+      const afterFall = trend5 < -0.01 || pos <= 0.33, afterRise = trend5 > 0.01 || pos >= 0.67;
+      const cand = [];
+      const add = (pri, name, bias, note) => cand.push({ pri, i, t: b.t, name, bias, ctx, note });
+      const bd = body(b), rg = range(b), up = upper(b), dn = lower(b);
+      // 三根：晨星／夜星
+      if (bear(p2) && body(p2) > range(p2) * 0.5 && body(p) < range(p) * 0.35
+          && bull(b) && bd > rg * 0.5 && b.c > (p2.o + p2.c) / 2 && afterFall)
+        add(90, '晨星', '偏多', '大跌後小實體止跌、再拉出長紅收回跌幅一半以上，空方力道轉弱的痕跡');
+      if (bull(p2) && body(p2) > range(p2) * 0.5 && body(p) < range(p) * 0.35
+          && bear(b) && bd > rg * 0.5 && b.c < (p2.o + p2.c) / 2 && afterRise)
+        add(90, '夜星', '偏空', '大漲後小實體停滯、再拉出長黑跌回漲幅一半以下，多方力道轉弱的痕跡');
+      // 三根：三白兵／三烏鴉
+      const t3 = [p2, p, b];
+      if (t3.every(x => bull(x) && body(x) > range(x) * 0.55 && upper(x) < body(x) * 0.35)
+          && p.c > p2.c && b.c > p.c && p.o > p2.o && p.o < p2.c && b.o > p.o && b.o < p.c)
+        add(85, '三白兵', '偏多', '連三根長紅、收盤逐日墊高，買盤持續進場；高檔出現要防追價過熱');
+      if (t3.every(x => bear(x) && body(x) > range(x) * 0.55 && lower(x) < body(x) * 0.35)
+          && p.c < p2.c && b.c < p.c && p.o < p2.o && p.o > p2.c && b.o < p.o && b.o > p.c)
+        add(85, '三烏鴉', '偏空', '連三根長黑、收盤逐日下移，賣壓持續；低檔出現要防恐慌殺低');
+      // 兩根：吞噬
+      if (bear(p) && bull(b) && b.c >= p.o && b.o <= p.c && bd > body(p))
+        add(80, '多頭吞噬', '偏多', '長紅實體完全包住前一根長黑，低檔出現代表買盤把賣壓整根吃掉');
+      if (bull(p) && bear(b) && b.o >= p.c && b.c <= p.o && bd > body(p))
+        add(80, '空頭吞噬', '偏空', '長黑實體完全包住前一根長紅，高檔出現代表賣壓把買盤整根吃掉');
+      // 兩根：貫穿線／烏雲罩頂
+      if (bear(p) && body(p) > range(p) * 0.5 && bull(b) && b.o < p.c && b.c > (p.o + p.c) / 2 && b.c < p.o)
+        add(70, '貫穿線', '偏多', '開低後拉回收復前根長黑一半以上，低檔有買盤承接');
+      if (bull(p) && body(p) > range(p) * 0.5 && bear(b) && b.o > p.c && b.c < (p.o + p.c) / 2 && b.c > p.o)
+        add(70, '烏雲罩頂', '偏空', '開高後殺回收盤跌回前根長紅一半以下，高檔有賣壓倒貨');
+      // 兩根：孕線
+      if (body(p) > range(p) * 0.55 && bd < body(p) * 0.45
+          && Math.max(b.o, b.c) <= Math.max(p.o, p.c) && Math.min(b.o, b.c) >= Math.min(p.o, p.c))
+        add(60, bear(p) ? '多頭孕線' : '空頭孕線', bear(p) ? '偏多' : '偏空',
+            '小實體完全躲在前根大實體裡面，原方向力道停頓，要看隔日往哪邊突破');
+      // 單根：十字線家族
+      if (bd <= rg * 0.1) {
+        if (up >= rg * 0.55 && dn <= rg * 0.15) add(65, '墓碑十字', '偏空', '開盤收盤都在低點附近、留長上影線，盤中拉高被打回');
+        else if (dn >= rg * 0.55 && up <= rg * 0.15) add(65, '蜻蜓十字', '偏多', '開盤收盤都在高點附近、留長下影線，盤中殺低被拉回');
+        else add(55, '十字線', '中性', '開收幾乎同價，多空拉鋸；高檔是警訊、低檔是止跌觀察，方向看隔日');
+      }
+      // 單根：長下影（錘子／上吊）、長上影（倒錘／射擊之星）
+      if (bd > rg * 0.08 && bd <= rg * 0.4 && dn >= bd * 2 && up <= bd * 0.6) {
+        if (afterFall && !afterRise) add(75, '錘子線', '偏多', '低檔留長下影線，殺低有買盤拉回，是止跌觀察訊號');
+        else if (afterRise) add(75, '上吊線', '偏空', '形狀同錘子但出現在高檔，盤中曾被殺低，是獲利了結警訊');
+      }
+      if (bd > rg * 0.08 && bd <= rg * 0.4 && up >= bd * 2 && dn <= bd * 0.6) {
+        if (afterRise && !afterFall) add(75, '射擊之星', '偏空', '高檔留長上影線，拉高被賣壓打回，是轉弱警訊');
+        else if (afterFall) add(75, '倒錘線', '偏多', '形狀同射擊之星但出現在低檔，盤中曾嘗試拉高，是止跌觀察訊號');
+      }
+      if (cand.length) out.push(cand.sort((x, y) => y.pri - x.pri)[0]);
+    }
+    return out;
   }
   function autoLevels(ind) {
     const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1;
@@ -432,13 +523,16 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const eff = effLevels(ind), { left, head, neck, target, auto } = eff, fib = fibInfo(bars);
     const levelTxt = neck
       ? `頸線${eff.src.neck === '自動判斷' ? '候選' : ''} ${n(neck)}（${eff.src.neck}）：現價距它 ${s(L.c - neck)} 點（在頸線${L.c >= neck ? '上方' : '下方'}）`
-        + (left ? `；左肩 ${n(left)}（${eff.src.left}），距 ${s(L.c - left)} 點` : '')
-        + (head ? `；頭部 ${n(head)}（${eff.src.head}），距 ${s(L.c - head)} 點` : '')
+        + (left ? `；${auto?.pattern?.kind.includes('雙底') ? '第一底' : auto?.pattern?.kind.includes('雙頂') ? '第一高' : '左肩'} ${n(left)}（${eff.src.left}），距 ${s(L.c - left)} 點` : '')
+        + (head ? `；${auto?.pattern?.kind.includes('雙') ? '兩底／兩高平均' : '頭部'} ${n(head)}（${eff.src.head}），距 ${s(L.c - head)} 點` : '')
         + (target ? `；測量目標 ${n(target)}（只是把型態高度量出來，不是保證會到）` : '')
         + '。'
       : '自動判斷找不到頸線候選（下方沒有波段低點），可自己在下方手動填。';
-    const patternTxt = auto?.pattern
-      ? `自動偵測到<b>${auto.pattern.kind}</b>：${auto.pattern.basis}。左肩／頭部／頸線已自動填入（下方欄位留空就是用自動值），測量目標 ${n(auto.pattern.target)}。`
+    const P = auto?.pattern;
+    const patternTxt = P
+      ? `自動偵測到<b>${P.kind}</b>（${P.status || '觀察中'}）：${P.basis}。`
+        + (P.invalid ? `頸線 ${n(P.neck)}（現價距頸線 ${s(L.c - P.neck)} 點，${(100 * (L.c / P.neck - 1)).toFixed(1)}%）；測量目標 ${n(P.target)}（${P.kind.includes('雙底') ? '突破頸線' : P.kind.includes('雙頂') ? '跌破頸線' : '型態確認'}後才有意義，只是把型態高度量出來）；失效條件：${P.kind.includes('雙底') ? '跌破' : '突破'} ${n(P.invalid)}。` : `測量目標 ${n(P.target)}。`)
+        + '欄位留空就是用自動值。型態只是參考，不是買賣建議。'
       : '自動偵測：<b>目前無明確頭肩或雙頂／雙底型態</b>，不硬湊；頸線候選改用下方最近的波段低點。';
     const autoList = auto ? auto.levels.filter(x => Math.abs(x.distPct) <= 15).slice(0, 12) : [];
     const autoHtml = auto ? `<div class="calc"><p><b>自動關鍵價位</b>（波段點左右各 5 根確認＋群聚、整數關卡、均線／雲帶／布林／通道彙整；參考價位，不是買賣建議）：${patternTxt}</p>
@@ -472,6 +566,21 @@ ${autoHtml}
 </ul></section>`;
   }
 
+  function candleSection(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1];
+    if (!L || bars.length < 30) return '';
+    const list = candlePatterns(bars).slice(-10).reverse();
+    const latest = list[0];
+    const latestTxt = latest && latest.t === L.t
+      ? `最新一根（${L.t}）偵測到<b>${latest.name}</b>（${latest.bias}，${latest.ctx}）：${latest.note}。`
+      : `最新一根（${L.t}）<b>無明顯K棒型態</b>（實體佔全距 ${Math.round(Math.abs(L.c - L.o) / Math.max(1, L.h - L.l) * 100)}%，上下影線都不長），不要硬解讀。`;
+    return `<section class="sec" id="candle-pat"><h2>K棒型態自動偵測（日K）</h2>
+<p>${latestTxt}型態需隔日確認（隔日收盤往型態方向走才算數），單根型態不是買賣建議；圖上標記開關在上方「K棒型態」。</p>
+<div class="kpis">${list.map(x => kpi('k-candle', `${x.t}・${x.ctx}`, x.name, `${x.bias}・${x.note}`, x.bias === '偏多' ? 'r' : x.bias === '偏空' ? 'g' : '')).join('') || '<p class="muted">近 180 根內無偵測結果。</p>'}</div>
+<ul class="cmp-why"><li><b>怎麼判斷：</b>先看位置（近 20 日區間高／低檔）與前 5 日趨勢，再看形狀。同樣長下影線，低檔叫錘子線（止跌觀察）、高檔叫上吊線（警訊）；長上影線低檔是倒錘、高檔是射擊之星。吞噬、晨星／夜星、三白兵／三烏鴉看 2–3 根組合，十字線看多空拉鋸。</li>
+<li><b>確認與失效：</b>偏多型態隔日收盤續漲、或突破型態高點才算確認；跌破型態低點就是失效。偏空反之。型態出現在趨勢末端才有意義，盤整區的型態參考價值低。</li></ul></section>`;
+  }
+
   // ---------- 畫面 ----------
   async function render(el) {
     const needM = !['D', 'W', 'M'].includes(st.tf);
@@ -502,6 +611,7 @@ ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
 ${patternSection(ind)}
+${candleSection(ind)}
 ${bbSection(ind)}
 ${channelSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
@@ -517,7 +627,7 @@ ${channelSection(ind)}
     const needM = !['D', 'W', 'M'].includes(st.tf);
     const eff = ind ? effLevels(ind) : null, auto = eff?.auto;
     const autoTxt = auto
-      ? `自動判斷：最近壓力 <b>${auto.resistance ? n(auto.resistance.p) : '—'}</b>${auto.resistance ? `（${auto.resistance.label}，${auto.resistance.basis}）` : ''}；最近支撐 <b>${auto.support ? n(auto.support.p) : '—'}</b>${auto.support ? `（${auto.support.label}，${auto.support.basis}）` : ''}；頸線候選 <b>${eff.neck ? n(eff.neck) : '—'}</b>（${eff.src.neck}${auto.neckCand ? '，' + auto.neckCand.basis : ''}）${auto.pattern ? `；${auto.pattern.kind}` : '；目前無明確頭肩／雙頂雙底型態'}。${pat.levels ? '圖上虛線顯示中' : '關鍵價位開關關閉中，開啟上方「關鍵價位」看虛線'}，完整清單在下方型態指標區。`
+      ? `自動判斷：最近壓力 <b>${auto.resistance ? n(auto.resistance.p) : '—'}</b>${auto.resistance ? `（${auto.resistance.label}，${auto.resistance.basis}）` : ''}；最近支撐 <b>${auto.support ? n(auto.support.p) : '—'}</b>${auto.support ? `（${auto.support.label}，${auto.support.basis}）` : ''}；頸線候選 <b>${eff.neck ? n(eff.neck) : '—'}</b>（${eff.src.neck}${auto.neckCand ? '，' + auto.neckCand.basis : ''}）${auto.pattern ? `；${auto.pattern.kind}（${auto.pattern.status || '觀察中'}，失效 ${n(auto.pattern.invalid)}）` : '；目前無明確頭肩／雙頂雙底型態'}。${pat.levels ? '圖上虛線顯示中' : '關鍵價位開關關閉中，開啟上方「關鍵價位」看虛線'}，完整清單在下方型態指標區。`
       : '自動判斷載入中…';
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
@@ -528,6 +638,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}" style="border-left:4px solid ${COL.spanA}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${COL.ma50}">50/200 日線</button>
 <button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${COL.neck}">關鍵價位</button>
+<button data-pat="candle" class="${pat.candle ? 'on' : ''}" style="border-left:4px solid ${COL.candlePat}">K棒型態</button>
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
@@ -626,8 +737,8 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const showPat = st.tf === 'D' && ind;
     const lv = showPat ? effLevels(ind) : patLevels();
     const patLines = showPat && pat.levels
-      ? [[lv.neck, COL.neck, lv.src.neck === '自動判斷' ? '頸線候選（自動）' : '頸線'],
-         [lv.head, COL.head, '頭部'], [lv.left, COL.left, '左肩'], [lv.target, COL.target, '測量目標'],
+      ? [[lv.neck, COL.neck, lv.auto?.pattern?.kind.includes('雙底') ? 'W底頸線' : lv.auto?.pattern?.kind.includes('雙頂') ? 'M頭頸線' : lv.src.neck === '自動判斷' ? '頸線候選（自動）' : '頸線'],
+         [lv.head, COL.head, lv.auto?.pattern?.kind.includes('雙') ? '兩底平均' : '頭部'], [lv.left, COL.left, lv.auto?.pattern?.kind.includes('雙底') ? '第一底' : lv.auto?.pattern?.kind.includes('雙頂') ? '第一高' : '左肩'], [lv.target, COL.target, '測量目標'],
          [lv.auto?.resistance?.p, COL.head, '自動壓力'], [lv.auto?.support?.p, COL.left, '自動支撐']]
           .filter(([v]) => v)
           .filter(([v], idx, arr) => arr.findIndex(([x]) => Math.abs(x - v) / v < 0.0035) === idx)
@@ -647,7 +758,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
     // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
     const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
-    for (const [v] of patLines) { lo = Math.min(lo, v); hi = Math.max(hi, v) }
+    for (const [v, , t] of patLines) if (t !== '測量目標') { lo = Math.min(lo, v); hi = Math.max(hi, v) }
     const pad = (hi - lo) * .05; lo -= pad; hi += pad;
     const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / (k.length + FUT), x = i => i * bw + bw / 2;
     const vmax = Math.max(...k.map(b => b.v), 1), vy = v => H + VH - v / vmax * (VH - 6);
@@ -711,7 +822,32 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.mid) - 5}" class="ax" text-anchor="end" fill="${COL.bbMid}" ${halo}>布林中線 ${n(lv2.mid)}</text>`
         + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${COL.bbLower}" ${halo}>布林下軌 ${n(lv2.lower)}</text>`;
     }
-    for (const [v, col, t] of patLines) if (v >= lo && v <= hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)}</text>`;
+    for (const [v, col, t] of patLines) {
+      if (v >= lo && v <= hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)}</text>`;
+      else if (t === '測量目標') g += `<text x="4" y="${v > hi ? padT + 11 : H - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)} ${v > hi ? '↑（圖外）' : '↓（圖外）'}</text>`;
+    }
+    // W底／M頭兩底（兩高）與頸線點標記
+    if (showPat && pat.levels && lv.auto?.pattern?.pts) {
+      const names = lv.auto.pattern.kind.includes('雙底') ? ['第一底', '頸線高點', '第二底']
+        : lv.auto.pattern.kind.includes('雙頂') ? ['第一高', '頸線低點', '第二高'] : null;
+      if (names) lv.auto.pattern.pts.forEach((pt, j) => {
+        const i = pt.i - s0; if (i < 0 || i >= k.length) return;
+        const below = pt.type === 'L';
+        g += `<circle cx="${x(i)}" cy="${y(pt.p)}" r="5" fill="none" stroke="${COL.candlePat}" stroke-width="2"/>`
+          + `<text x="${x(i)}" y="${y(pt.p) + (below ? 18 : -10)}" class="ax" text-anchor="middle" fill="${COL.candlePat}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${names[j]} ${n(pt.p)}</text>`;
+      });
+    }
+    // K棒型態標記：偏多在低點下方、偏空在高點上方、中性在高點上方
+    if (showPat && pat.candle) {
+      for (const cp of candlePatterns(ind.bars)) {
+        const i = cp.i - s0; if (i < 0 || i >= k.length) continue;
+        const b = k[i], below = cp.bias === '偏多';
+        const my = below ? y(b.l) + 16 : y(b.h) - 16;
+        if (my < padT + 8 || my > H - 4) continue;
+        g += `<path d="M ${x(i)} ${below ? y(b.l) + 6 : y(b.h) - 6} l -5 ${below ? 8 : -8} l 10 0 z" fill="${COL.candlePat}"/>`
+          + `<text x="${x(i)}" y="${my + (below ? 10 : -4)}" class="ax" text-anchor="middle" fill="${COL.candlePat}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${cp.name}</text>`;
+      }
+    }
     for (const p of plans) for (const [v, col, t] of [[p.entry, COL.planEntry, '進場'], [p.stop, COL.planStop, '停損'], [p.target, COL.planTarget, '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     if (showPat && pat.levels) {
       // 費氏時間窗標記：+21／+34 個交易日畫垂直虛線（未來日期以延伸根數估位置）
@@ -831,11 +967,12 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。只是參考價位，不是買賣建議。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）常是大行情前的壓縮，方向等突破確認；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
