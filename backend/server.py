@@ -19,7 +19,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-chip-alert-switches"
+BACKEND_BUILD = "2026-12-20-bcsp-walls-quadrant"
 import json
 import os
 import re
@@ -67,7 +67,8 @@ class Backend:
         self.template = cfg["option_code_template"]
         chain = self.eod_chain()
         root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
-        code_map = {option_code(root, r["k"], expiry, side, self.template): side
+        code_map = {option_code(root, r["k"], expiry, side, self.template):
+                    {"side": side, "strike": r["k"]}
                     for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow = OpFlowTracker(
             code_map, persist_path=os.path.join(HERE, "data", "opflow.json"),
