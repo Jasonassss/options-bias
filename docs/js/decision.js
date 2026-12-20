@@ -481,6 +481,100 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
 <p class="muted">短線劇本（60 分過熱/M 頭＝拉回風險）與中線劇本（日線 W 底/ABC，目標分層 41,547→44,300→45,705→50,269）分開看；細節與參數在 ② K 線頁量價/MACD/多週期區。不改燈號、不是買賣建議。</p></section>`;
   }
 
+
+  // 三週期多空判讀：60分短線／日線中線／週月長線，透明計分（KD、MACD、布林/均線位置各 ±1），
+  // 每日自動記錄一筆供後續驗證命中率（後端 JSON 或 localStorage，見卡片標示）。
+  function weeklyBars(bars) {
+    const map = new Map();
+    for (const b of bars) {
+      const d = new Date(b.t + 'T00:00:00Z');
+      const monday = new Date(d - ((d.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
+      const w = map.get(monday) || { t: monday, o: b.o, h: b.h, l: b.l, c: b.c };
+      w.h = Math.max(w.h, b.h); w.l = Math.min(w.l, b.l); w.c = b.c; map.set(monday, w);
+    }
+    return [...map.values()];
+  }
+  function tfJudge(bars, raw5m, px) {
+    const P2 = window.__txoPattern; if (!P2?.multiTfInfo) return null;
+    const mtf = P2.multiTfInfo(bars, raw5m);
+    const w = P2.patternInfo?.(bars), ell = P2.elliottInfo?.(bars), hs = P2.headShoulderInfo?.(bars);
+    const score = parts => parts.reduce((a, x) => a + x[1], 0);
+    const label = sc => sc >= 2 ? '偏多' : sc <= -2 ? '偏空' : '中性';
+    const rows = [];
+    if (mtf?.h?.ok) {
+      const h = mtf.h, parts = [
+        [`KD K${h.kd.k.toFixed(0)}/D${h.kd.d.toFixed(0)}`, h.kd.k >= h.kd.d ? 1 : -1],
+        [`MACD柱${s(h.macd.hist)}`, h.macd.hist >= 0 ? 1 : -1],
+        [`布林%B ${h.bb.pctB.toFixed(2)}`, h.bb.pctB >= 0.5 ? 1 : -1]];
+      rows.push({ tf: '60分短線', bias: label(score(parts)), sc: score(parts),
+        why: parts.map(x => x[0]).join('、') + (h.kd.k >= 80 ? '；KD過熱，偏多但不追' : ''),
+        trigger: `站穩布林上軌 ${n(h.bb.upper)} 轉強`, invalid: `跌破布林中線 ${n(h.bb.mid)} 短線轉弱` });
+    } else rows.push({ tf: '60分短線', bias: '中性', sc: 0, why: '60分資料不足，不編造', trigger: '–', invalid: '–' });
+    if (mtf?.d?.ok) {
+      const d = mtf.d, sma50 = bars.slice(-50).reduce((a, b) => a + b.c, 0) / 50;
+      const parts = [
+        [`KD K${d.kd.k.toFixed(0)}/D${d.kd.d.toFixed(0)}`, d.kd.k >= d.kd.d ? 1 : -1],
+        [`MACD柱${s(d.macd.hist)}`, d.macd.hist >= 0 ? 1 : -1],
+        [`現價${px >= sma50 ? '在' : '低於'}50日線${n(sma50)}`, px >= sma50 ? 1 : -1],
+        [`布林%B ${d.bb.pctB.toFixed(2)}`, d.bb.pctB >= 0.5 ? 1 : -1]];
+      rows.push({ tf: '日線中線', bias: label(score(parts)), sc: score(parts),
+        why: parts.map(x => x[0]).join('、') + (w ? `；W底${w.confirmed ? '已確認' : '形成中'}頸線${n(w.neck)}` : ''),
+        trigger: w ? `收盤突破頸線 ${n(w.neck)} 且量比達門檻` : '–',
+        invalid: ell ? `收盤跌破 ${n(ell.origin.p)}（A起點）` : '–' });
+    }
+    const wk = weeklyBars(bars), wkd = P2.kdSeries?.(wk)?.slice(-1)[0],
+      wmacd = P2.macdSeries?.(wk)?.slice(-1)[0];
+    const months = new Map(); for (const b of bars) months.set(b.t.slice(0, 7), b.c);
+    const mc = [...months.values()], ma6 = mc.slice(-6).reduce((a, v) => a + v, 0) / 6,
+      ma12 = mc.slice(-12).reduce((a, v) => a + v, 0) / 12,
+      mmacd = P2.macdSeries?.(mc.map((c, i) => ({ t: i, o: c, h: c, l: c, c })))?.slice(-1)[0];
+    if (wkd && wmacd && mmacd) {
+      const parts = [
+        [`週KD K${wkd.k.toFixed(0)}/D${wkd.d.toFixed(0)}`, wkd.k >= wkd.d ? 1 : -1],
+        [`週MACD柱${s(wmacd.hist)}`, wmacd.hist >= 0 ? 1 : -1],
+        [`月6/12線${ma6 >= ma12 ? '多頭排列' : '空頭排列'}`, ma6 >= ma12 ? 1 : -1],
+        [`現價${px >= ma12 ? '在' : '低於'}12月線${n(ma12)}`, px >= ma12 ? 1 : -1],
+        [`月MACD柱${s(mmacd.hist)}`, mmacd.hist >= 0 ? 1 : -1]];
+      rows.push({ tf: '週月長線', bias: label(score(parts)), sc: score(parts),
+        why: parts.map(x => x[0]).join('、'),
+        trigger: `站回12月線 ${n(ma12)} 長線轉強`, invalid: `6月線跌破12月線（現差 ${s(ma6 - ma12)} 點）長線轉空` });
+    }
+    const scen = P2.scenarioInfo?.(bars, px)?.scenarios || [];
+    return { rows, scen: scen.map(x => `${x.name}:${x.status}`).join('、'),
+             date: bars[bars.length - 1].t, px };
+  }
+  function tfJudgeCard(bars, raw5m, px, records) {
+    const j = tfJudge(bars, raw5m, px); if (!j) return '';
+    const col = b => b === '偏多' ? '#ff4d4f' : b === '偏空' ? '#35d07f' : '#f5c518';
+    const idx = new Map(bars.map((b, i) => [b.t, i]));
+    const verify = (rec, h, key) => {
+      const i = idx.get(rec.date);
+      if (i == null || i + h >= bars.length || rec[key] === '中性') return null;
+      const r = bars[i + h].c / bars[i].c * 100 - 100;
+      return { r, hit: rec[key] === '偏多' ? r > 0 : r < 0 };
+    };
+    const hitRate = (h, key) => {
+      const vs = records.map(r => verify(r, h, key)).filter(Boolean);
+      return vs.length ? `${vs.filter(v => v.hit).length}/${vs.length}（${(vs.filter(v => v.hit).length / vs.length * 100).toFixed(0)}%）` : '尚無可驗證紀錄';
+    };
+    const recRows = records.slice(-10).reverse().map(r => {
+      const v5 = verify(r, 5, 'mid');
+      return `<tr><td>${r.date}</td><td>${n(r.px)}</td><td style="color:${col(r.short)}">${r.short}</td>
+<td style="color:${col(r.mid)}">${r.mid}</td><td style="color:${col(r.long)}">${r.long}</td>
+<td>${v5 ? `5日 ${s(v5.r, 1)}% ${v5.hit ? '✅命中' : '❌未中'}` : '待驗證'}</td></tr>`;
+    }).join('');
+    return `<section class="sec" id="tf-judge"><h2>三週期多空判讀（持續驗證）</h2>
+<div class="sigs">${j.rows.map(r => `<div class="sig" style="border-top:4px solid ${col(r.bias)}">
+<div><b>${r.tf}</b><span class="bd">計分 ${s(r.sc)}</span></div>
+<p><b style="color:${col(r.bias)};font-size:24px">${r.bias}</b></p>
+<p>${r.why}</p><p>觸發：<b class="r">${r.trigger}</b></p><p>失效：<b class="g">${r.invalid}</b></p></div>`).join('')}</div>
+<p>劇本狀態：<b>${j.scen}</b>。計分規則公開：每項指標 ±1，合計 ≥2 偏多、≤-2 偏空、其餘中性；是狀態彙整不是預測，不改燈號。</p>
+<p class="muted">判斷紀錄：每日開啟本頁自動記錄一筆（${Store.where()}；後端模式存 <b>backend/data/tfjudge.json</b>，供每日 08:35 回測排程讀取驗證命中率；未接後端時存瀏覽器 localStorage <b>txo.tfjudge</b>，排程讀不到、需接後端才算數）。
+命中率（方向 vs 未來報酬）：短線1日 ${hitRate(1, 'short')}・中線5日 ${hitRate(5, 'mid')}・長線20日 ${hitRate(20, 'long')}。共 ${records.length} 筆紀錄。</p>
+${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr><th>日期</th><th>收盤</th><th>60分</th><th>日線</th><th>週月</th><th>中線驗證</th></tr></thead><tbody>${recRows}</tbody></table></div>` : '<p class="muted">尚無紀錄，今天這筆已自動存入。</p>'}
+</section>`;
+  }
+
   async function render(el) {
     el.innerHTML = '<p class="empty">計算市場溫度中…</p>';
     const [bars, raw5m] = await Promise.all([loadDaily(), load5m()]);
@@ -491,6 +585,14 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
     const useBars = livePx ? bars.map((b, i) => i === bars.length - 1
       ? { ...b, c: livePx, h: Math.max(b.h, livePx), l: Math.min(b.l, livePx) } : b) : bars;
     const { L, comps, temp } = temperature(useBars);
+    const tfRecords = await Store.load('tfjudge');
+    const tfNow = tfJudge(useBars, raw5m, livePx || L.c);
+    if (tfNow && !tfRecords.some(r => r.date === tfNow.date)) {
+      tfRecords.push({ date: tfNow.date, px: tfNow.px,
+        short: tfNow.rows[0]?.bias || '中性', mid: tfNow.rows[1]?.bias || '中性',
+        long: tfNow.rows[2]?.bias || '中性', scen: tfNow.scen });
+      Store.save('tfjudge', tfRecords.slice(-365));
+    }
     const [bt, bs] = band(temp);
     const hot = comps.filter(c => c.score >= 75), cold = comps.filter(c => c.score <= 25);
     const decision = `溫度 ${temp.toFixed(0)}（${bt}）：${bs}。`
@@ -500,6 +602,7 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
     el.innerHTML = `<section class="hero"><h1>每日決策：${bt}（溫度 ${temp.toFixed(0)}）</h1>
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
+${tfJudgeCard(useBars, raw5m, livePx || L.c, tfRecords)}
 ${foreignFutCard(useBars)}
 ${scenarioBoard(useBars, livePx || L.c)}
 ${volMtfCard(useBars, raw5m)}
