@@ -15,6 +15,7 @@
     planEntry: '#a1ff80', planStop: '#1affb2', planTarget: '#57ff1a',
     up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300', adam: '#ff6e40',
     lucas: '#00e676', retrace: '#ff9100', gapUp: '#40c4ff', gapDown: '#e040fb', rightShoulder: '#ffee58',
+    elliottA: '#448aff', elliottB: '#ff4081', elliottC: '#b2ff59',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -30,6 +31,7 @@
     ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'], ['candlePat', 'K棒型態標記'],
     ['adam', '亞當理論投影'], ['lucas', '魯卡斯時間窗'], ['retrace', '波段回檔線'],
     ['gapUp', '向上缺口'], ['gapDown', '向下缺口'], ['rightShoulder', '右肩觀察區'],
+    ['elliottA', '艾略特 A 浪'], ['elliottB', '艾略特 B 浪'], ['elliottC', '艾略特 C 浪'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -53,6 +55,8 @@
   let bb = Object.assign({ on: true, period: 20, mult: 2 }, ld('txo.bollinger.v1', {}));
   // 亞當理論：start 留空＝自動抓最近波段高／低點當反射起點，填日期＝手動指定
   let adam = Object.assign({ on: true, start: '' }, ld('txo.adam.v1', {}));
+  // 艾略特 ABC 情境投影：時間窗預設 A4／B8／C12 個交易日，C 浪中目標倍數預設 1.382（可調）
+  let elliott = Object.assign({ on: true, aDays: 4, bDays: 8, cDays: 12, cRatio: 1.382 }, ld('txo.elliott.v1', {}));
   const cacheD = { d: null, m5: null, loading: {} };
 
   async function load(kind) {
@@ -735,6 +739,146 @@ ${hs ? `<p><b style="color:${COL.rightShoulder}">頭肩頂右肩觀察（${hs.st
   }
 
 
+  // ---------- 艾略特 ABC 情境投影（主觀數浪，未驗證） ----------
+  // 自動數法（只是把一種常見 zigzag 數浪規則寫死，方便對照，不代表唯一正確數法）：
+  // A 起點＝最近一個確認波段低點（之後要有至少 2% 反彈），A 高點＝起點之後最高價，
+  // B 低點＝A 高點之後最低價。C 目標＝B 低點＋倍數×A 幅度，目標帶用 1.0／自訂倍數／1.618。
+  // 時間窗預設 A4／B8／C12 個交易日（可調），只用來畫預估路徑與階段提醒；
+  // 實際 A／B 已走天數會一併顯示，天數對不上就代表這套數浪的時間假設已偏離。
+  // 失效：收盤跌破 A 起點，或 B 低點已跌破 A 起點。數浪主觀、事後可重數，未回測驗證。
+  function elliottInfo(bars, opts) {
+    const cfg = { ...elliott, ...(opts || {}) };
+    const aDays = Math.max(1, Math.min(60, Math.round(+cfg.aDays) || 4));
+    const bDays = Math.max(1, Math.min(60, Math.round(+cfg.bDays) || 8));
+    const cDays = Math.max(1, Math.min(90, Math.round(+cfg.cDays) || 12));
+    const cRatio = Math.max(0.382, Math.min(2.618, +cfg.cRatio || 1.382));
+    const lastI = bars.length - 1, L = bars[lastI];
+    if (!L || bars.length < 60) return null;
+    const lows = swingPoints(bars).filter(x => x.type === 'L' && x.i >= lastI - 180);
+    let origin = null, aHigh = null, bLow = null;
+    for (let j = lows.length - 1; j >= 0; j--) {
+      const o = lows[j];
+      const seg = bars.slice(o.i);
+      const hiBar = seg.reduce((a, b) => b.h > a.h ? b : a, seg[0]);
+      if (hiBar.h < o.p * 1.02) continue;              // 反彈太小，不當 A 浪
+      origin = o;
+      aHigh = { i: bars.indexOf(hiBar), t: hiBar.t, p: hiBar.h };
+      const after = bars.slice(aHigh.i);
+      const loBar = after.reduce((a, b) => b.l < a.l ? b : a, after[0]);
+      bLow = { i: bars.indexOf(loBar), t: loBar.t, p: loBar.l };
+      break;
+    }
+    if (!origin || !aHigh || !bLow) return null;
+    const aAmp = aHigh.p - origin.p;
+    if (aAmp <= 0) return null;
+    const bRetrace = (aHigh.p - bLow.p) / aAmp;
+    const targets = [1, cRatio, 1.618].map(r => ({ r, p: bLow.p + r * aAmp,
+      dist: bLow.p + r * aAmp - L.c, distPct: (bLow.p + r * aAmp) / L.c * 100 - 100 }));
+    const mid = targets[1];
+    const invalid = L.c < origin.p || bLow.p < origin.p;
+    const stage = invalid ? '已失效（跌破 A 起點，需重數）'
+      : aHigh.i >= lastI - 1 || bRetrace < 0.05 ? 'A 浪進行中／待 B 浪拉回'
+      : bLow.i >= lastI - 1 && L.c <= bLow.p * 1.01 ? 'B 浪末端觀察（尚未確認反轉）'
+      : L.c >= mid.p ? 'C 浪已達中目標（觀察是否延伸至上緣）'
+      : `C 浪進行中（B 低點後第 ${lastI - bLow.i} 根）`;
+    return { origin, aHigh, bLow, aAmp, bRetrace, targets, mid, stage, invalid,
+             aDays, bDays, cDays, cRatio, close: L.c, date: L.t, lastI,
+             aActual: aHigh.i - origin.i, bActual: bLow.i - aHigh.i, cElapsed: lastI - bLow.i,
+             aExp: timeAt(bars, origin.i, aDays), bExp: timeAt(bars, aHigh.i, bDays),
+             cEnd: timeAt(bars, bLow.i, cDays), cEndI: bLow.i + cDays };
+  }
+  function elliottSection(ind) {
+    const e = elliottInfo(ind.bars);
+    if (!e) return '';
+    const a = adamInfo(ind.bars), eff = effLevels(ind), hs = hsWatch(ind.bars);
+    const cmp = [
+      a ? ['亞當投影目標', a.extreme.p, COL.adam, `約 ${a.extremeDate}`] : null,
+      hs ? ['右肩觀察區', (hs.zoneLo + hs.zoneHi) / 2, COL.rightShoulder, `${n(hs.zoneLo)}–${n(hs.zoneHi)}`] : null,
+      ['艾略特 C 中目標', e.mid.p, COL.elliottC, `${e.cRatio} 倍 A 幅度`],
+      eff.auto?.pattern?.target ? [`${eff.auto.pattern.kind}測量目標`, eff.auto.pattern.target, COL.target,
+        `頸線 ${n(eff.auto.pattern.neck)}`] : null,
+    ].filter(Boolean).sort((x, y) => x[1] - y[1]);
+    const card = (name, price, col, basis) => `<div class="lv pat"><div class="lv-name">${name}</div>
+<div class="lv-price" style="color:${col}">${n(price)}</div>
+<div class="lv-dist ${price >= e.close ? 'c-res' : 'c-sup'}">距現價 ${s(price - e.close)} 點（${s(price / e.close * 100 - 100, 1)}%）</div>
+<div class="lv-basis">${basis}</div></div>`;
+    return `<section class="sec" id="elliott-ind"><h2>艾略特波浪 ABC 情境投影（主觀數浪・未驗證）</h2>
+<p>⚠️ <b>先講清楚：數浪是主觀的，同一段走勢可以數出好幾種版本，事後也常被重數；這裡沒有回測勝率，只是把一套固定規則自動畫出來當情境對照，不是預測、不是買賣建議，也不改法人選擇權燈號。</b></p>
+<p>自動數法：A 起點＝最近確認波段低點 <b style="color:${COL.elliottA}">${e.origin.t} ${n(e.origin.p)}</b>，
+A 高點＝之後最高 <b style="color:${COL.elliottA}">${e.aHigh.t} ${n(e.aHigh.p)}</b>（A 幅度 <b class="num">${n(e.aAmp)}</b> 點，實際走了 <b class="num">${e.aActual}</b> 根，時間窗設定 ${e.aDays} 根），
+B 低點＝A 高點後最低 <b style="color:${COL.elliottB}">${e.bLow.t} ${n(e.bLow.p)}</b>（回檔 A 的 <b class="num">${(e.bRetrace * 100).toFixed(1)}%</b>，實際走了 <b class="num">${e.bActual}</b> 根，時間窗設定 ${e.bDays} 根）。
+目前階段：<b style="color:${COL.elliottC};font-size:18px">${e.stage}</b>；現價 <b class="num">${n(e.close)}</b>（${e.date}）。</p>
+<p><b>目標帶公式：C 目標 ＝ B 低點 ${n(e.bLow.p)} ＋ 倍數 × A 幅度 ${n(e.aAmp)}</b>。
+下緣 1.0 倍＝<b class="c-res">${n(e.targets[0].p)}</b>（距現價 ${s(e.targets[0].distPct, 1)}%）、
+中目標 ${e.cRatio} 倍＝<b style="color:${COL.elliottC};font-size:20px">${n(e.mid.p)}</b>（距現價 <b class="c-res">${s(e.mid.dist)} 點／${s(e.mid.distPct, 1)}%</b>）、
+上緣 1.618 倍＝<b class="c-res">${n(e.targets[2].p)}</b>（距現價 ${s(e.targets[2].distPct, 1)}%）。
+C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b>${e.cEnd.est ? '（只跳週末估算，未扣台股假日）' : ''}；圖上 A／B／C 三段虛線不同色，C 段畫到中目標、色帶是目標帶。</p>
+<p><b>失效條件：</b>收盤跌破 A 起點 <b class="c-inv">${n(e.origin.p)}</b>，或 B 低點跌破 A 起點，這套數浪就失效、要重數；
+目前 B 低點只比 A 起點高 <b class="num">${n(e.bLow.p - e.origin.p)}</b> 點，守不住就換劇本（看每日決策頁劇本看板）。</p>
+<div class="lvgrid">${cmp.map(([name, price, col, basis]) => card(name, price, col, basis)).join('')}</div>
+<p class="muted">多個方法目標由近到遠排：${cmp.map(([name, price]) => `${name} ${n(price)}`).join(' → ')}。目標收斂只代表「那一帶壓力集中」，不代表一定會到。</p>
+<form class="form" id="elliottForm"><div class="g3">
+<label>A 浪時間窗（交易日）<input id="ellADays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${e.aDays}"></label>
+<label>B 浪時間窗（交易日）<input id="ellBDays" type="number" inputmode="numeric" min="1" max="60" step="1" value="${e.bDays}"></label>
+<label>C 浪時間窗（交易日）<input id="ellCDays" type="number" inputmode="numeric" min="1" max="90" step="1" value="${e.cDays}"></label>
+</div><div class="g3">
+<label>C 中目標倍數（× A 幅度）<input id="ellCRatio" type="number" inputmode="decimal" min="0.382" max="2.618" step="0.001" value="${e.cRatio}"></label>
+</div>
+<div class="seg"><button type="submit" class="pri">套用參數</button><button type="button" id="elliottReset">回到 A4／B8／C12・1.382 倍</button>
+<span class="muted">存在這台裝置；開關在上方「艾略特ABC」，顏色在改色面板。改倍數只改中目標，下緣 1.0／上緣 1.618 固定當目標帶。</span></div></form>
+</section>`;
+  }
+  // ---------- 劇本看板（四套劇本、一套紀律） ----------
+  // 把現有投影收斂成四套互相排斥的劇本，每套有觸發價／失效價／目標，依現價自動判定狀態。
+  // 劇本失效就切換下一套、不硬凹；紀律（停損／次數／虧損上限）不隨劇本改變。
+  function scenarioInfo(bars, px) {
+    const L = bars[bars.length - 1], close = px ?? L?.c;
+    if (!L || !close || bars.length < 60) return null;
+    const e = elliottInfo(bars), hs = hsWatch(bars);
+    const pat = detectPattern(bars, swingPoints(bars));
+    const origin = e?.origin.p ?? null, bLow = e?.bLow.p ?? null;
+    const wNeck = pat?.kind.includes('雙底') ? pat.neck : null;
+    const wTarget = pat?.kind.includes('雙底') ? pat.target : null;
+    const wInvalid = pat?.kind.includes('雙底') ? pat.invalid : origin;
+    const zoneLo = hs?.zoneLo ?? 41735, zoneHi = hs?.zoneHi ?? 43439;
+    const hsNeck = hs?.neck ?? 40065, hsTarget = hs?.target ?? 29936;
+    const abcTarget = e?.mid.p ?? 45645;
+    const pct = v => v == null ? '' : `（距現價 ${s(v - close)} 點／${s(v / close * 100 - 100, 1)}%）`;
+    const scenarios = [
+      { id: 'hell', name: '地獄列車直下', color: '#35d07f',
+        trigger: origin, triggerTxt: `收盤跌破 ${n(origin)}（A 起點／W 底失效）`,
+        invalid: bLow, invalidTxt: `站回並守住 ${n(bLow)}（B 低點）上方`,
+        target: hsTarget, targetTxt: `下方測量 ${n(hsTarget)}${pct(hsTarget)}`,
+        status: origin != null && close < origin ? '進行中' : '待觸發',
+        note: origin != null && close < origin ? '已跌破起點，反彈劇本全失效，先照紀律處理部位。'
+          : `還沒跌破；距觸發 ${origin == null ? '–' : n(close - origin) + ' 點'}，跌破前不先做空猜底。` },
+      { id: 'w', name: 'W 底反彈', color: '#ff4d4f',
+        trigger: wNeck, triggerTxt: wNeck ? `突破並站穩頸線 ${n(wNeck)} 才確認` : '尚無 W 底頸線',
+        invalid: wInvalid, invalidTxt: `跌破 ${n(wInvalid)}（兩底低點／A 起點）`,
+        target: wTarget, targetTxt: wTarget ? `測量目標 ${n(wTarget)}${pct(wTarget)}` : '尚無測量目標',
+        status: wInvalid != null && close < wInvalid ? '已失效'
+          : wNeck != null && close >= wNeck ? '進行中' : '進行中',
+        note: wNeck != null && close >= wNeck ? '已突破頸線，W 底確認，目標才有意義。'
+          : `形成中、未確認：現價距頸線 ${wNeck == null ? '–' : n(wNeck - close) + ' 點'}，突破前不要先當已成立。` },
+      { id: 'shoulder', name: '右肩成形再跌', color: '#ffee58',
+        trigger: zoneLo, triggerTxt: `先進右肩區 ${n(zoneLo)}–${n(zoneHi)} 遇阻，再跌破頸線 ${n(hsNeck)}`,
+        invalid: abcTarget, invalidTxt: `突破並站穩 ${n(abcTarget)}（ABC 中目標／右肩上緣）`,
+        target: hsTarget, targetTxt: `測量目標 ${n(hsTarget)}${pct(hsTarget)}`,
+        status: close > abcTarget ? '已失效'
+          : close >= zoneLo ? '進行中' : '待觸發',
+        note: close >= zoneLo ? '已在右肩觀察區，看遇阻反轉與 OP 流是否轉空；未跌破頸線仍未確認。'
+          : `尚未進右肩區；現價雖在頸線 ${n(hsNeck)} ${close < hsNeck ? '下方' : '上方'}，但型態未嚴格成立，不算確認、不提前做空。` },
+      { id: 'abc', name: 'ABC 攻目標帶', color: '#b2ff59',
+        trigger: e?.aHigh.p ?? null, triggerTxt: e ? `守住 B 低點 ${n(bLow)}，站上 A 高點 ${n(e.aHigh.p)} 加速確認` : '尚無 ABC 結構',
+        invalid: origin, invalidTxt: `收盤跌破 A 起點 ${n(origin)}`,
+        target: abcTarget, targetTxt: `C 中目標 ${n(abcTarget)}${pct(abcTarget)}（目標帶 ${e ? n(e.targets[0].p) + '–' + n(e.targets[2].p) : '–'}）`,
+        status: origin != null && close < origin ? '已失效'
+          : close >= abcTarget ? '進行中' : '進行中',
+        note: e ? `${e.stage}；主觀數浪未驗證，目標帶只是情境參考。` : '資料不足。' },
+    ];
+    return { close, date: L.t, elliott: e, scenarios };
+  }
+
   // ---------- 亞當理論（Adam Theory, J. Welles Wilder）第二次反射 ----------
   // 把過去一段走勢以目前價格為軸心，水平＋垂直翻轉投影到未來：
   // 未來第 j 根的投影價 = 2×現價 − 過去第 j 根的收盤價。
@@ -835,6 +979,7 @@ ${candleSection(ind)}
 ${bbSection(ind)}
 ${channelSection(ind)}
 ${adamSection(ind)}
+${elliottSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
@@ -882,6 +1027,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-adam-on class="${adam.on ? 'on' : ''}" style="border-left:4px solid ${COL.adam}">亞當理論</button>
+<button data-elliott-on class="${elliott.on ? 'on' : ''}" style="border-left:4px solid ${COL.elliottC}">艾略特ABC</button>
 <button data-pat="lucas" class="${pat.lucas ? 'on' : ''}" style="border-left:4px solid ${COL.lucas}">魯卡斯窗</button>
 <button data-pat="retrace" class="${pat.retrace ? 'on' : ''}" style="border-left:4px solid ${COL.retrace}">回檔線</button>
 <button data-pat="gaps" class="${pat.gaps ? 'on' : ''}" style="border-left:4px solid ${COL.gapUp}">缺口</button>
@@ -981,6 +1127,21 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       sv('txo.adam.v1', adam); render(el);
     };
     el.querySelector('#adamAuto')?.addEventListener('click', () => { adam.start = ''; adam.on = true; sv('txo.adam.v1', adam); render(el) });
+    el.querySelector('[data-elliott-on]')?.addEventListener('click', () => { elliott.on = !elliott.on; sv('txo.elliott.v1', elliott); render(el) });
+    const ef = el.querySelector('#elliottForm');
+    if (ef) ef.onsubmit = e => {
+      e.preventDefault();
+      elliott = { ...elliott, on: true,
+        aDays: Math.max(1, Math.min(60, Math.round(+el.querySelector('#ellADays').value) || 4)),
+        bDays: Math.max(1, Math.min(60, Math.round(+el.querySelector('#ellBDays').value) || 8)),
+        cDays: Math.max(1, Math.min(90, Math.round(+el.querySelector('#ellCDays').value) || 12)),
+        cRatio: Math.max(0.382, Math.min(2.618, +el.querySelector('#ellCRatio').value || 1.382)) };
+      sv('txo.elliott.v1', elliott); render(el);
+    };
+    el.querySelector('#elliottReset')?.addEventListener('click', () => {
+      elliott = { on: true, aDays: 4, bDays: 8, cDays: 12, cRatio: 1.382 };
+      sv('txo.elliott.v1', elliott); render(el);
+    });
     const lf = el.querySelector('#lucasForm');
     if (lf) lf.onsubmit = e => { e.preventDefault(); pat.lucasStart = el.querySelector('#lucasStart').value; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) };
     el.querySelector('#lucasAuto')?.addEventListener('click', () => { pat.lucasStart = ''; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) });
@@ -1010,16 +1171,18 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const inView = shown.flat().filter(v => v != null);
     // 通道與雲帶往未來延伸 20 根（雲帶未來值今天就已知：先行帶往後移 26 根）
     const adamA = showPat && adam.on ? adamInfo(ind.bars) : null;
+    const ellA = showPat && elliott.on ? elliottInfo(ind.bars) : null;
+    const ellFut = ellA ? Math.max(0, ellA.cEndI - (ind.bars.length - 1)) : 0;
     const lucA = showPat && pat.lucas ? lucasInfo(ind.bars) : null;
     const lucFut = lucA ? Math.max(0, ...lucA.wins.map(w => w.n - lucA.elapsed)) : 0;
-    const FUT = showPat && (chan.on || pat.cloud || adamA || lucA) ? Math.min(60, Math.max(20, adamA ? adamA.len : 0, lucFut)) : 0;
+    const FUT = showPat && (chan.on || pat.cloud || adamA || lucA || ellA) ? Math.min(60, Math.max(20, adamA ? adamA.len : 0, lucFut, ellFut)) : 0;
     const ch = showPat && chan.on ? ensureChan(ind.bars) : null;
     const chanVals = ch ? [s0, s0 + k.length + FUT - 1].flatMap(gi => {
       const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
     }) : [];
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
     // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
-    const adamVals = adamA ? adamA.proj.map(x => x.p) : [];
+    const adamVals = [...(adamA ? adamA.proj.map(x => x.p) : []), ...(ellA ? [ellA.mid.p, ellA.targets[0].p] : [])];
     const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals, ...adamVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
     for (const [v, , t] of patLines) if (t !== '測量目標') { lo = Math.min(lo, v); hi = Math.max(hi, v) }
     const pad = (hi - lo) * .05; lo -= pad; hi += pad;
@@ -1205,6 +1368,30 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
           g += `<text x="${Math.min(x(endX), W - padR - 4)}" y="${y(adamA.end.p) + (adamA.dirUp ? 16 : -8)}" class="ax" text-anchor="end" fill="${COL.adam}" ${halo2}>投影終點 ${n(adamA.end.p)}</text>`;
       }
     }
+    if (ellA) {
+      // ABC 路徑：A／B 用實際波段點，C 從 B 低點投影到時間窗結束的中目標，色帶＝目標帶
+      const halo3 = 'style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700"';
+      const segLine = (p1, p2, col, label) => {
+        const i1 = p1.i - s0, i2 = p2.i - s0;
+        if (i2 < 0 || i1 > k.length + FUT) return '';
+        return `<line clip-path="url(#kclip)" x1="${x(i1)}" y1="${y(p1.p)}" x2="${x(i2)}" y2="${y(p2.p)}" stroke="${col}" stroke-width="2.4" stroke-dasharray="7 4"/>`
+          + `<circle cx="${x(i2)}" cy="${y(p2.p)}" r="5" fill="none" stroke="${col}" stroke-width="2"/>`
+          + `<text x="${Math.min(Math.max(x(i2), 30), W - padR - 4)}" y="${y(p2.p) + (p2.p >= p1.p ? -10 : 18)}" class="ax" text-anchor="middle" fill="${col}" ${halo3}>${label} ${n(p2.p)}</text>`;
+      };
+      const cEndPt = { i: ellA.cEndI, p: ellA.mid.p };
+      const bi = ellA.bLow.i - s0, ci = ellA.cEndI - s0;
+      if (bi < k.length + FUT && ci >= 0) {
+        const bandPts = `${x(bi)},${y(ellA.bLow.p)} ${x(ci)},${y(ellA.targets[2].p)} ${x(ci)},${y(ellA.targets[0].p)}`;
+        g += `<polygon clip-path="url(#kclip)" points="${bandPts}" fill="${COL.elliottC}" opacity=".10"/>`;
+      }
+      g += segLine(ellA.origin, ellA.aHigh, COL.elliottA, 'A高');
+      g += segLine(ellA.aHigh, ellA.bLow, COL.elliottB, 'B低');
+      if (ellA.mid.p >= lo && ellA.mid.p <= hi) g += segLine(ellA.bLow, cEndPt, COL.elliottC, 'C目標');
+      else g += `<text x="${W - padR - 4}" y="${ellA.mid.p > hi ? padT + 36 : H - 22}" class="ax" text-anchor="end" fill="${COL.elliottC}" ${halo3}>C目標 ${n(ellA.mid.p)} ${ellA.mid.p > hi ? '↑（圖外）' : '↓（圖外）'}</text>`;
+      const oi = ellA.origin.i - s0;
+      if (oi >= 0 && oi < k.length)
+        g += `<text x="${x(oi)}" y="${y(ellA.origin.p) + 18}" class="ax" text-anchor="middle" fill="${COL.elliottA}" ${halo3}>A起點 ${n(ellA.origin.p)}</text>`;
+    }
     const Lb = k[k.length - 1];
     g += `<rect x="${W - padR + 1}" y="${y(Lb.c) - 9}" width="${padR - 2}" height="18" rx="3" fill="#f5c518"/><text x="${W - padR + 4}" y="${y(Lb.c) + 4}" class="ax" fill="#1a1300">${n(Lb.c)}</text>`;
     g += `<text x="0" y="${H + VH + 14}" class="ax">${lab(k[0])}</text><text x="${W - padR}" y="${H + VH + 14}" class="ax" text-anchor="end">${lab(Lb)}</text>`;
@@ -1280,11 +1467,11 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>艾略特 ABC</b>：自動抓最近波段低點為 A 起點、之後高點為 A 高、B 低點為拉回低點，C 目標＝B 低點＋倍數×A 幅度（目標帶 1.0／自訂／1.618，時間窗預設 A4／B8／C12 可調）。數浪主觀、未驗證，只當情境對照；跌破 A 起點失效。每日決策頁有四套劇本看板收斂這些投影。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
