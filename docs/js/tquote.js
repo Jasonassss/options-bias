@@ -77,22 +77,75 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
   /* 籌碼表（影片 Excel 版自動化）：逐履約價 成交/總量/內外盤比/淨流，
      淨流公式同影片 = ((內外盤比-50)/50)×總量；即時由後端快照分類 buy-sell，
      盤後無內外盤資料時顯示總量/未平倉並誠實標示。黃底=量最大列，合成價=K+C-P。 */
+  /* 白話判讀＋即時提醒：把淨流翻成一句話，異常時主動跳提醒。
+     判讀/提醒邏輯待驗證（⑦準確度），提醒紀錄存 localStorage 供 08:35 驗證。 */
+  let chipPrev = null;
+  function chipVerdict(c, rows, totC, totP) {
+    const cp = totC - totP, denom = Math.abs(totC) + Math.abs(totP);
+    const ratio = denom ? cp / denom : 0;
+    const mood = ratio > 0.15 ? ['資金偏多', '#ff4d4f', '買權那邊主動買的力道明顯大於賣權，短線買方比較急'] :
+      ratio < -0.15 ? ['資金偏空', '#35d07f', '賣權那邊主動買（避險/看跌）的力道明顯大於買權，短線賣壓比較重'] :
+      ['多空拉扯', '#ffb020', '買權賣權力道差不多，沒有明顯方向，先看價格突破哪邊'];
+    let main = null;
+    for (const r of rows) for (const sd of ['c', 'p']) {
+      const v = r[sd].net; if (v != null && (!main || Math.abs(v) > Math.abs(main.net))) main = { k: r.k, sd, net: v, vol: r[sd].vol || 0 };
+    }
+    const atmRow = rows.find(r => r.k === c.atm);
+    const syn = atmRow && atmRow.c.px != null && atmRow.p.px != null ? atmRow.k + atmRow.c.px - atmRow.p.px : null;
+    const synDiff = syn != null && c.underlying?.price != null ? syn - c.underlying.price : null;
+    return { cp, ratio, mood, main, syn, synDiff };
+  }
+  function chipAlerts(c, rows, v) {
+    const on = localStorage.getItem('txo.chipAlerts') !== '0';
+    const prev = chipPrev;
+    chipPrev = { cp: v.cp, mainK: v.main?.k, mainSd: v.main?.sd, at: Date.now() };
+    if (!on || !prev || typeof Alerts === 'undefined') return;
+    const px = c.underlying?.price;
+    const log = (type, text) => { try { const a = JSON.parse(localStorage.getItem('txo.chipAlertLog') || '[]'); a.push({ t: new Date().toISOString(), type, text, px, cp: Math.round(v.cp) }); localStorage.setItem('txo.chipAlertLog', JSON.stringify(a.slice(-200))) } catch (e) {} };
+    const fire = (key, type, text, up) => { if (Alerts.fire('chip:' + key, text, up)) log(type, text) };
+    if (Math.abs(prev.cp) > 200 && Math.abs(v.cp) > 200 && Math.sign(prev.cp) !== Math.sign(v.cp))
+      fire('flip' + Math.sign(v.cp), 'flip', `⚠️ 籌碼翻向：C−P淨流由${prev.cp > 0 ? '偏多' : '偏空'}翻成${v.cp > 0 ? '偏多' : '偏空'}（${s(v.cp)}），代表選擇權資金方向剛剛反轉，先別追原方向`, v.cp > 0);
+    if (Math.abs(v.cp) > 500 && Math.abs(v.cp) > Math.abs(prev.cp) * 2)
+      fire('surge' + Math.sign(v.cp), 'surge', `⚠️ 籌碼淨流異常放大：C−P淨流衝到 ${s(v.cp)}，${v.cp > 0 ? '買權買盤突然湧入，短線偏多力道增強' : '賣權買盤突然湧入，避險/看跌力道增強'}`, v.cp > 0);
+    if (v.main && prev.mainK && (v.main.k !== prev.mainK || v.main.sd !== prev.mainSd) && Math.abs(v.main.net) > 300)
+      fire('main' + v.main.k + v.main.sd, 'main', `⚠️ 主力履約價轉移：現在資金最集中在 ${n(v.main.k)} ${v.main.sd === 'c' ? '買權（賭漲）' : '賣權（賭跌）'}，淨流 ${s(v.main.net)}，這個價位附近容易有支撐/壓力`, v.main.sd === 'c');
+    for (const r of rows) for (const sd of ['c', 'p']) {
+      const o = r[sd];
+      if (o.inout != null && (o.vol || 0) >= 1000 && (o.inout > 80 || o.inout < 20))
+        fire(`inout${r.k}${sd}${o.inout > 80 ? 'hi' : 'lo'}`, 'inout', `⚠️ ${n(r.k)} ${sd === 'c' ? '買權' : '賣權'}內外盤比 ${n(o.inout, 0)}（量 ${n(o.vol)}）：${o.inout > 80 ? '幾乎都在主動買，有人急著進場' : '幾乎都在主動賣，有人急著出場'}`, o.inout > 80);
+    }
+  }
   function chipCard(c) {
     const el = $('chipcard'); if (!el) return;
     const rows = c.rows.filter(r => Math.abs(r.k - c.atm) <= 1500);
     const hasNet = rows.some(r => r.c.net != null || r.p.net != null);
     const maxVol = Math.max(0, ...rows.map(r => Math.max(r.c.vol || 0, r.p.vol || 0)));
     const tot = k => rows.reduce((a, r) => a + (r[k].net || 0), 0);
-    const bar = v => v == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v))}%"></span></span> ${n(v, 1)}`;
+    const totC = tot('c'), totP = tot('p'), v = chipVerdict(c, rows, totC, totP);
+    if (hasNet) chipAlerts(c, rows, v);
+    const alertsOn = localStorage.getItem('txo.chipAlerts') !== '0';
+    const verdict = hasNet ? `<div style="border:2px solid ${v.mood[1]};border-radius:12px;padding:14px 16px;margin:10px 0;background:rgba(255,255,255,.04)">
+<div style="font-size:30px;font-weight:800;color:${v.mood[1]}">${v.mood[0]}</div>
+<p style="font-size:17px;margin:6px 0">${v.mood[2]}。</p>
+<div style="display:flex;flex-wrap:wrap;gap:18px;font-size:16px">
+<span>C−P 淨流 <b class="${cls(v.cp)}" style="font-size:26px">${s(v.cp)}</b><br><small class="muted">買權力道減賣權力道，正＝偏多、負＝偏空</small></span>
+<span>主力壓 <b style="font-size:26px">${v.main ? n(v.main.k) + ' ' + (v.main.sd === 'c' ? '買權' : '賣權') : '–'}</b><br><small class="muted">淨流最大的履約價${v.main ? '（' + s(v.main.net) + '）' : ''}，資金最集中處</small></span>
+<span>合成價 <b style="font-size:26px">${v.syn == null ? '–' : n(v.syn, 0)}</b>${v.synDiff == null ? '' : `（比期貨${v.synDiff > 5 ? '貴' : v.synDiff < -5 ? '便宜' : '差不多'} ${s(v.synDiff, 0)}）`}<br><small class="muted">用選擇權價格反推的指數，偏貴＝買權相對熱</small></span>
+</div>
+<label style="font-size:15px"><input type="checkbox" id="chipAlertOn" ${alertsOn ? 'checked' : ''}> 籌碼即時提醒（翻向/異常放大/主力轉移/內外盤極端時跳橫幅＋聲音，同條件30分鐘不重複）</label>
+</div>` : `<div style="border:2px solid #ffb020;border-radius:12px;padding:14px 16px;margin:10px 0"><div style="font-size:24px;font-weight:800;color:#ffb020">等即時報價累積中</div><p style="font-size:16px">盤後資料沒有內外盤，判讀要等群益後端盤中累積後自動出現。先看下方總量：量最大的履約價（黃底）就是目前最熱門的價位。</p></div>`;
+    const bar = v2 => v2 == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v2))}%"></span></span> ${n(v2, 1)}`;
     const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
     el.innerHTML = `<h2>選擇權籌碼表（${esc(c.expiry || '')}）</h2>
-<p class="muted">${hasNet ? '群益即時快照估算內外盤（後端啟動後累積）；淨流＝((內外盤比−50)/50)×總量，紅＝外盤主動買多、綠＝內盤主動賣多。' : '目前盤後資料無內外盤比，淨流欄待群益即時連上後自動累積；先看總量與未平倉。'}黃底＝總量最大履約價，合成價＝履約價＋Call−Put。</p>
+${verdict}
+<p class="muted">怎麼看：<b>淨流</b>紅正＝主動買多、綠負＝主動賣多；<b>內外盤比</b>紅條越長買方越急；<b>黃底</b>＝量最大履約價。${hasNet ? '群益即時估算，後端啟動後累積。' : '目前盤後無內外盤，淨流待即時累積。'}判讀與提醒為待驗證邏輯（⑦準確度），非買賣建議。</p>
 <div style="overflow:auto"><table style="width:100%;min-width:900px;border-collapse:collapse;font-size:14px;text-align:right">
-<thead><tr><th colspan="4" style="color:var(--org)">CALL 買權</th><th>履約價</th><th>合成價</th><th colspan="4" style="color:var(--blu)">PUT 賣權</th></tr>
-<tr>${'<th>成交</th><th>總量</th><th>內外盤比</th><th>淨流</th>'.repeat(1)}<th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交</th></tr></thead>
+<thead><tr><th colspan="4" style="color:var(--org)">CALL 買權（賭漲）</th><th>履約價</th><th>合成價</th><th colspan="4" style="color:var(--blu)">PUT 賣權（賭跌）</th></tr>
+<tr><th>成交</th><th>總量</th><th>內外盤比</th><th>淨流</th><th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交</th></tr></thead>
 <tbody>${rows.map(r => `<tr${Math.max(r.c.vol || 0, r.p.vol || 0) === maxVol && maxVol ? ' style="background:#5a4a00"' : r.k === c.atm ? ' style="outline:2px solid var(--yel)"' : ''}>${cell(r.c)}<td style="font-size:16px;font-weight:700;text-align:center">${n(r.k)}</td><td>${r.c.px != null && r.p.px != null ? n(r.k + r.c.px - r.p.px, 1) : '–'}</td><td class="${cls(r.p.net)}" style="font-size:16px;font-weight:700">${r.p.net == null ? '–' : s(r.p.net)}</td><td>${bar(r.p.inout)}</td><td>${n(r.p.vol)}</td><td>${n(r.p.px, 1)}</td></tr>`).join('')}
-<tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(tot('c'))}">${hasNet ? s(tot('c')) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(tot('c') - tot('p')) : '–'}</td><td class="${cls(tot('p'))}">${hasNet ? s(tot('p')) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
+<tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(totC)}">${hasNet ? s(totC) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(v.cp) : '–'}</td><td class="${cls(totP)}">${hasNet ? s(totP) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
 </tbody></table></div>`;
+    const t = $('chipAlertOn'); if (t) t.onchange = () => localStorage.setItem('txo.chipAlerts', t.checked ? '1' : '0');
   }
   let spreadAt = 0, spreadAlerted = {};
   async function spreadCard() {

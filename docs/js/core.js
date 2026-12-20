@@ -252,6 +252,13 @@ const Alerts = {
     clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 30000);
     try { if (Notification?.permission === 'granted') new Notification('options-bias 盤中警示', { body: text }) } catch (e) {}
   },
+  fire(key, text, up) { // 其他模組（籌碼表等）共用：同 key 30 分鐘不重複
+    if (!this.enabled() || S.src !== 'live' || S.chain?.demo) return false;
+    if (this.fired[key] && Date.now() - this.fired[key] < 30 * 60 * 1000) return false;
+    this.fired[key] = Date.now();
+    this.beep(up); this.banner(text, up); toast(text);
+    return true;
+  },
   check() {
     if (!this.enabled() || S.src !== 'live' || S.chain?.demo) { this.prev = null; return }
     const px = S.chain?.underlying?.price; if (px == null) return;
