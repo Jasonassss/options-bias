@@ -1051,6 +1051,51 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
 <p class="muted">短線劇本看 60 分（KD 過熱/M 頭＝拉回風險），中線劇本看日線（W 底/ABC＝反彈確認條件），與每日決策頁劇本看板同一套價位；60 分含夜盤、日盤 08:45 起算。不同指數（加權/台指期）數值會有差，方向對照為主。不改燈號、不是買賣建議。</p></section>`;
   }
 
+
+  // 盤整結構：波段低點→首波反彈高點的區間框，現價位置、觸碰次數、收斂/突破判讀
+  function consolidationInfo(bars) {
+    const e = elliottInfo(bars);
+    if (!e) return null;
+    const lo = e.origin.p, hi = e.aHigh.p, L = bars[bars.length - 1];
+    const pos = (L.c - lo) / Math.max(1, hi - lo) * 100;
+    const episodes = test => {
+      let cnt = 0, inEp = false, lastI = -99;
+      bars.forEach((b, i) => {
+        if (i < e.origin.i) return;
+        if (test(b)) { if (!inEp && i - lastI > 3) cnt++; inEp = true; lastI = i }
+        else inEp = false;
+      });
+      return cnt;
+    };
+    const touchHi = episodes(b => b.h >= hi * 0.995);
+    const touchLo = episodes(b => b.l <= lo * 1.005);
+    const recent = bars.slice(-10);
+    const recentRange = Math.max(...recent.map(b => b.h)) - Math.min(...recent.map(b => b.l));
+    const rangeRatio = recentRange / Math.max(1, hi - lo);
+    const verdict = L.c > hi ? '已突破區間上緣（看量能確認與回測不破）'
+      : L.c < lo ? '已跌破區間下緣（盤整失效，轉地獄列車劇本）'
+      : pos >= 85 ? '接近區間上緣，突破前先當壓力看'
+      : pos <= 15 ? '接近區間下緣，跌破前先當支撐看'
+      : rangeRatio < 0.4 ? '區間內收斂中（近10日振幅不到區間四成），等方向表態'
+      : '區間中段震盪，上下緣之間來回，靠近邊緣再動作';
+    return { lo, hi, loT: e.origin.t, hiT: e.aHigh.t, close: L.c, date: L.t, pos,
+             width: hi - lo, widthPct: (hi / lo - 1) * 100, touchHi, touchLo,
+             recentRange, rangeRatio, verdict };
+  }
+  function consolidationSection(ind) {
+    const c = consolidationInfo(ind.bars);
+    if (!c) return '';
+    return `<section class="sec" id="consol-ind"><h2>盤整結構（區間框）</h2>
+<p>區間：波段低點 <b class="c-sup" style="font-size:18px">${n(c.lo)}</b>（${c.loT}）→ 首波反彈高點 <b class="c-res" style="font-size:18px">${n(c.hi)}</b>（${c.hiT}），
+寬 <b class="num">${n(c.width)}</b> 點（<b class="num">${c.widthPct.toFixed(1)}%</b>）。
+現價 <b class="num">${n(c.close)}</b> 在區間 <b class="num" style="font-size:18px">${c.pos.toFixed(0)}%</b> 位置（0%＝下緣、100%＝上緣）；
+上緣觸碰 <b class="num">${c.touchHi}</b> 次、下緣觸碰 <b class="num">${c.touchLo}</b> 次（相隔 3 根以上才算新的一次）；
+近 10 日振幅 <b class="num">${n(c.recentRange)}</b> 點（區間的 ${(c.rangeRatio * 100).toFixed(0)}%）。</p>
+<div class="meter" style="height:16px"><i style="width:${Math.max(0, Math.min(100, c.pos))}%;background:#f5c518"></i></div>
+<p class="muted">左＝下緣 ${n(c.lo)}，右＝上緣 ${n(c.hi)}，黃條長度＝現價位置。</p>
+<p><b>判讀：${c.verdict}。</b>區間內追價容易被來回洗，靠近上下緣、用劇本看板的觸發/失效價決定動作；突破/跌破要看量價確認（上方量價區）。不改燈號、不是買賣建議。</p></section>`;
+  }
+
   // ---------- 亞當理論（Adam Theory, J. Welles Wilder）第二次反射 ----------
   // 把過去一段走勢以目前價格為軸心，水平＋垂直翻轉投影到未來：
   // 未來第 j 根的投影價 = 2×現價 − 過去第 j 根的收盤價。
@@ -1155,6 +1200,7 @@ ${adamSection(ind)}
 ${elliottSection(ind)}
 ${volCfg.on || volCfg.macdOn ? volMacdSection(ind) : ''}
 ${volCfg.mtfOn ? mtfSection(ind) : ''}
+${consolidationSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
@@ -1656,7 +1702,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
