@@ -2191,7 +2191,8 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     if (!cacheD.stocks) { try { cacheD.stocks = await getJSON('data/stocks.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.stocks = false } }
     const all = bars();
     if (!all.length) {
-      el.innerHTML = head() + `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`; bind(el); return;
+      el.innerHTML = `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`
+        + `<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2>${head()}</section>`; bind(el); return;
     }
     const C = all.map(b => b.c), mas = {}; for (const p of MAS) mas[p] = Calc.sma(C, p);
     const cost = Calc.vwap(all, 20);
@@ -2204,11 +2205,17 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     const order = on.slice().sort((a, b) => a - b).map(lastMA);
     const bull = order.length > 1 && order.every((v, i) => !i || order[i - 1] >= v), bear = order.length > 1 && order.every((v, i) => !i || order[i - 1] <= v);
 
-    el.innerHTML = head(ind) + `
-<section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
-<p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
+    // 排版（2026-12-21 使用者要求）：K 線圖放最上面，設定整包放圖下面；每個大區塊可隱藏/打開（collapse.js）
+    el.innerHTML = `
+<section class="sec kchart-main" id="kchart-main"><h2>台指期 K 線圖</h2>
 <div class="chart" id="kc2"></div><p class="kinfo" id="kinfo2">在圖上滑動或點一下，看那根 K 棒的開高低收和均線。</p>
 ${all.length > st.n ? `<div class="seg"><span class="muted">往前看</span><input type="range" id="koff" min="0" max="${maxOff}" value="${maxOff - st.off}" style="flex:1;min-width:160px"><button data-klast>回到最新</button></div>` : ''}
+</section>
+<section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
+<p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
+<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2>
+${head(ind)}
+</section>
 <div class="kpis">
 ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p) ? `價格在上面（${s(L.c - lastMA(p))}）` : `價格在下面（${s(L.c - lastMA(p))}）`, cls(L.c - lastMA(p)))).join('')}
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
