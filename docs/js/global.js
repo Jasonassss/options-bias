@@ -59,7 +59,7 @@ ${vixBanner(label, v)}
     <div class="lv-basis">還差 <b>${n(v.dist_lo, 1)}</b>；或絕對值 ≤ ${v.lo_abs} 先進「過度樂觀」觀察</div></div>
 </div>
 <p>${plain}</p>
-<p class="muted">歷史統計（訊號日後 20 個交易日）：底部訊號後——${fwdTxt(v, 'bottom')}<br>頂部訊號後——${fwdTxt(v, 'top')}</p>
+<p class="muted">歷史統計（訊號日後 20 個交易日，門檻只用訊號日以前資料算、無未來函數）：底部訊號後——${fwdTxt(v, 'bottom')}<br>頂部訊號後——${fwdTxt(v, 'top')}</p>
 </section>`;
   }
   const quoteCard = (title, q, plain, unit = '') => {

@@ -172,9 +172,31 @@ def build(stocks, date):
     }
 
 
+def snapshot_sector_hist(obj, cache="cache"):
+    """族群每日快照累積（2026-12-20 回測發現：stocks.json 每天覆蓋、沒有歷史，
+    族群強弱延續性根本無法驗證）。只存彙總，不存個股明細，檔案長得很慢。"""
+    fn = os.path.join(cache, "sector_hist.json")
+    hist = {}
+    if os.path.exists(fn):
+        try:
+            hist = json.load(open(fn, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            hist = {}
+    hist[obj["date"]] = {
+        "breadth": obj["breadth"],
+        "sectors": {s["name"]: {"pct": s["pct"], "val": s["val"],
+                                "up": s["up"], "dn": s["dn"]} for s in obj["sectors"]},
+    }
+    os.makedirs(cache, exist_ok=True)
+    with open(fn, "w", encoding="utf-8") as f:
+        json.dump(dict(sorted(hist.items())), f, ensure_ascii=False, separators=(",", ":"))
+    print(f"  族群歷史累積 {len(hist)} 天（{fn}）")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="docs/data")
+    ap.add_argument("--cache", default="cache")
     a = ap.parse_args()
     listed, d1 = fetch_listed()
     print(f"上市普通股 {len(listed)} 檔，日期 {d1}")
@@ -186,6 +208,7 @@ def main():
         return
     date = max(d for d in (d1, d2) if d)
     obj = build(stocks, date)
+    snapshot_sector_hist(obj, a.cache)
     os.makedirs(a.out, exist_ok=True)
     fn = os.path.join(a.out, "stocks.json")
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
