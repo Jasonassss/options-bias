@@ -29,6 +29,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
                              chain_root, merge_live_chain, option_code)
+from op_flow import OpFlowTracker  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -60,6 +61,13 @@ class Backend:
         self.cfg = cfg
         self.store = QuoteStore()
         self.template = cfg["option_code_template"]
+        chain = self.eod_chain()
+        root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
+        code_map = {option_code(root, r["k"], expiry, side, self.template): side
+                    for r in chain.get("rows", []) for side in ("c", "p")}
+        self.opflow = OpFlowTracker(
+            code_map, persist_path=os.path.join(HERE, "data", "opflow.json"))
+        self.store.listener = self.opflow.observe
 
     def eod_chain(self):
         return read_json(os.path.join(DOCS, "data", "chain.json"), {"rows": []})
@@ -159,6 +167,14 @@ def make_handler(backend):
                 return self._json(backend.chain())
             if path == "/api/market":
                 return self._json(backend.market())
+            if path == "/api/opflow":
+                out = backend.opflow.snapshot()
+                out["demo"] = backend.cfg.get("mode") == "mock"
+                out["backend_status"] = dict(backend.store.status)
+                if not out["available"]:
+                    out["reason"] = ("示範模式累積中，稍等幾秒" if out["demo"] else
+                                     "群益即時報價尚未連上或尚無成交增量，接上群益 API 後啟用")
+                return self._json(out)
             if path == "/api/quote":
                 return self._json({"quotes": backend.store.snapshot(),
                                    "status": backend.store.status})

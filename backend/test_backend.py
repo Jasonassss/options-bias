@@ -12,6 +12,8 @@ from http.server import ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import QuoteStore, chain_root, merge_live_chain, option_code  # noqa: E402
 import server as srv  # noqa: E402
+from op_flow import OpFlowTracker, classify  # noqa: E402
+import datetime as dt
 
 CHAIN = {
     "code": "202612W4", "expiry_date": "2026-12-23", "eod": True, "demo": False,
@@ -102,6 +104,12 @@ class TestHttp(unittest.TestCase):
         self.assertFalse(body["live"])  # mode=off、無即時報價 → 盤後
         self.assertIn("backend_status", body)
 
+    def test_opflow_endpoint_no_data(self):
+        status, body = self.get("/api/opflow")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["available"])  # mode=off 無即時量，不編造
+        self.assertIn("群益", body["reason"])
+
     def test_store_roundtrip(self):
         req = urllib.request.Request(
             f"http://127.0.0.1:{self.port}/api/store/testplans",
@@ -130,6 +138,47 @@ class TestHttp(unittest.TestCase):
         self.assertEqual(ex["capital_id"], "")
         self.assertEqual(ex["capital_password"], "")
         self.assertEqual(ex["token"], "")
+
+
+class TestOpFlow(unittest.TestCase):
+    def test_classify(self):
+        self.assertEqual(classify(101, 99, 101, 100), "buy")    # 成交在賣價=外盤
+        self.assertEqual(classify(99, 99, 101, 100), "sell")    # 成交在買價=內盤
+        self.assertEqual(classify(100, 99, 101, 99.5), "buy")   # 中間價用 tick rule
+        self.assertEqual(classify(100, 99, 101, 100.5), "sell")
+        self.assertIsNone(classify(100, 99, 101, 100))          # 同價無法分類
+        self.assertIsNone(classify(None, 99, 101, 100))
+
+    def test_accumulate_bc_sp_and_unknown(self):
+        tr = OpFlowTracker({"C1": "c", "P1": "p"})
+        t0 = dt.datetime(2026, 12, 21, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+        # 第一筆只當基準，不計入
+        tr.observe("C1", {"price": 100, "bid": 99, "ask": 101, "vol": 10}, t0)
+        tr.observe("P1", {"price": 200, "bid": 199, "ask": 201, "vol": 5}, t0)
+        self.assertFalse(tr.snapshot(t0)["available"])
+        # Call 外盤買 10 口 @101 → BC 權利金 10*101*50
+        tr.observe("C1", {"price": 101, "bid": 100, "ask": 101, "vol": 20}, t0)
+        # Put 內盤賣 4 口 @199 → SP；C-P 偏多 = call_net - put_net
+        tr.observe("P1", {"price": 199, "bid": 199, "ask": 201, "vol": 9}, t0)
+        # 中間同價無法分類 3 口 → unknown，不進淨流
+        tr.observe("C1", {"price": 101, "bid": 100, "ask": 102, "vol": 23}, t0)
+        snap = tr.snapshot(t0)
+        self.assertTrue(snap["available"])
+        self.assertEqual(snap["totals"]["BC"], {"premium": 50500, "contracts": 10})
+        self.assertEqual(snap["totals"]["SP"], {"premium": 39800, "contracts": 4})
+        self.assertEqual(snap["call_net"], 50500)
+        self.assertEqual(snap["put_net"], -39800)
+        self.assertEqual(snap["cp_net"], 90300)
+        self.assertEqual(snap["unknown_contracts"], 3)
+        self.assertEqual(snap["series"][0]["cum"], 90300)
+
+    def test_vol_reset_and_non_option_ignored(self):
+        tr = OpFlowTracker({"C1": "c"})
+        t0 = dt.datetime(2026, 12, 21, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+        tr.observe("TX00", {"price": 39000, "vol": 100}, t0)
+        tr.observe("C1", {"price": 100, "bid": 99, "ask": 101, "vol": 50}, t0)
+        tr.observe("C1", {"price": 101, "bid": 100, "ask": 101, "vol": 5}, t0)  # 量重置
+        self.assertFalse(tr.snapshot(t0)["available"])
 
 
 if __name__ == "__main__":
