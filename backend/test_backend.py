@@ -402,3 +402,15 @@ class TestSpreadPutcheck(unittest.TestCase):
         d = limit_down_puts(chain)
         self.assertAlmostEqual(d["limit_down"], (39571 - 814) * 0.9, places=1)
         self.assertEqual([x["k"] for x in d["puts"]], [34000])
+
+
+class ChipTableTest(unittest.TestCase):
+    def test_by_code_net_and_inout(self):
+        from op_flow import OpFlowTracker
+        t = OpFlowTracker({"TX4C": "c"})
+        t.observe("TX4C", {"vol": 100, "price": 10, "bid": 9, "ask": 10})
+        t.observe("TX4C", {"vol": 160, "price": 10, "bid": 9, "ask": 10})  # 外盤買60
+        t.observe("TX4C", {"vol": 200, "price": 9, "bid": 9, "ask": 10})   # 內盤賣40
+        v = t.snapshot()["by_code"]["TX4C"]
+        self.assertEqual(v["net"], 20)
+        self.assertEqual(v["inout"], 60.0)  # ((60-50)/50)*100=20 同影片公式

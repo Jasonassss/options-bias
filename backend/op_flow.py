@@ -72,6 +72,7 @@ class OpFlowTracker:
         self.tail = {k: {"premium": 0.0, "contracts": 0}
                      for k in ("BC", "SC", "BP", "SP", "unknown")}  # 13:00–13:45 尾盤段
         self.minutes = {}  # "HH:MM" -> {call, put, cp}（權利金淨流，分鐘增量）
+        self.by_code = {}  # code -> {buy, sell, unknown} 口數（籌碼表逐履約價淨流/內外盤比）
         self.first_at = None
         self.last_at = None
         self.ticks = 0  # 有成交量增量的快照數
@@ -86,6 +87,7 @@ class OpFlowTracker:
             if d.get("day") != self.day:
                 return
             self.tot = d["tot"]
+            self.by_code = d.get("by_code", {})
             if d.get("tail"):
                 self.tail = d["tail"]
             self.minutes = d.get("minutes", {})
@@ -104,7 +106,7 @@ class OpFlowTracker:
             os.makedirs(os.path.dirname(self.persist_path), exist_ok=True)
             tmp = self.persist_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"day": self.day, "tot": self.tot, "tail": self.tail,
+                json.dump({"day": self.day, "tot": self.tot, "tail": self.tail, "by_code": self.by_code,
                            "minutes": self.minutes,
                            "first_at": self.first_at, "last_at": self.last_at,
                            "ticks": self.ticks}, f, ensure_ascii=False)
@@ -137,6 +139,8 @@ class OpFlowTracker:
                 key = "BC" if direction == "buy" else "SC"
             else:
                 key = "BP" if direction == "buy" else "SP"
+            bc = self.by_code.setdefault(code, {"buy": 0, "sell": 0, "unknown": 0})
+            bc["buy" if direction == "buy" else "sell" if direction == "sell" else "unknown"] += delta
             premium = delta * (price or 0) * MULT
             self.tot[key]["contracts"] += delta
             self.tot[key]["premium"] += premium
@@ -280,5 +284,9 @@ class OpFlowTracker:
                 "tail": tail_sum,
                 "tail_history": self._load_history()[-10:],
                 "series": series,
+                "by_code": {c: {**v, "net": v["buy"] - v["sell"],
+                                "inout": round(v["buy"] / (v["buy"] + v["sell"]) * 100, 2)
+                                if v["buy"] + v["sell"] else None}
+                            for c, v in self.by_code.items()},
                 "note": "快照估算：成交量增量 × 內外盤分類，非逐筆成交；後端啟動前的量不計。",
             }
