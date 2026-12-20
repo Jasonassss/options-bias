@@ -194,6 +194,157 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     return { left, head, neck, target };
   };
 
+  // ---------- 自動關鍵價位 ----------
+  // 波段點：高點比左右各 5 根都高（低點反之）才算確認，避免把單日尖刺當支撐壓力。
+  // 支撐／壓力由波段點群聚、近 10 日高低、整數關卡與既有指標（均線／雲帶／布林／通道）彙整，
+  // 只是參考價位，不是買賣建議。日 K 是近月合約拼接，換月跳空可能讓舊價位失真。
+  function swingPoints(bars, span = 5) {
+    const out = [];
+    for (let i = span; i < bars.length - span; i++) {
+      const w = bars.slice(i - span, i + span + 1);
+      if (bars[i].h === Math.max(...w.map(x => x.h)) && w.filter(x => x.h === bars[i].h).length === 1)
+        out.push({ type: 'H', i, t: bars[i].t, p: bars[i].h });
+      if (bars[i].l === Math.min(...w.map(x => x.l)) && w.filter(x => x.l === bars[i].l).length === 1)
+        out.push({ type: 'L', i, t: bars[i].t, p: bars[i].l });
+    }
+    // 連續同型只留最極端的一個，得到高低交替的波段序列
+    const alt = [];
+    for (const s of out) {
+      const last = alt[alt.length - 1];
+      if (last && last.type === s.type) {
+        if ((s.type === 'H' && s.p > last.p) || (s.type === 'L' && s.p < last.p)) alt[alt.length - 1] = s;
+      } else alt.push(s);
+    }
+    return alt;
+  }
+  function detectPattern(bars, alt) {
+    const lastI = bars.length - 1;
+    const recent = alt.filter(s => s.i >= lastI - 150);
+    // 頭肩頂／底：H-L-H-L-H（或反向），頭部明顯高／低於雙肩，頸線兩點接近
+    for (let k = recent.length - 5; k >= 0; k--) {
+      const [a, b, c, d, e] = recent.slice(k, k + 5);
+      if (lastI - e.i > 60 || e.i - a.i > 120) continue;
+      if (a.type === 'H' && c.p > a.p * 1.015 && c.p > e.p * 1.015
+          && Math.abs(a.p - e.p) / c.p < 0.04 && Math.abs(b.p - d.p) / c.p < 0.03) {
+        const neck = (b.p + d.p) / 2;
+        return { kind: '疑似頭肩頂', left: a.p, head: c.p, neck, target: neck - (c.p - neck),
+                 basis: `左肩 ${a.t} ${n(a.p)}、頭部 ${c.t} ${n(c.p)}、右肩 ${e.t} ${n(e.p)}，頸線取 ${b.t} 與 ${d.t} 兩低點平均` };
+      }
+      if (a.type === 'L' && c.p < a.p * 0.985 && c.p < e.p * 0.985
+          && Math.abs(a.p - e.p) / c.p < 0.04 && Math.abs(b.p - d.p) / c.p < 0.03) {
+        const neck = (b.p + d.p) / 2;
+        return { kind: '疑似頭肩底', left: a.p, head: c.p, neck, target: neck + (neck - c.p),
+                 basis: `左肩 ${a.t} ${n(a.p)}、頭部 ${c.t} ${n(c.p)}、右肩 ${e.t} ${n(e.p)}，頸線取 ${b.t} 與 ${d.t} 兩高點平均` };
+      }
+    }
+    // 雙頂／雙底：兩高（低）接近，中間回檔（反彈）夠深
+    for (let k = recent.length - 3; k >= 0; k--) {
+      const [a, b, c] = recent.slice(k, k + 3);
+      if (lastI - c.i > 60 || c.i - a.i < 10 || c.i - a.i > 90) continue;
+      if (a.type === 'H' && Math.abs(a.p - c.p) / a.p < 0.015 && b.p < Math.min(a.p, c.p) * 0.975) {
+        const head = (a.p + c.p) / 2;
+        return { kind: '疑似雙頂', left: a.p, head, neck: b.p, target: b.p - (head - b.p),
+                 basis: `兩高點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)} 接近，頸線取中間低點 ${b.t} ${n(b.p)}` };
+      }
+      if (a.type === 'L' && Math.abs(a.p - c.p) / a.p < 0.015 && b.p > Math.max(a.p, c.p) * 1.025) {
+        const head = (a.p + c.p) / 2;
+        return { kind: '疑似雙底', left: a.p, head, neck: b.p, target: b.p + (b.p - head),
+                 basis: `兩低點 ${a.t} ${n(a.p)} 與 ${c.t} ${n(c.p)} 接近，頸線取中間高點 ${b.t} ${n(b.p)}` };
+      }
+    }
+    return null;
+  }
+  function autoLevels(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1;
+    if (!L || bars.length < 60) return null;
+    const alt = swingPoints(bars);
+    const pattern = detectPattern(bars, alt);
+    const cand = [];
+    const add = (p, label, basis, strength) => { if (p && p > 0) cand.push({ p, label, basis, strength }) };
+    // 波段點群聚：近 120 根內、價格差 0.6% 內的波段點併成一個價位，碰觸次數越多越重要
+    const recentSw = alt.filter(s => s.i >= i - 120);
+    const clusters = [];
+    for (const s of recentSw) {
+      const cl = clusters.find(c => Math.abs(c.p - s.p) / s.p < 0.006);
+      if (cl) { cl.pts.push(s); cl.p = cl.pts.reduce((a, x) => a + x.p, 0) / cl.pts.length }
+      else clusters.push({ p: s.p, pts: [s] });
+    }
+    for (const cl of clusters) {
+      const kinds = [...new Set(cl.pts.map(s => s.type === 'H' ? '波段高點' : '波段低點'))].join('／');
+      add(cl.p, kinds, cl.pts.map(s => `${s.t} ${n(s.p)}`).join('、') + (cl.pts.length > 1 ? `（${cl.pts.length} 次碰觸）` : ''),
+          2 + cl.pts.length);
+    }
+    const w10 = bars.slice(-10);
+    const hi10 = w10.reduce((a, b) => b.h > a.h ? b : a, w10[0]);
+    const lo10 = w10.reduce((a, b) => b.l < a.l ? b : a, w10[0]);
+    add(hi10.h, '近 10 日高點', `${hi10.t} 高點（波段未確認）`, 2);
+    add(lo10.l, '近 10 日低點', `${lo10.t} 低點（波段未確認）`, 2);
+    // 近 20 日高／低點群聚：同價位附近被碰 2 次以上，代表短線有人守／有人賣
+    for (const [key, label] of [['h', '近 20 日高點群'], ['l', '近 20 日低點群']]) {
+      const groups = [];
+      for (const b of bars.slice(-20)) {
+        const g = groups.find(x => Math.abs(x.p - b[key]) / b[key] < 0.006);
+        if (g) { g.pts.push(b); g.p = g.pts.reduce((a, x) => a + x[key], 0) / g.pts.length }
+        else groups.push({ p: b[key], pts: [b] });
+      }
+      for (const g of groups) if (g.pts.length >= 2)
+        add(g.p, label, g.pts.map(b => `${b.t} ${n(b[key])}`).join('、') + `（${g.pts.length} 次碰觸）`, 2 + g.pts.length);
+    }
+    add(Math.ceil((L.c + 1) / 500) * 500, '整數關卡', '上方最近的 500 點整數', 1);
+    add(Math.floor((L.c - 1) / 500) * 500, '整數關卡', '下方最近的 500 點整數', 1);
+    add(ind.ma50[i], '50 日線', '50 日均線位置', 2);
+    add(ind.ma200[i], '200 日線', '200 日均線位置', 2);
+    if (ind.cloudA[i] != null) {
+      add(Math.max(ind.cloudA[i], ind.cloudB[i]), '雲帶上緣', '一目均衡雲帶上緣', 2);
+      add(Math.min(ind.cloudA[i], ind.cloudB[i]), '雲帶下緣', '一目均衡雲帶下緣', 2);
+    }
+    if (ind.bb?.[i]) {
+      add(ind.bb[i].upper, '布林上軌', '布林通道上軌', 1);
+      add(ind.bb[i].mid, '布林中線', '20 日均線（布林中軌）', 2);
+      add(ind.bb[i].lower, '布林下軌', '布林通道下軌', 1);
+    }
+    if (bars.length >= 90) {
+      const at = channelAt(bars, ensureChan(bars), i);
+      add(at.upper, '通道上軌', '上升／下降通道上軌（今天）', 2);
+      add(at.lower, '通道下軌', '上升／下降通道下軌（今天）', 2);
+    }
+    // 太接近的價位只留依據較強的一個，避免清單重複
+    cand.sort((a, b) => b.strength - a.strength);
+    const levels = [];
+    for (const c of cand) {
+      const near = levels.find(x => Math.abs(x.p - c.p) / c.p < 0.0035);
+      if (near) { if (!near.basis.includes(c.label)) near.basis += `；另有${c.label} ${n(c.p)}` }
+      else levels.push(c);
+    }
+    for (const x of levels) {
+      x.type = x.p > L.c ? '壓力' : '支撐';
+      x.dist = x.p - L.c; x.distPct = x.dist / L.c * 100;
+    }
+    levels.sort((a, b) => b.p - a.p);
+    const resistance = levels.filter(x => x.p > L.c).sort((a, b) => a.p - b.p)[0] || null;
+    const support = levels.filter(x => x.p < L.c).sort((a, b) => b.p - a.p)[0] || null;
+    // 頸線候選：型態頸線優先，否則取現價下方最近的波段低點群聚
+    const neckCand = pattern ? { p: pattern.neck, basis: `${pattern.kind}頸線` }
+      : (() => {
+          const lows = clusters.filter(cl => cl.p < L.c && cl.pts.some(s => s.type === 'L'))
+            .sort((a, b) => b.p - a.p)[0];
+          return lows ? { p: lows.p, basis: `下方最近波段低點（${lows.pts.map(s => s.t).join('、')}）` } : null;
+        })();
+    return { levels, resistance, support, neckCand, pattern, swings: alt.slice(-8), close: L.c, date: L.t };
+  }
+  // 有效關鍵價位：手動填的優先，空白用自動判斷
+  function effLevels(ind) {
+    const man = patLevels(), auto = autoLevels(ind);
+    const left = man.left ?? auto?.pattern?.left ?? null;
+    const head = man.head ?? auto?.pattern?.head ?? null;
+    const neck = man.neck ?? auto?.neckCand?.p ?? null;
+    const target = (man.head && man.neck) ? man.target : (auto?.pattern?.target ?? man.target);
+    return { left, head, neck, target, auto,
+             src: { left: man.left ? '手動' : left ? '自動判斷' : '',
+                    head: man.head ? '手動' : head ? '自動判斷' : '',
+                    neck: man.neck ? '手動' : neck ? '自動判斷' : '' } };
+  }
+
   // ---------- 上升／下降通道（可動態調整） ----------
   // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
   // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
@@ -278,14 +429,21 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     const maState = diff > 0 ? '50 日線還在 200 日線上方（尚未死叉）' : '50 日線已在 200 日線下方（死叉後）';
     const near = Math.abs(diff) / L.c < 0.005 ? `，兩線只差 ${n(Math.abs(diff))} 點，接近交叉` : '';
     const kdState = kd.k >= kd.d ? 'K 在 D 上方（短線動能偏強）' : 'K 在 D 下方（短線動能偏弱）';
-    const { left, head, neck, target } = patLevels(), fib = fibInfo(bars);
+    const eff = effLevels(ind), { left, head, neck, target, auto } = eff, fib = fibInfo(bars);
     const levelTxt = neck
-      ? `現價距頸線 ${n(neck)}：${s(L.c - neck)} 點（在頸線${L.c >= neck ? '上方' : '下方'}）`
-        + (left ? `；距左肩 ${n(left)}：${s(L.c - left)} 點` : '')
-        + (head ? `；距頭部 ${n(head)}：${s(L.c - head)} 點，突破並站穩頭部才算型態失效` : '')
-        + (target ? `；標準測量目標 ${n(target)}（頸線 −（頭部 − 頸線），只是測量值、不是保證會到）` : '；再填頭部價位就會算標準測量目標')
+      ? `頸線${eff.src.neck === '自動判斷' ? '候選' : ''} ${n(neck)}（${eff.src.neck}）：現價距它 ${s(L.c - neck)} 點（在頸線${L.c >= neck ? '上方' : '下方'}）`
+        + (left ? `；左肩 ${n(left)}（${eff.src.left}），距 ${s(L.c - left)} 點` : '')
+        + (head ? `；頭部 ${n(head)}（${eff.src.head}），距 ${s(L.c - head)} 點` : '')
+        + (target ? `；測量目標 ${n(target)}（只是把型態高度量出來，不是保證會到）` : '')
         + '。'
-      : '尚未設定頸線／頭部：填好下面價位後，這裡會算距頸線、測量目標與失效條件。系統不會自動認定頭肩頂，左肩／頭部／頸線要你自己判斷。';
+      : '自動判斷找不到頸線候選（下方沒有波段低點），可自己在下方手動填。';
+    const patternTxt = auto?.pattern
+      ? `自動偵測到<b>${auto.pattern.kind}</b>：${auto.pattern.basis}。左肩／頭部／頸線已自動填入（下方欄位留空就是用自動值），測量目標 ${n(auto.pattern.target)}。`
+      : '自動偵測：<b>目前無明確頭肩或雙頂／雙底型態</b>，不硬湊；頸線候選改用下方最近的波段低點。';
+    const autoList = auto ? auto.levels.filter(x => Math.abs(x.distPct) <= 15).slice(0, 12) : [];
+    const autoHtml = auto ? `<div class="calc"><p><b>自動關鍵價位</b>（波段點左右各 5 根確認＋群聚、整數關卡、均線／雲帶／布林／通道彙整；參考價位，不是買賣建議）：${patternTxt}</p>
+<div class="kpis">${autoList.map(x => kpi('k-pattern', `${x.type}・${x.label}`, n(x.p), `距現價 ${s(x.dist)} 點（${s(x.distPct, 1)}%）・${x.basis}`, x.type === '壓力' ? 'r' : 'g')).join('')}</div>
+<p class="muted">日 K 是台指期近月合約拼接，換月跳空可能讓舊波段價位失真；價位被突破／跌破後，支撐壓力角色會互換。</p></div>` : '';
     return `<section class="sec" id="pattern-ind"><h2>型態指標：50/200 日線・一目均衡・KD</h2>
 <p>台指期日 K（${L.t} 收 <b>${n(L.c)}</b>）：${maState}${near}；價格在<b>${cloudPos}</b>；${kdState}。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
 <div class="kpis">
@@ -295,16 +453,17 @@ ${kpi('k-pattern', '50 − 200 日線', s(diff), ind.cross ? `最近交叉：${i
 ${kpi('k-pattern', 'KD（9,3,3）', `K ${kd.k.toFixed(1)}`, `D ${kd.d.toFixed(1)}・${kd.k >= 80 ? '高檔區，鈍化時要小心' : kd.k <= 20 ? '低檔區' : kd.k >= kd.d ? 'K 在 D 上方' : 'K 在 D 下方'}`, cls(kd.k - kd.d))}
 ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cloudPos}；轉換線 ${n(ind.ten[i])}／基準線 ${n(ind.kij[i])}`, L.c > top ? 'r' : L.c < bot ? 'g' : '')}
 </div>
+${autoHtml}
 <div class="calc"><p><b>關鍵價位狀態：</b>${levelTxt}</p>
 <p><b>費氏時間窗（只當提醒）：</b>起算日 ${fib.start}${fib.auto ? '（自動帶入近 60 日最低點那天，可改）' : ''}，到最新一根已過 ${fib.elapsed} 個交易日；+21 個交易日約 ${fib.d21.t}${fib.d21.est ? '（估算，只跳週末、未扣台股假日）' : ''}，+34 個交易日約 ${fib.d34.t}${fib.d34.est ? '（估算，只跳週末、未扣台股假日）' : ''}。時間到不代表一定轉折。</p></div>
 <form class="form" id="patForm"><div class="g3">
-<label>左肩價位<input id="patLeft" type="text" inputmode="decimal" value="${esc(pat.left)}" placeholder="自己判斷的價位"></label>
-<label>頭部價位<input id="patHead" type="text" inputmode="decimal" value="${esc(pat.head)}" placeholder="自己判斷的價位"></label>
-<label>頸線價位<input id="patNeck" type="text" inputmode="decimal" value="${esc(pat.neck)}" placeholder="自己判斷的價位"></label>
+<label>左肩（手動覆寫，空白＝自動${left ? ' ' + n(left) : ''}）<input id="patLeft" type="text" inputmode="decimal" value="${esc(pat.left)}" placeholder="${left ? '自動 ' + Math.round(left) : '無自動值'}"></label>
+<label>頭部（手動覆寫，空白＝自動${head ? ' ' + n(head) : ''}）<input id="patHead" type="text" inputmode="decimal" value="${esc(pat.head)}" placeholder="${head ? '自動 ' + Math.round(head) : '無自動值'}"></label>
+<label>頸線（手動覆寫，空白＝自動${neck ? ' ' + n(neck) : ''}）<input id="patNeck" type="text" inputmode="decimal" value="${esc(pat.neck)}" placeholder="${neck ? '自動 ' + Math.round(neck) : '無自動值'}"></label>
 </div><div class="g3">
 <label>費氏起算日<input id="patFib" type="date" max="${L.t}" value="${esc(pat.fibStart || fib.start)}"></label>
 </div>
-<div class="seg"><button type="submit" class="pri">儲存價位</button><button type="button" id="patClear">清除價位</button><span class="muted">存在這台裝置；雲帶、50/200 日線與關鍵價位畫在日 K 圖上（切到「日」看），開關在上方。</span></div></form>
+<div class="seg"><button type="submit" class="pri">儲存手動覆寫</button><button type="button" id="patClear">回復自動判斷</button><span class="muted">不用自己判斷：欄位留空就用自動值，填了以手動為準；按「回復自動判斷」清掉手動值。關鍵價位畫在日 K 圖上，開關在上方。</span></div></form>
 <ul class="cmp-why">
 <li><b>50/200 日線：</b>50 日線由上往下穿過 200 日線叫死亡交叉，反過來叫黃金交叉；這是落後指標，交叉出現時趨勢通常已經走一段。</li>
 <li><b>一目均衡雲帶：</b>價格在雲帶上方偏強、下方偏弱、裡面是盤整區；雲帶本身常被當成支撐／壓力區（轉換線 9、基準線 26、先行帶 52）。</li>
@@ -333,7 +492,7 @@ ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cl
     const order = on.slice().sort((a, b) => a - b).map(lastMA);
     const bull = order.length > 1 && order.every((v, i) => !i || order[i - 1] >= v), bear = order.length > 1 && order.every((v, i) => !i || order[i - 1] <= v);
 
-    el.innerHTML = head() + `
+    el.innerHTML = head(ind) + `
 <section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
 <p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
 <div class="chart" id="kc2"></div><p class="kinfo" id="kinfo2">在圖上滑動或點一下，看那根 K 棒的開高低收和均線。</p>
@@ -354,8 +513,12 @@ ${channelSection(ind)}
     bind(el);
     Store.load('plans').then(plans => draw($('kc2'), k, s0, mas, cost, plans.filter(p => p.show), ind)).catch(() => draw($('kc2'), k, s0, mas, cost, [], ind));
   }
-  function head() {
+  function head(ind) {
     const needM = !['D', 'W', 'M'].includes(st.tf);
+    const eff = ind ? effLevels(ind) : null, auto = eff?.auto;
+    const autoTxt = auto
+      ? `自動判斷：最近壓力 <b>${auto.resistance ? n(auto.resistance.p) : '—'}</b>${auto.resistance ? `（${auto.resistance.label}，${auto.resistance.basis}）` : ''}；最近支撐 <b>${auto.support ? n(auto.support.p) : '—'}</b>${auto.support ? `（${auto.support.label}，${auto.support.basis}）` : ''}；頸線候選 <b>${eff.neck ? n(eff.neck) : '—'}</b>（${eff.src.neck}${auto.neckCand ? '，' + auto.neckCand.basis : ''}）${auto.pattern ? `；${auto.pattern.kind}` : '；目前無明確頭肩／雙頂雙底型態'}。${pat.levels ? '圖上虛線顯示中' : '關鍵價位開關關閉中，開啟上方「關鍵價位」看虛線'}，完整清單在下方型態指標區。`
+      : '自動判斷載入中…';
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
@@ -369,10 +532,12 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
 <div class="seg" style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#211a1c">
-<span style="font-weight:700">關鍵價位</span>
-<label>頸線 <input id="quickNeck" type="text" inputmode="decimal" placeholder="例如 39300" value="${esc(cleanPrice(pat.neck))}" style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"></label>
-<button data-quick-neck class="pri">畫上圖</button>
-<span class="muted">${patLevels().neck ? `已設定頸線 ${n(patLevels().neck)}，${pat.levels ? '圖上虛線顯示中' : '但開關關閉中，按「畫上圖」開啟'}` : '尚未設定價位，所以只按開關圖上不會有線；輸入頸線按「畫上圖」，左肩／頭部在下方型態指標區填'}</span></div>
+<span style="font-weight:700">關鍵價位（自動判斷）</span>
+<span class="muted">${autoTxt}</span>
+<label>手動覆寫頸線 <input id="quickNeck" type="text" inputmode="decimal" placeholder="${eff?.neck ? '自動 ' + Math.round(eff.neck) : '例如 39300'}" value="${esc(cleanPrice(pat.neck))}" style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"></label>
+<button data-quick-neck class="pri">手動覆寫</button>
+${pat.left || pat.head || pat.neck ? '<button data-auto-reset>回復自動判斷</button>' : ''}
+<span class="muted">不用自己判斷，留空就是自動；想改再填，填了以手動為準。</span></div>
 <details id="colPanel" ${colOpen ? 'open' : ''} style="margin:8px 0;border:2px solid var(--yel);border-radius:10px;background:#241d12;padding:0 10px 10px">
 <summary style="cursor:pointer;padding:12px 2px;font-size:16px;font-weight:700">指標顏色（點色塊改色）<span style="margin-left:8px;vertical-align:middle">${['ma5', 'ma10', 'ma20', 'ma60', 'bbUpper', 'chanDown', 'up', 'down'].map(k => `<span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${COL[k]};margin-right:3px"></span>`).join('')}</span></summary>
 <p class="muted" style="margin:0 0 8px">每個指標預設顏色都不同。點任一色塊選新顏色，圖上即時變色，自動存在這台裝置。</p>
@@ -417,7 +582,9 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       if (pat.left || pat.head || pat.neck) pat.levels = true;   // 存了價位就自動開啟顯示，避免存了卻看不到
       sv('txo.pattern.v1', pat); render(el);
     };
-    el.querySelector('#patClear')?.addEventListener('click', () => { pat.left = pat.head = pat.neck = pat.fibStart = ''; sv('txo.pattern.v1', pat); render(el) });
+    const autoReset = () => { pat.left = pat.head = pat.neck = ''; pat.levels = true; sv('txo.pattern.v1', pat); render(el) };
+    el.querySelector('#patClear')?.addEventListener('click', autoReset);
+    el.querySelector('[data-auto-reset]')?.addEventListener('click', autoReset);
     el.querySelector('[data-bb-on]')?.addEventListener('click', () => { bb.on = !bb.on; sv('txo.bollinger.v1', bb); render(el) });
     const bf = el.querySelector('#bbForm');
     if (bf) bf.onsubmit = e => {
@@ -457,9 +624,13 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const seg = a => a.slice(s0, s0 + k.length);
     // 型態指標只畫在日 K（數值以台指期日 K 計算，其他週期不硬套）
     const showPat = st.tf === 'D' && ind;
-    const lv = patLevels();
+    const lv = showPat ? effLevels(ind) : patLevels();
     const patLines = showPat && pat.levels
-      ? [[lv.neck, COL.neck, '頸線'], [lv.head, COL.head, '頭部'], [lv.left, COL.left, '左肩'], [lv.target, COL.target, '測量目標']].filter(([v]) => v)
+      ? [[lv.neck, COL.neck, lv.src.neck === '自動判斷' ? '頸線候選（自動）' : '頸線'],
+         [lv.head, COL.head, '頭部'], [lv.left, COL.left, '左肩'], [lv.target, COL.target, '測量目標'],
+         [lv.auto?.resistance?.p, COL.head, '自動壓力'], [lv.auto?.support?.p, COL.left, '自動支撐']]
+          .filter(([v]) => v)
+          .filter(([v], idx, arr) => arr.findIndex(([x]) => Math.abs(x - v) / v < 0.0035) === idx)
       : [];
     const lines = [...plans.flatMap(p => [p.entry, p.stop, p.target]).filter(Boolean), ...patLines.map(([v]) => v)];
     const shown = [...st.ma.map(p => seg(mas[p])), ...(st.cost ? [seg(cost)] : []),
@@ -660,12 +831,12 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>左肩／頭部／頸線</b>要自己判斷填入，系統不自動認定頭肩頂；填好會算距頸線、標準測量目標（頸線 −（頭部 − 頸線））與失效條件（突破站穩頭部）。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。只是參考價位，不是買賣建議。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）常是大行情前的壓縮，方向等突破確認；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
-    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與可自訂的關鍵價位（左肩／頭部／頸線），在圖下方「型態指標」區看數值與填價位。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
+    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
