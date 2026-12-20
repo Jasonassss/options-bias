@@ -19,7 +19,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-chip-table"
+BACKEND_BUILD = "2026-12-20-chip-alerts-backend"
 import json
 import os
 import re
@@ -30,6 +30,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
                              chain_root, merge_live_chain, option_code)
+from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
 
@@ -42,7 +43,7 @@ TW = dt.timezone(dt.timedelta(hours=8))
 def load_config(path):
     cfg = {"host": "127.0.0.1", "port": 8765, "token": "", "mode": "capital",
            "capital_id": "", "capital_password": "", "tx_code": "TX00",
-           "mtx_code": "MTX00", "tmf_code": "TM0000",
+           "mtx_code": "MTX00", "tmf_code": "TM0000", "chip_alerts": True,
            "option_code_template": "{root}{strike}{month_code}{year_digit}"}
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
@@ -73,6 +74,9 @@ class Backend:
             history_path=os.path.join(HERE, "data", "tail_history.json"),
             demo=cfg.get("mode") == "mock")
         self.store.listener = self.opflow.observe
+        self.chip_alerts = ChipAlertMonitor(
+            log_path=os.path.join(HERE, "data", "chip_alert_log.jsonl"),
+            enabled=bool(cfg.get("chip_alerts", True)))
 
     def eod_chain(self):
         return read_json(os.path.join(DOCS, "data", "chain.json"), {"rows": []})
@@ -91,6 +95,23 @@ class Backend:
                 option_code(root, r["k"], expiry, side, self.template)
                 for r in chain.get("rows", []) for side in ("c", "p")]
             CapitalAdapter(self.store, self.cfg, codes).start()
+        self._start_chip_alert_thread()
+
+    def _start_chip_alert_thread(self):
+        """後端盤中監控籌碼條件：頁面沒開也跳 Windows 通知＋聲音。"""
+        import threading
+        import time as _time
+
+        def loop():
+            while True:
+                _time.sleep(5)
+                try:
+                    if self.cfg.get("mode") == "capital" and self.store.status.get("state") != "subscribed":
+                        continue
+                    self.chip_alerts.evaluate(self.chain())
+                except Exception:  # noqa: BLE001
+                    pass
+        threading.Thread(target=loop, daemon=True, name="chip-alerts").start()
 
     def chain(self):
         out = merge_live_chain(self.eod_chain(), self.store, self.template,
@@ -145,7 +166,7 @@ def make_handler(backend):
         def _cors(self):
             self.send_header("Access-Control-Allow-Origin", "*")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, PUT, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS")
 
         def _json(self, obj, code=200):
             body = json.dumps(obj, ensure_ascii=False).encode()
@@ -203,6 +224,11 @@ def make_handler(backend):
                     "putcheck": limit_down_puts(backend.chain(), txq.get("ref")),
                     "backend_status": dict(backend.store.status),
                     "demo": backend.cfg.get("mode") == "mock"})
+            if path == "/api/chip-alerts":
+                return self._json({"enabled": backend.chip_alerts.enabled,
+                                   "last": backend.chip_alerts.last,
+                                   "note": "後端監控，頁面沒開也跳 Windows 通知＋聲音；"
+                                           "電腦關機/後端沒開就不會響，手機推播目前做不到"})
             if path == "/api/quote":
                 return self._json({"quotes": backend.store.snapshot(),
                                    "status": backend.store.status})
@@ -225,6 +251,22 @@ def make_handler(backend):
             if path.startswith("/api/"):
                 return self._json({"error": "not found"}, 404)
             return super().do_GET()
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            if path != "/api/chip-alerts":
+                return self._json({"error": "not found"}, 404)
+            if not self._authed():
+                return self._json({"error": "unauthorized"}, 401)
+            try:
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            except Exception:  # noqa: BLE001
+                return self._json({"error": "body 必須是 JSON"}, 400)
+            if "enabled" in body:
+                backend.chip_alerts.enabled = bool(body["enabled"])
+            if body.get("test"):
+                backend.chip_alerts.test_notify()
+            return self._json({"ok": True, "enabled": backend.chip_alerts.enabled})
 
         def do_PUT(self):
             path = urlparse(self.path).path
