@@ -390,8 +390,14 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
 
   /* ================= ⑤ 我的帳戶 ================= */
   async function account(el) {
-    if (!S.account) await loadAccount();
+    await loadAccount();
     const a = S.account; if (!a) { el.innerHTML = '<p class="empty">沒有帳戶資料</p>'; return }
+    if (!a.demo && (a.available || a.state)) {  // 群益真實帳戶（只讀）
+      el.innerHTML = `<section class="hero"><h1>我的帳戶（群益只讀）</h1><p>權益數、保證金與未平倉部位，資料只在本機後端與這個瀏覽器顯示，不上傳、不下單。</p></section>
+<section class="sec">${realAccountHTML(a)}</section>
+<p class="muted">每 30 秒由後端自動重新查詢。讀不到時多半是憑證未安裝/未驗證，照上方提示裝好群益 WebCA 憑證後重開後端。</p>`;
+      return;
+    }
     const pos = a.positions || [], st = a.settled || [], sk = a.stocks || [], ln = a.loans || [];
     const upnl = p => (p.last - p.avg) * (p.side === '多' ? 1 : -1) * p.qty * p.mult;
     const rp = t => (t.close - t.open) * (t.side === '多' ? 1 : -1) * t.qty * t.mult;
@@ -410,7 +416,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
   Object.assign(X, {
     'a-eq': ['權益數', '<p>期貨帳戶現在的總價值＝存進去的錢＋已實現損益＋未平倉部位的漲跌。</p><p>今日損益是今天這些變動的合計。</p>'],
     'a-mg': ['保證金', '<p>下期貨、賣選擇權要先押在帳戶裡的錢。</p><ul><li>已用保證金：目前部位押住的金額。</li><li>可用保證金：還能拿來開新部位的錢。</li><li>如果虧損讓權益數掉到「維持保證金」以下，券商會要求補錢（追繳）。</li></ul>'],
-    'page-account': ['我的帳戶怎麼看', '<ul><li>權益數、保證金：期貨帳戶的健康狀況。</li><li>未平倉部位：手上還抱著的單，以及現在賺賠多少。</li><li>沖銷紀錄：已經平倉的單和實際損益。</li><li>股票庫存、貸款：證券帳戶的部分。</li><li>串上券商 API 之前，這裡顯示的是示範資料。</li></ul>'],
+    'page-account': ['我的帳戶怎麼看', '<ul><li>權益數、保證金：期貨帳戶的健康狀況。</li><li>未平倉部位：手上還抱著的單，以及現在賺賠多少。</li><li>沖銷紀錄：已經平倉的單和實際損益。</li><li>股票庫存、貸款：證券帳戶的部分。</li><li>群益連上後顯示真實權益/保證金/部位（只讀）；讀不到會提示憑證問題。</li></ul>'],
   });
 
   // T 字報價的「用這個履約價下模擬單」

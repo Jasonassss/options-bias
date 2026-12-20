@@ -112,6 +112,23 @@ async function loadMarket() {
 async function loadAccount() {
   try { S.account = await getJSON(apiBase() + '/api/account') }
   catch (e) { S.account = S.market?.account ? { ...S.market.account, demo: true, source: '示範資料' } : null }
+  return S.account;
+}
+// 真實帳戶（群益只讀）摘要 HTML：每日決策與我的帳戶共用；憑證問題明示，不假裝讀到
+function realAccountHTML(a) {
+  if (!a) return '<p class="muted">尚未連上本機後端，讀不到真實帳戶。後端開好、群益連上後自動顯示（只讀，不下單）。</p>';
+  if (!a.available) return `<p class="banner">真實帳戶尚未讀到：${esc(a.detail || a.state || '未知狀態')}</p>`;
+  const r = a.rights || {}, pos = a.positions || [];
+  const use = r.initial_margin && r.equity ? r.initial_margin / r.equity * 100 : null;
+  return `<p>帳號 ${esc(a.account_masked || '')}・更新 ${esc((a.updated_at || '').slice(11, 19))}・只讀顯示，資料只在本機</p>
+<div class="kpis">
+<div class="kpi"><span>權益數</span><b style="font-size:22px">${n(r.equity)}</b><small>帳戶現在值多少</small></div>
+<div class="kpi"><span>浮動損益</span><b style="font-size:22px" class="${cls(r.floating_pnl)}">${s(r.floating_pnl)}</b><small>未平倉漲跌</small></div>
+<div class="kpi"><span>可用保證金</span><b style="font-size:22px">${n(r.available ?? r.excess_margin)}</b><small>足額可用／超額</small></div>
+<div class="kpi"><span>原始保證金</span><b style="font-size:22px">${n(r.initial_margin)}</b><small>${use == null ? '' : '佔權益 ' + n(use, 0) + '%'}${r.maintenance_rate != null ? '・維持率 ' + n(r.maintenance_rate, 1) + '%' : ''}</small></div>
+</div>
+${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th><th>方向</th><th>口數</th><th>當沖口數</th><th>平均成本</th></tr></thead><tbody>${pos.map(p => `<tr><td class="tl">${esc(p.name)}</td><td>${esc(p.side)}</td><td>${n(p.qty)}</td><td>${n(p.daytrade_qty)}</td><td>${n(p.avg, 1)}</td></tr>`).join('')}</tbody></table></div>`
+  : '<p class="muted">目前沒有未平倉部位。</p>'}`;
 }
 
 async function connect() {
@@ -164,12 +181,97 @@ function loop() {
         } catch (e) { S.err++; if (S.err > 2 || S.src === 'demo') S.mode = 'err'; if (S.src === 'demo') simTick() }
       }
       liveBar();
+      Alerts.check();
       renderAll();
     }
     loop();
   }, Math.max(500, +S.cfg.ms || 1500));
 }
 setInterval(() => { if (!document.hidden && S.market?.live) loadMarket() }, 5 * 60 * 1000);
+
+/* ---------- 盤中警示：即時價穿越關鍵位（聲音＋畫面，同觸發不重複轟炸） ----------
+   價位：39,300 固定關鍵位、自動關鍵價位最近壓力/支撐、通道上下軌、
+   劇本觸發/失效價。只在群益即時報價時觸發；穿越才響，同一價位同方向
+   30 分鐘內不重複，且價格離開價位 0.15% 後才重新武裝。開關在連線設定。 */
+const Alerts = {
+  levels: [], at: 0, prev: null, fired: {},
+  enabled: () => S.cfg.alerts !== false,
+  refreshLevels() {
+    if (Date.now() - this.at < 5 * 60 * 1000 && this.levels.length) return;
+    const k = S.market?.kline; if (!k?.length) return;
+    const bars = k.map(b => ({ t: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }));
+    const out = [{ p: 39300, label: '關鍵價位 39,300' }];
+    try {
+      const pat = window.__txoPattern;
+      if (pat && bars.length >= 90) {
+        const ind = pat.indicators(bars), auto = pat.autoLevels(ind);
+        if (auto?.resistance) out.push({ p: auto.resistance.p, label: `自動壓力（${auto.resistance.label}）` });
+        if (auto?.support) out.push({ p: auto.support.p, label: `自動支撐（${auto.support.label}）` });
+        const ch = pat.autoChannel(bars), at = pat.channelAt(bars, ch, bars.length - 1);
+        out.push({ p: at.upper, label: '通道上軌' }, { p: at.lower, label: '通道下軌' });
+        const scen = pat.scenarioInfo(bars, S.chain?.underlying?.price);
+        for (const sc of scen?.scenarios || []) {
+          if (sc.trigger) out.push({ p: sc.trigger, label: `劇本「${sc.name}」觸發` });
+          if (sc.invalid) out.push({ p: sc.invalid, label: `劇本「${sc.name}」失效` });
+        }
+      }
+    } catch (e) {}
+    // 太接近的價位合併標籤，避免同一位置響好幾次
+    const merged = [];
+    for (const lv of out.filter(x => x.p > 0).sort((a, b) => a.p - b.p)) {
+      const near = merged.find(x => Math.abs(x.p - lv.p) / lv.p < 0.0015);
+      if (near) { if (!near.label.includes(lv.label)) near.label += '／' + lv.label }
+      else merged.push({ ...lv });
+    }
+    this.levels = merged; this.at = Date.now();
+  },
+  beep(up) {
+    try {
+      const ctx = this._ctx ||= new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      [0, 220].forEach((d, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = up ? 880 + i * 220 : 660 - i * 110;
+        g.gain.setValueAtTime(0.18, ctx.currentTime + d / 1000);
+        g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + d / 1000 + 0.35);
+        o.connect(g).connect(ctx.destination);
+        o.start(ctx.currentTime + d / 1000); o.stop(ctx.currentTime + d / 1000 + 0.4);
+      });
+    } catch (e) {}
+  },
+  banner(text, up) {
+    let el = $('alertBanner');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'alertBanner';
+      el.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:20;padding:12px 18px;border-radius:12px;font-size:17px;font-weight:700;color:#fff;box-shadow:0 4px 24px rgba(0,0,0,.5);max-width:92vw;text-align:center;cursor:pointer';
+      el.onclick = () => el.remove();
+      document.body.appendChild(el);
+    }
+    el.style.background = up ? '#c62828' : '#1b7a43';
+    el.textContent = text + '（點一下關閉）';
+    clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 30000);
+    try { if (Notification?.permission === 'granted') new Notification('options-bias 盤中警示', { body: text }) } catch (e) {}
+  },
+  check() {
+    if (!this.enabled() || S.src !== 'live' || S.chain?.demo) { this.prev = null; return }
+    const px = S.chain?.underlying?.price; if (px == null) return;
+    this.refreshLevels();
+    const prev = this.prev; this.prev = px;
+    if (prev == null || prev === px) return;
+    for (const lv of this.levels) {
+      const up = prev < lv.p && px >= lv.p, down = prev > lv.p && px <= lv.p;
+      const key = Math.round(lv.p) + (up ? 'u' : 'd');
+      // 價格離開價位 0.15% 後重新武裝
+      if (Math.abs(px - lv.p) / lv.p > 0.0015) { delete this.fired[Math.round(lv.p) + 'u']; delete this.fired[Math.round(lv.p) + 'd'] }
+      if (!up && !down) continue;
+      if (this.fired[key] && Date.now() - this.fired[key] < 30 * 60 * 1000) continue;
+      this.fired[key] = Date.now();
+      const text = `⚠️ 台指期 ${up ? '突破' : '跌破'} ${lv.label} ${n(lv.p)}，現價 ${n(px)}`;
+      this.beep(up); this.banner(text, up); toast(text);
+    }
+  },
+};
+
 
 /* ---------- 交易計畫、模擬單：有後端就存後端（電腦手機同步），沒有就存在這台裝置 ---------- */
 const Store = {

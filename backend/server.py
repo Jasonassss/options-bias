@@ -19,7 +19,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-20-diag2"
+BACKEND_BUILD = "2026-12-20-account-alerts"
 import json
 import os
 import re
@@ -186,7 +186,14 @@ def make_handler(backend):
                 m = read_json(os.path.join(DOCS, "data", "market.json"), {})
                 return self._json({"vix": m.get("vix", [])})
             if path == "/api/account":
-                return self._json({"error": "帳戶查詢未啟用（只讀行情，不下單）"}, 404)
+                # 只讀帳戶快照（權益/保證金/部位）：只在本機後端記憶體，
+                # 給使用者自己的瀏覽器；不寫檔、不上傳。需 token（若有設）。
+                out = dict(backend.store.account)
+                out["backend_status"] = dict(backend.store.status)
+                if backend.cfg.get("mode") == "mock":
+                    out.update(available=False, state="mock",
+                               detail="示範模式不查真實帳戶；切回 capital 模式並連上群益後顯示")
+                return self._json(out)
             m = re.fullmatch(r"/api/store/([a-z0-9_-]+)", path)
             if m:
                 data = read_json(os.path.join(HERE, "data", m.group(1) + ".json"), [])
