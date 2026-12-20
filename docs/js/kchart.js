@@ -2,21 +2,46 @@
    ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、可自訂關鍵價位與費氏時間窗） */
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
-  const MAS = [[5, '#f5c518'], [10, '#ff8a3d'], [20, '#6c9cff'], [60, '#c77dff'], [120, '#35c3d0'], [240, '#e6e6e6']];
-  const COST_COL = '#ff6fb5';
+  const MAS = [5, 10, 20, 60, 120, 240];
+  // 每個指標的顏色都可自訂，存在這台裝置；預設維持原本配色
+  const COL_DEF = {
+    ma5: '#f5c518', ma10: '#ff8a3d', ma20: '#6c9cff', ma60: '#c77dff', ma120: '#35c3d0', ma240: '#e6e6e6',
+    cost: '#ff6fb5', ma50: '#ff6b6b', ma200: '#4dd0e1',
+    cloudUp: '#ff4d4f', cloudDown: '#35d07f', spanA: '#ff8a8b', spanB: '#6fe3a5',
+    kdK: '#f5c518', kdD: '#6c9cff',
+    bbUpper: '#e040fb', bbMid: '#e040fb', bbLower: '#e040fb',
+    chanUp: '#ff8a3d', chanDown: '#6c9cff', chanMid: '#9aa0a6',
+    neck: '#f5c518', head: '#ff8a3d', left: '#c77dff', target: '#35d07f', fib: '#35c3d0',
+    planEntry: '#f5c518', planStop: '#9aa0a6', planTarget: '#ff8a3d',
+    up: '#ff4d4f', down: '#35d07f',
+  };
+  const COL_ITEMS = [
+    ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
+    ['ma120', '120 均線'], ['ma240', '240 均線'], ['cost', '20 成本線'],
+    ['ma50', '50 日線'], ['ma200', '200 日線'],
+    ['cloudUp', '雲帶填色（偏多）'], ['cloudDown', '雲帶填色（偏空）'],
+    ['spanA', '先行帶 A'], ['spanB', '先行帶 B'],
+    ['kdK', 'KD 的 K'], ['kdD', 'KD 的 D'],
+    ['bbUpper', '布林上軌'], ['bbMid', '布林中軌'], ['bbLower', '布林下軌'],
+    ['chanUp', '上升通道'], ['chanDown', '下降通道'], ['chanMid', '通道中線'],
+    ['neck', '頸線'], ['head', '頭部'], ['left', '左肩'], ['target', '測量目標'],
+    ['fib', '費氏時間窗'], ['planEntry', '計畫進場'], ['planStop', '計畫停損'],
+    ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'],
+  ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
   const sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
+  let COL = { ...COL_DEF };
+  for (const [k, v] of Object.entries(ld('txo.colors.v1', {})))
+    if (k in COL_DEF && /^#[0-9a-f]{6}$/i.test(v)) COL[k] = v;
+  let colOpen = false;
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
   let pat = Object.assign({ cloud: true, ma50200: true, levels: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
   // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
   let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
-  const CHAN_COL = { up: '#ff8a3d', down: '#6c9cff', mid: '#9aa0a6' };
-  const PAT_COL = { ma50: '#ff6b6b', ma200: '#4dd0e1', neck: '#f5c518', head: '#ff8a3d', left: '#c77dff', target: '#35d07f' };
   // 布林通道：中軌＝N 日 SMA，上下軌＝中軌 ± 倍數 × N 日收盤標準差（母體標準差，看盤軟體慣例）
   let bb = Object.assign({ on: true, period: 20, mult: 2 }, ld('txo.bollinger.v1', {}));
-  const BB_COL = '#e040fb';
   const cacheD = { d: null, m5: null, loading: {} };
 
   async function load(kind) {
@@ -294,7 +319,7 @@ ${kpi('k-pattern', '一目均衡雲帶', `${n(bot)}–${n(top)}`, `價格在${cl
     if (!all.length) {
       el.innerHTML = head() + `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`; bind(el); return;
     }
-    const C = all.map(b => b.c), mas = {}; for (const [p] of MAS) mas[p] = Calc.sma(C, p);
+    const C = all.map(b => b.c), mas = {}; for (const p of MAS) mas[p] = Calc.sma(C, p);
     const cost = Calc.vwap(all, 20);
     const maxOff = Math.max(0, all.length - st.n); st.off = Math.min(st.off, maxOff);
     const e = all.length - st.off, s0 = Math.max(0, e - st.n), k = all.slice(s0, e), L = all[all.length - 1];
@@ -321,7 +346,7 @@ ${channelSection(ind)}
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
 <li>價格在均線上面＝這段期間買的人大多賺錢；短天期均線由下往上穿過長天期叫<b>黃金交叉</b>，反過來叫<b>死亡交叉</b>。</li>
 <li>均線由短到長、由上往下排（5 &gt; 10 &gt; 20 &gt; 60…）叫<b>多頭排列</b>，趨勢向上；反過來是<b>空頭排列</b>。</li>
-<li><b>20 成本（粉紅線）</b>：最近 20 根 K 棒「每根的平均價 × 成交量」加總再除以總量，也就是用成交量加權的平均價（VWAP），可以想成<b>這段期間進場的人平均買在哪</b>。和 20 均線的差別是：均線每根一樣重，成本線<b>量大的那幾根算比較重</b>，所以更接近真實的平均持有成本。現價在成本上面，賣壓通常較小；跌破成本，反彈到成本附近常有解套賣壓。</li>
+<li><b>20 成本線</b>：最近 20 根 K 棒「每根的平均價 × 成交量」加總再除以總量，也就是用成交量加權的平均價（VWAP），可以想成<b>這段期間進場的人平均買在哪</b>。和 20 均線的差別是：均線每根一樣重，成本線<b>量大的那幾根算比較重</b>，所以更接近真實的平均持有成本。現價在成本上面，賣壓通常較小；跌破成本，反彈到成本附近常有解套賣壓。</li>
 </ul></section>${srcNote()}`;
     bind(el);
     Store.load('plans').then(plans => draw($('kc2'), k, s0, mas, cost, plans.filter(p => p.show), ind)).catch(() => draw($('kc2'), k, s0, mas, cost, [], ind));
@@ -331,15 +356,22 @@ ${channelSection(ind)}
     return `<div class="seg">${TF.map(([v, t]) => `<button data-tf="${v}" class="${v === st.tf ? 'on' : ''}">${t}</button>`).join('')}
 ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.night ? '顯示中' : '不顯示'}</button>` : ''}</div>
 <div class="seg"><span class="muted">顯示</span>${[60, 120, 240].map(v => `<button data-kn="${v}" class="${v === st.n ? 'on' : ''}">${v} 根</button>`).join('')}</div>
-<div class="seg"><span class="muted">均線</span>${MAS.map(([p, c]) => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${c}">${p}</button>`).join('')}
-<button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COST_COL}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button></div>
+<div class="seg"><span class="muted">均線</span>${MAS.map(p => `<button data-ma="${p}" class="${st.ma.includes(p) ? 'on' : ''}" style="border-left:4px solid ${COL['ma' + p]}">${p}</button>`).join('')}
+<button data-cost class="${st.cost ? 'on' : ''}" style="border-left:4px solid ${COL.cost}">20 成本</button><button data-x="k-cost2" aria-label="成本線說明">？</button></div>
 <div class="seg"><span class="muted">型態指標（日 K）</span>
-<button data-pat="cloud" class="${pat.cloud ? 'on' : ''}">一目均衡雲帶</button>
-<button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.ma50}">50/200 日線</button>
-<button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.neck}">關鍵價位</button>
-<button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${BB_COL}">布林通道</button>
-<button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${CHAN_COL.down}">上升／下降通道</button>
-<button data-x="k-pattern" aria-label="型態指標說明">？</button></div>`;
+<button data-pat="cloud" class="${pat.cloud ? 'on' : ''}" style="border-left:4px solid ${COL.spanA}">一目均衡雲帶</button>
+<button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${COL.ma50}">50/200 日線</button>
+<button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${COL.neck}">關鍵價位</button>
+<button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
+<button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
+<button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
+<details id="colPanel" ${colOpen ? 'open' : ''} style="margin:6px 0">
+<summary style="cursor:pointer;padding:6px 2px">指標顏色（點開改色，自動儲存）</summary>
+<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:8px 0">
+${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8px;background:#2a2124;border:1px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13px;min-height:40px"><input type="color" data-col="${k}" value="${COL[k]}" style="width:36px;height:28px;padding:0;border:none;background:none;flex:none">${t}</label>`).join('')}
+</div>
+<div class="seg"><button data-col-reset>回復預設顏色</button><span class="muted">改了即時重繪，存在這台裝置，下次開啟保留。</span></div>
+</details>`;
   }
   function bind(el) {
     const re = () => { sv('txo.k2', st); render(el) };
@@ -349,6 +381,17 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     el.querySelector('[data-cost]')?.addEventListener('click', () => { st.cost = !st.cost; re() });
     el.querySelector('[data-night]')?.addEventListener('click', () => { st.night = !st.night; st.off = 0; re() });
     el.querySelectorAll('[data-pat]').forEach(b => b.onclick = () => { pat[b.dataset.pat] = !pat[b.dataset.pat]; sv('txo.pattern.v1', pat); render(el) });
+    el.querySelector('#colPanel')?.addEventListener('toggle', e => { colOpen = e.target.open });
+    el.querySelectorAll('[data-col]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        COL[inp.dataset.col] = inp.value; sv('txo.colors.v1', COL);
+        if (drawCtx) draw(drawCtx.box, drawCtx.k, drawCtx.s0, drawCtx.mas, drawCtx.cost, drawCtx.plans, drawCtx.ind);
+      });
+      inp.addEventListener('change', () => render(el));   // 選完色重繪按鈕邊框與文字顏色
+    });
+    el.querySelector('[data-col-reset]')?.addEventListener('click', () => {
+      COL = { ...COL_DEF }; sv('txo.colors.v1', COL); colOpen = true; render(el);
+    });
     const pf = el.querySelector('#patForm');
     if (pf) pf.onsubmit = e => {
       e.preventDefault();
@@ -398,7 +441,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     const showPat = st.tf === 'D' && ind;
     const lv = patLevels();
     const patLines = showPat && pat.levels
-      ? [[lv.neck, PAT_COL.neck, '頸線'], [lv.head, PAT_COL.head, '頭部'], [lv.left, PAT_COL.left, '左肩'], [lv.target, PAT_COL.target, '測量目標']].filter(([v]) => v)
+      ? [[lv.neck, COL.neck, '頸線'], [lv.head, COL.head, '頭部'], [lv.left, COL.left, '左肩'], [lv.target, COL.target, '測量目標']].filter(([v]) => v)
       : [];
     const lines = [...plans.flatMap(p => [p.entry, p.stop, p.target]).filter(Boolean), ...patLines.map(([v]) => v)];
     const shown = [...st.ma.map(p => seg(mas[p])), ...(st.cost ? [seg(cost)] : []),
@@ -423,7 +466,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     // 換日（分 K）或換年（日 K 以上）畫淡淡的分隔線
     k.forEach((b, i) => { if (i && (st.tf.match(/\d/) ? b.t.slice(0, 10) !== k[i - 1].t.slice(0, 10) && !b.night : b.t.slice(0, 4) !== k[i - 1].t.slice(0, 4))) g += `<line x1="${i * bw}" x2="${i * bw}" y1="${padT}" y2="${H + VH}" stroke="#ffffff18"/>` });
     k.forEach((b, i) => {
-      const up = b.c >= b.o, col = up ? '#ff4d4f' : '#35d07f', w = Math.max(1, bw * .65);
+      const up = b.c >= b.o, col = up ? COL.up : COL.down, w = Math.max(1, bw * .65);
       g += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(b.h)}" y2="${y(b.l)}" stroke="${col}"/><rect x="${x(i) - w / 2}" y="${y(Math.max(b.o, b.c))}" width="${w}" height="${Math.max(1, Math.abs(y(b.o) - y(b.c)))}" fill="${col}"/>`;
       g += `<rect x="${x(i) - w / 2}" y="${vy(b.v)}" width="${w}" height="${H + VH - vy(b.v)}" fill="${col}" opacity=".45"/>`;
     });
@@ -442,7 +485,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
           const upCloud = A[run[0]] >= B[run[0]];
           const pts = [...run.map(i => `${x(i).toFixed(1)},${y(A[i]).toFixed(1)}`),
             ...run.slice().reverse().map(i => `${x(i).toFixed(1)},${y(B[i]).toFixed(1)}`)].join(' ');
-          g += `<polygon clip-path="url(#kclip)" points="${pts}" fill="${upCloud ? '#ff4d4f' : '#35d07f'}" opacity=".13"/>`;
+          g += `<polygon clip-path="url(#kclip)" points="${pts}" fill="${upCloud ? COL.cloudUp : COL.cloudDown}" opacity=".13"/>`;
         }
         run = [];
       };
@@ -452,11 +495,11 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
         run.push(i);
       });
       flush();
-      g += path(A, '#ff8a8b', 1, 'opacity=".55"') + path(B, '#6fe3a5', 1, 'opacity=".55"');
+      g += path(A, COL.spanA, 1, 'opacity=".55"') + path(B, COL.spanB, 1, 'opacity=".55"');
     }
-    for (const [p, c] of MAS) if (st.ma.includes(p)) g += path(seg(mas[p]), c);
-    if (st.cost) g += path(seg(cost), COST_COL, 1.8, 'stroke-dasharray="6 3"');
-    if (showPat && pat.ma50200) g += path(seg(ind.ma50), PAT_COL.ma50, 1.8) + path(seg(ind.ma200), PAT_COL.ma200, 1.8);
+    for (const p of MAS) if (st.ma.includes(p)) g += path(seg(mas[p]), COL['ma' + p]);
+    if (st.cost) g += path(seg(cost), COL.cost, 1.8, 'stroke-dasharray="6 3"');
+    if (showPat && pat.ma50200) g += path(seg(ind.ma50), COL.ma50, 1.8) + path(seg(ind.ma200), COL.ma200, 1.8);
     if (showPat && bb.on) {
       const U = seg(ind.bb.map(v => v?.upper ?? null)), Md = seg(ind.bb.map(v => v?.mid ?? null)), Lw = seg(ind.bb.map(v => v?.lower ?? null));
       let run = [];
@@ -464,26 +507,37 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
         if (run.length > 1) {
           const pts = [...run.map(i => `${x(i).toFixed(1)},${y(U[i]).toFixed(1)}`),
             ...run.slice().reverse().map(i => `${x(i).toFixed(1)},${y(Lw[i]).toFixed(1)}`)].join(' ');
-          g += `<polygon clip-path="url(#kclip)" points="${pts}" fill="${BB_COL}" opacity=".06"/>`;
+          g += `<polygon clip-path="url(#kclip)" points="${pts}" fill="${COL.bbUpper}" opacity=".06"/>`;
         }
         run = [];
       };
       U.forEach((v, i) => { if (v == null || Lw[i] == null) flushBb(); else run.push(i) });
       flushBb();
-      g += path(U, BB_COL, 1.4) + path(Lw, BB_COL, 1.4) + path(Md, BB_COL, 1.2, 'stroke-dasharray="5 4" opacity=".8"');
+      g += path(U, COL.bbUpper, 1.4) + path(Lw, COL.bbLower, 1.4) + path(Md, COL.bbMid, 1.2, 'stroke-dasharray="5 4" opacity=".8"');
       const lv2 = ind.bb[s0 + k.length - 1];
-      if (lv2) g += `<text x="${x(k.length - 1) - 4}" y="${y(lv2.upper) - 4}" class="ax" text-anchor="end" fill="${BB_COL}">布林上軌 ${n(lv2.upper)}</text>`
-        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${BB_COL}">下軌 ${n(lv2.lower)}</text>`;
+      if (lv2) g += `<text x="${x(k.length - 1) - 4}" y="${y(lv2.upper) - 4}" class="ax" text-anchor="end" fill="${COL.bbUpper}">布林上軌 ${n(lv2.upper)}</text>`
+        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${COL.bbLower}">下軌 ${n(lv2.lower)}</text>`;
     }
     for (const [v, col, t] of patLines) if (v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
-    for (const p of plans) for (const [v, col, t] of [[p.entry, '#f5c518', '進場'], [p.stop, '#9aa0a6', '停損'], [p.target, '#ff8a3d', '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
+    for (const p of plans) for (const [v, col, t] of [[p.entry, COL.planEntry, '進場'], [p.stop, COL.planStop, '停損'], [p.target, COL.planTarget, '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
+    if (showPat && pat.levels) {
+      // 費氏時間窗標記：+21／+34 個交易日畫垂直虛線（未來日期以延伸根數估位置）
+      const fib = fibInfo(ind.bars);
+      for (const [d, t] of [[fib.d21, '費氏+21'], [fib.d34, '費氏+34']]) {
+        let gi = ind.bars.findIndex(b => b.t >= d.t);
+        if (gi < 0) gi = ind.bars.length + Math.round((new Date(d.t) - new Date(ind.bars[ind.bars.length - 1].t)) / 86400000 * 5 / 7);
+        const i = gi - s0;
+        if (i >= 0 && i < k.length + FUT)
+          g += `<line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${H}" stroke="${COL.fib}" stroke-dasharray="3 4" opacity=".8"/><text x="${x(i) + 3}" y="${padT + 11}" class="ax" fill="${COL.fib}">${t}</text>`;
+      }
+    }
     let handles = [];
     if (ch) {
-      const at0 = channelAt(ind.bars, ch, s0), col = at0.slope >= 0 ? CHAN_COL.up : CHAN_COL.down;
+      const at0 = channelAt(ind.bars, ch, s0), col = at0.slope >= 0 ? COL.chanUp : COL.chanDown;
       const rail = key => {
         const pts = [];
         for (let i = 0; i < k.length + FUT; i++) pts.push(`${x(i).toFixed(1)},${y(channelAt(ind.bars, ch, s0 + i)[key]).toFixed(1)}`);
-        return `<polyline clip-path="url(#kclip)" points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="${key === 'mid' ? 1 : 1.8}" ${key === 'mid' ? 'stroke-dasharray="4 4" opacity=".7"' : ''}/>`;
+        return `<polyline clip-path="url(#kclip)" points="${pts.join(' ')}" fill="none" stroke="${key === 'mid' ? COL.chanMid : col}" stroke-width="${key === 'mid' ? 1 : 1.8}" ${key === 'mid' ? 'stroke-dasharray="4 4" opacity=".7"' : ''}/>`;
       };
       // 通道底色
       const topPts = [], botPts = [];
@@ -519,14 +573,14 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
       const r = hit.getBoundingClientRect(), i = Math.max(0, Math.min(k.length - 1, Math.floor((e.clientX - r.left) / (r.width / k.length)))), b = k[i];
       cx.setAttribute('x1', x(i)); cx.setAttribute('x2', x(i)); cx.setAttribute('visibility', 'visible');
       const pc = i ? k[i - 1].c : b.o, gi = s0 + i;
-      const maTxt = MAS.filter(([p]) => st.ma.includes(p) && mas[p][gi] != null).map(([p, c]) => `<span style="color:${c}">MA${p} ${n(mas[p][gi])}</span>`).join('　');
+      const maTxt = MAS.filter(p => st.ma.includes(p) && mas[p][gi] != null).map(p => `<span style="color:${COL['ma' + p]}">MA${p} ${n(mas[p][gi])}</span>`).join('　');
       const patTxt = st.tf === 'D' && ind && ind.ma50[gi] != null
-        ? `<br><span style="color:${PAT_COL.ma50}">50 日線 ${n(ind.ma50[gi])}</span>　<span style="color:${PAT_COL.ma200}">200 日線 ${n(ind.ma200[gi])}</span>`
+        ? `<br><span style="color:${COL.ma50}">50 日線 ${n(ind.ma50[gi])}</span>　<span style="color:${COL.ma200}">200 日線 ${n(ind.ma200[gi])}</span>`
           + (ind.cloudA[gi] != null ? `　雲帶 ${n(Math.min(ind.cloudA[gi], ind.cloudB[gi]))}–${n(Math.max(ind.cloudA[gi], ind.cloudB[gi]))}` : '')
-          + (ind.kd[gi] ? `　KD K ${ind.kd[gi].k.toFixed(1)}／D ${ind.kd[gi].d.toFixed(1)}` : '')
-          + (bb.on && ind.bb[gi] ? `<br><span style="color:${BB_COL}">布林 上 ${n(ind.bb[gi].upper)}／中 ${n(ind.bb[gi].mid)}／下 ${n(ind.bb[gi].lower)}　%B ${ind.bb[gi].pctB.toFixed(2)}　帶寬 ${ind.bb[gi].bandwidth.toFixed(1)}%</span>` : '')
+          + (ind.kd[gi] ? `　<span style="color:${COL.kdK}">KD K ${ind.kd[gi].k.toFixed(1)}</span>／<span style="color:${COL.kdD}">D ${ind.kd[gi].d.toFixed(1)}</span>` : '')
+          + (bb.on && ind.bb[gi] ? `<br><span style="color:${COL.bbUpper}">布林 上 ${n(ind.bb[gi].upper)}／中 ${n(ind.bb[gi].mid)}／下 ${n(ind.bb[gi].lower)}　%B ${ind.bb[gi].pctB.toFixed(2)}　帶寬 ${ind.bb[gi].bandwidth.toFixed(1)}%</span>` : '')
         : '';
-      $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COST_COL}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
+      $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COL.cost}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
     };
     drawCtx = { box, k, s0, mas, cost, plans, ind, bw, lo, hi, H, padT, handles };
     hit.addEventListener('pointermove', e => { if (!dragHandle) show(e) });
@@ -590,6 +644,6 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
     'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>左肩／頭部／頸線</b>要自己判斷填入，系統不自動認定頭肩頂；填好會算距頸線、標準測量目標（頸線 −（頭部 − 頸線））與失效條件（突破站穩頭部）。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）常是大行情前的壓縮，方向等突破確認；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
-    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；粉紅虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與可自訂的關鍵價位（左肩／頭部／頸線），在圖下方「型態指標」區看數值與填價位。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
+    'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與可自訂的關鍵價位（左肩／頭部／頸線），在圖下方「型態指標」區看數值與填價位。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
