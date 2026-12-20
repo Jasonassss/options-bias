@@ -10,7 +10,8 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from capital_adapter import QuoteStore, chain_root, merge_live_chain, option_code  # noqa: E402
+from capital_adapter import (QuoteStore, chain_root, create_skcom_objects,  # noqa: E402
+                             find_skcom_dll, merge_live_chain, option_code)
 import server as srv  # noqa: E402
 from op_flow import OpFlowTracker, classify  # noqa: E402
 import datetime as dt
@@ -35,6 +36,66 @@ class TestCodes(unittest.TestCase):
         self.assertEqual(option_code("TX4", 39000, "2026-12-23", "c"), "TX439000L6")
         self.assertEqual(option_code("TX4", 39000, "2026-12-23", "p"), "TX439000X6")
         self.assertEqual(option_code("TXO", 39000, "2027-01-20", "c"), "TXO39000A7")
+
+
+class TestSkcomCreate(unittest.TestCase):
+    """SKCOM 2.13.59 無 ProgID（實測 WinError -2147221005），
+    必須 GetModule 載入 type library 後以 coclass 建立。"""
+
+    def test_progid_first_when_available(self):
+        class FakeClient:
+            @staticmethod
+            def CreateObject(name, interface=None):
+                return ("obj", name)
+        center, quote, reply, sk = create_skcom_objects(FakeClient)
+        self.assertEqual(center, ("obj", "SKCOM.SKCenterLib"))
+        self.assertIsNone(sk)
+
+    def test_getmodule_fallback_when_no_progid(self):
+        calls = []
+
+        class FakeSk:
+            SKCenterLib, ISKCenterLib = "coclass-center", "iface-center"
+            SKQuoteLib, ISKQuoteLib = "coclass-quote", "iface-quote"
+            SKReplyLib, ISKReplyLib = "coclass-reply", "iface-reply"
+
+        class FakeClient:
+            @staticmethod
+            def CreateObject(name, interface=None):
+                calls.append((name, interface))
+                if isinstance(name, str) and name.startswith("SKCOM."):
+                    raise OSError(-2147221005, "invalid class string")
+                return ("obj", name, interface)
+
+            @staticmethod
+            def GetModule(dll):
+                calls.append(("GetModule", dll))
+
+        center, quote, reply, sk = create_skcom_objects(
+            FakeClient, cfg={},
+            dll_finder=lambda cfg: r"C:\capital-api\x64\SKCOM.dll",
+            importer=lambda name: FakeSk)
+        self.assertIn(("GetModule", r"C:\capital-api\x64\SKCOM.dll"), calls)
+        self.assertEqual(center, ("obj", "coclass-center", "iface-center"))
+        self.assertEqual(quote, ("obj", "coclass-quote", "iface-quote"))
+        self.assertEqual(reply, ("obj", "coclass-reply", "iface-reply"))
+        self.assertIs(sk, FakeSk)
+
+    def test_no_progid_no_dll_clear_error(self):
+        class FakeClient:
+            @staticmethod
+            def CreateObject(name, interface=None):
+                raise OSError(-2147221005, "invalid class string")
+        with self.assertRaises(RuntimeError) as cm:
+            create_skcom_objects(FakeClient, cfg={}, dll_finder=lambda cfg: None)
+        self.assertIn("skcom_dll", str(cm.exception))
+
+    def test_find_dll_config_first(self):
+        found = find_skcom_dll({"skcom_dll": r"D:\api\SKCOM.dll"}, environ={},
+                               exists=lambda p: p == r"D:\api\SKCOM.dll")
+        self.assertEqual(found, r"D:\api\SKCOM.dll")
+        self.assertIsNone(find_skcom_dll({}, environ={}, exists=lambda p: False,
+                                         globber=lambda pat, recursive: []))
 
 
 class TestMerge(unittest.TestCase):
