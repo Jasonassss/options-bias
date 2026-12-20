@@ -106,7 +106,7 @@ class TelegramAPI:
             raise RuntimeError(f"Telegram {method} 失敗：{out.get('description')}")
         return out.get("result")
 
-    def send(self, chat_id, text, menu=True):
+    def send(self, chat_id, text, menu=False):
         payload = {"chat_id": chat_id, "text": text}
         if menu:
             payload["reply_markup"] = MENU
@@ -286,7 +286,7 @@ class BackendControl:
 
     def handle(self, action):
         if action == "menu":
-            return "options-bias 後端控制，選一個："
+            return "options-bias 後端控制，選一個：（按鈕只在這則，之後回覆不再重複附；找不到按鈕傳 /start）"
         return {"start": self.start, "stop": self.stop,
                 "restart": self.restart, "status": self.status_text}[action]()
 
@@ -332,7 +332,7 @@ class Bot:
         if action not in ("menu", "start", "stop", "restart", "status"):
             self.api.send(self.chat_id, "看不懂這個指令，傳 /start 開選單。")
             return
-        self.api.send(self.chat_id, self.control.handle(action))
+        self.api.send(self.chat_id, self.control.handle(action), menu=(action == "menu"))
 
     def run_forever(self):
         offset = None

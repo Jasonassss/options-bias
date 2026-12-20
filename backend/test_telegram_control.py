@@ -21,7 +21,7 @@ class FakeAPI:
         self.sent = []
         self.calls = []
 
-    def send(self, chat_id, text, menu=True):
+    def send(self, chat_id, text, menu=False):
         self.sent.append((str(chat_id), text, menu))
 
     def call(self, method, payload=None, timeout=35):
@@ -130,6 +130,8 @@ class TestBotAuth(unittest.TestCase):
         self.assertEqual(cfg["capital_id"], "keep-me")
         self.assertTrue(any("已綁定" in t for _, t, _ in self.api.sent))
         self.assertTrue(any("選一個" in t for _, t, _ in self.api.sent))
+        # 綁定訊息不附按鈕，只有 /start 選單附一組
+        self.assertEqual([m for _, _, m in self.api.sent], [False, True])
 
     def test_other_sender_rejected(self):
         self.bot.handle_update(self.msg(111, "/start"))
@@ -148,6 +150,8 @@ class TestBotAuth(unittest.TestCase):
             "id": "cb1", "data": "status",
             "message": {"chat": {"id": 111, "type": "private"}}}})
         self.assertTrue(any("已訂閱：123" in t for _, t, _ in self.api.sent))
+        # 狀態回覆不重複附按鈕（用上面選單那組即可）
+        self.assertEqual([m for _, _, m in self.api.sent], [False])
         self.assertIn("answerCallbackQuery", [m for m, _ in self.api.calls])
 
 
@@ -155,6 +159,27 @@ class TestHealthShape(unittest.TestCase):
     def test_rejects_non_backend(self):
         self.assertIsNone(tc.fetch_health(8765, opener=lambda u: {"ok": True}))
         self.assertEqual(tc.fetch_health(8765, opener=lambda u: HEALTH), HEALTH)
+
+
+
+
+class TestMenuNotRepeated(unittest.TestCase):
+    def test_only_menu_attaches_buttons(self):
+        tmp = tempfile.mkdtemp()
+        api = FakeAPI()
+        ctl = tc.BackendControl(health_fn=lambda: HEALTH,
+                                 spawn_fn=lambda: FakeProc(),
+                                 kill_fn=lambda pid: None,
+                                 sleep_fn=lambda s: None,
+                                 state_path=os.path.join(tmp, "s.json"),
+                                 pause_path=os.path.join(tmp, ".pause"))
+        bot = tc.Bot(api, ctl, config_path=os.path.join(tmp, "c.json"),
+                     chat_id="111")
+        for text in ("/start", "狀態", "啟動", "停止", "重開", "亂打", "/menu"):
+            bot.handle_update({"update_id": 1, "message": {
+                "text": text, "chat": {"id": 111, "type": "private"}}})
+        self.assertEqual([m for _, _, m in api.sent],
+                         [True, False, False, False, False, False, True])
 
 
 if __name__ == "__main__":
