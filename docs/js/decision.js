@@ -207,6 +207,105 @@
 先確認總資金是輸得起的錢、每一級都有停損或失效條件，不要把生活費與借款押進來。這是資金規劃工具，不是買賣建議。</p></section>`;
   }
 
+
+  // 外資期貨未平倉檢驗：水準/日變化/百分位 vs 未來報酬相關與分桶。
+  // 資料只有約 266 天、單一行情段；水準相關受趨勢混雜，日變化相關才是較乾淨的檢驗，弱關聯誠實標示、不改燈號。
+  function foreignFutStats(bars) {
+    const inst = (S.market?.inst_fut || []).filter(x => x.foreign != null);
+    if (inst.length < 60 || !bars.length) return null;
+    const idx = new Map(bars.map((b, i) => [b.t, i]));
+    const vals = inst.map(x => x.foreign);
+    const pct = vals.map((v, j) => vals.slice(0, j + 1).filter(x => x <= v).length / (j + 1) * 100);
+    const chg = vals.map((v, j) => j ? v - vals[j - 1] : null);
+    const corr = (series, h) => {
+      const xs = [], ys = [];
+      inst.forEach((x, j) => {
+        const i = idx.get(x.d);
+        if (j < 20 || series[j] == null || i == null || i + h >= bars.length) return;
+        xs.push(series[j]); ys.push(bars[i + h].c / bars[i].c * 100 - 100);
+      });
+      if (xs.length < 30) return null;
+      const mx = xs.reduce((a, v) => a + v, 0) / xs.length, my = ys.reduce((a, v) => a + v, 0) / ys.length;
+      const num = xs.reduce((a, v, i) => a + (v - mx) * (ys[i] - my), 0);
+      const den = Math.sqrt(xs.reduce((a, v) => a + (v - mx) ** 2, 0) * ys.reduce((a, v) => a + (v - my) ** 2, 0));
+      return { n: xs.length, r: den ? num / den : null };
+    };
+    const buckets = [[0, 20], [20, 40], [40, 60], [60, 80], [80, 101]].map(([lo, hi]) => {
+      const fwd = h => {
+        const rs = inst.map((x, j) => ({ x, j })).filter(({ x, j }) =>
+          j >= 20 && pct[j] >= lo && pct[j] < hi && idx.get(x.d) != null && idx.get(x.d) + h < bars.length)
+          .map(({ x }) => bars[idx.get(x.d) + h].c / bars[idx.get(x.d)].c * 100 - 100);
+        return rs.length ? { n: rs.length, avg: rs.reduce((a, v) => a + v, 0) / rs.length,
+                             win: rs.filter(v => v > 0).length / rs.length * 100 } : null;
+      };
+      return { lo, hi, n: inst.filter((x, j) => j >= 20 && pct[j] >= lo && pct[j] < hi).length,
+               f1: fwd(1), f5: fwd(5), f20: fwd(20) };
+    });
+    return { inst, last: inst[inst.length - 1], prev: inst[inst.length - 2],
+             pctLast: pct[pct.length - 1], from: inst[0].d, to: inst[inst.length - 1].d,
+             corr: { level: [1, 5, 20].map(h => corr(vals, h)),
+                     chg: [1, 5, 20].map(h => corr(chg, h)),
+                     pct: [1, 5, 20].map(h => corr(pct, h)) },
+             buckets };
+  }
+  function foreignFutCard(bars) {
+    const f = foreignFutStats(bars);
+    if (!f) return '';
+    const cr = c => c?.r == null ? '–' : c.r.toFixed(2) + `（n=${c.n}）`;
+    const cell = x => x ? `${s(x.avg, 2)}%／勝率 ${x.win.toFixed(0)}%（n=${x.n}）` : '–';
+    const curB = f.buckets.find(b => f.pctLast >= b.lo && f.pctLast < b.hi);
+    return `<section class="sec" id="foreign-fut"><h2>外資期貨未平倉檢驗（燈號旁對照・不改燈號）</h2>
+<p>外資台指期淨部位（${f.last.d}）：<b class="${cls(f.last.foreign)}" style="font-size:20px">${s(f.last.foreign)} 口</b>
+（${f.last.foreign < 0 ? '淨空單' : '淨多單'}），日變化 <b class="${cls(f.last.foreign - f.prev.foreign)}">${s(f.last.foreign - f.prev.foreign)} 口</b>，
+歷史百分位 <b class="num" style="font-size:18px">${f.pctLast.toFixed(1)}</b>（擴張窗，越低代表空單越極端）。
+資料範圍 <b class="num">${f.from}～${f.to}</b>，共 <b class="num">${f.inst.length}</b> 天，單一行情段。</p>
+<div style="overflow-x:auto"><table class="mini"><thead><tr><th>檢驗（與未來報酬相關）</th><th>未來1日</th><th>未來5日</th><th>未來20日</th></tr></thead>
+<tbody>
+<tr><td>水準（淨部位口數）</td><td>${cr(f.corr.level[0])}</td><td>${cr(f.corr.level[1])}</td><td>${cr(f.corr.level[2])}</td></tr>
+<tr><td>日變化（口）</td><td>${cr(f.corr.chg[0])}</td><td>${cr(f.corr.chg[1])}</td><td>${cr(f.corr.chg[2])}</td></tr>
+<tr><td>百分位</td><td>${cr(f.corr.pct[0])}</td><td>${cr(f.corr.pct[1])}</td><td>${cr(f.corr.pct[2])}</td></tr>
+</tbody></table></div>
+<p class="muted">誠實判讀：<b>日變化相關接近 0（弱關聯）</b>，外資單日加減碼對後續走勢幾乎沒有線性預測力；
+水準/百分位在 20 日相關看似較高，主要是部位與價格同趨勢的混雜（趨勢段裡兩者一起走），不是因果訊號。
+所以這張卡只當燈號旁對照，<b>不改法人選擇權燈號邏輯</b>。</p>
+<div style="overflow-x:auto"><table class="mini"><thead><tr><th>百分位分桶</th><th>天數</th><th>未來1日</th><th>未來5日</th><th>未來20日</th></tr></thead>
+<tbody>${f.buckets.map(b => `<tr${b === curB ? ' style="background:#3a2f14;font-weight:700"' : ''}>
+<td>${b === curB ? '▶ ' : ''}${b.lo}–${b.hi > 100 ? 100 : b.hi}${b.lo === 0 ? '（空單極端）' : b.lo === 80 ? '（多單極端）' : ''}</td>
+<td>${b.n}${b.n < 20 ? '（樣本少）' : ''}</td><td>${cell(b.f1)}</td><td>${cell(b.f5)}</td><td>${cell(b.f20)}</td></tr>`).join('')}</tbody></table></div>
+<p class="muted">分桶樣本彼此重疊、極端桶天數少，平均與勝率不穩定；過去表現不代表未來。</p></section>`;
+  }
+  // 月線乖離：12 月均線乖離%（月收盤，含當月未完月）、歷史百分位、距前高跌幅、歷史跌幅情境價
+  function monthlyBiasCard(bars) {
+    if (!bars || bars.length < 400) return '';
+    const months = new Map();
+    for (const b of bars) months.set(b.t.slice(0, 7), b);
+    const mk = [...months.keys()].sort(), closes = mk.map(k => months.get(k).c);
+    if (closes.length < 24) return '';
+    const ma12 = closes.slice(-12).reduce((a, v) => a + v, 0) / 12;
+    const last = bars[bars.length - 1], bias = (last.c / ma12 - 1) * 100;
+    const hist = [];
+    for (let i = 11; i < closes.length; i++)
+      hist.push((closes[i] / (closes.slice(i - 11, i + 1).reduce((a, v) => a + v, 0) / 12) - 1) * 100);
+    const pctileB = hist.filter(v => v <= bias).length / hist.length * 100;
+    const hiBar = bars.reduce((a, b) => b.h > a.h ? b : a, bars[0]);
+    const dd = (last.c / hiBar.h - 1) * 100;
+    return `<section class="sec" id="monthly-bias"><h2>月線乖離（12 月均線）</h2>
+<p>12 月均線 <b class="num" style="font-size:18px">${n(ma12)}</b>（月收盤平均，含當月未完月 ${mk[mk.length - 1]}），
+現價 <b class="num">${n(last.c)}</b>，乖離 <b class="${cls(bias)}" style="font-size:20px">${s(bias, 1)}%</b>；
+歷史百分位 <b class="num">${pctileB.toFixed(0)}</b>（${hist.length} 個月乖離樣本，資料 ${bars[0].t}～${last.t}，台指期近月拼接）。
+乖離歷史區間 ${s(Math.min(...hist), 1)}%～${s(Math.max(...hist), 1)}%。</p>
+<p>距前高 <b class="c-res">${n(hiBar.h)}</b>（${hiBar.t}）跌幅 <b class="g" style="font-size:18px">${dd.toFixed(1)}%</b>。</p>
+<div class="sigs">
+<div class="sig" style="border-top:4px solid #f5c518"><div><b>2022 類比情境（前高 -43%）</b></div>
+<p><b class="num" style="font-size:20px">${n(hiBar.h * 0.57)}</b>（距現價 ${s(hiBar.h * 0.57 / last.c * 100 - 100, 1)}%）</p></div>
+<div class="sig" style="border-top:4px solid #35d07f"><div><b>2008 類比情境（前高 -60%）</b></div>
+<p><b class="num" style="font-size:20px">${n(hiBar.h * 0.4)}</b>（距現價 ${s(hiBar.h * 0.4 / last.c * 100 - 100, 1)}%）</p></div>
+</div>
+<p class="muted">⚠️ 情境價只是把 2008（約 -60%）、2022（約 -43%）的歷史跌幅套到本次前高，<b>是類比、不是預測</b>；
+本站日 K 只從 ${bars[0].t} 起，沒有 2008 年資料可驗證當時乖離，百分位也只涵蓋這段期間。
+乖離負值代表價格在長線均線下方，歷史上可以長時間維持，不要單靠乖離摸底。</p></section>`;
+  }
+
   function disciplineCard() {
     const now = new Date(), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     const warns = [];
@@ -383,10 +482,12 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
     el.innerHTML = `<section class="hero"><h1>每日決策：${bt}（溫度 ${temp.toFixed(0)}）</h1>
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
+${foreignFutCard(useBars)}
 ${scenarioBoard(useBars, livePx || L.c)}
 ${volMtfCard(useBars, raw5m)}
 ${consolCard(useBars, livePx || L.c)}
 ${tempBucketCard(useBars, temp)}
+${monthlyBiasCard(useBars)}
 <section class="sec"><h2>市場溫度 ${temp.toFixed(1)} / 100</h2>
 <div class="meter" style="height:16px"><i style="width:${temp}%;background:${heatCol(temp)}"></i></div>
 <p class="muted">0–30 偏冷・30–45 偏空・45–60 中性拉扯・60–75 偏多・75–100 偏熱。分數高代表偏多/擁擠，不代表該追價。</p>
