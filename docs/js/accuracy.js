@@ -1,0 +1,275 @@
+/* ⑦ 準確度檢視／不行清單：全部指標統一分級，準確度低的置頂。
+   能用日K重算的即時重算（每日資料更新後自動變新），不能的引用 STRATEGIES.md 實測或標待驗證，不編造。
+   每日 08:35 回測排程依 STRATEGIES.md「準確度頁更新方式」更新靜態條目與分級。燈號邏輯不動。 */
+(() => {
+  const PAL = ['#ff4d4f','#ff8a3d','#f5c518','#35d07f','#2dd4bf','#6c9cff','#c77dff','#ff6bb5','#a3e635','#38bdf8','#fbbf24','#fb7185','#34d399','#818cf8','#e879f9','#facc15','#4ade80','#60a5fa','#f472b6','#a78bfa','#2dd4bf','#f97316','#84cc16','#06b6d4','#d946ef','#eab308','#22c55e','#3b82f6','#ec4899','#8b5cf6'];
+  const GRADE = {
+    bad:  ['✗ 不行（無預測力／弱關聯）', '#ff4d4f', '這些不要拿來做方向判斷，頂多當背景參考。'],
+    mid:  ['△ 普通（有條件／區分力弱）', '#f5c518', '有點用，但要配合其他條件，不能單獨用。'],
+    wait: ['？ 待驗證（樣本不足）', '#6c9cff', '還沒驗證過或樣本太少，先不要當訊號，驗證方式寫在每張卡。'],
+    good: ['✓ 可用（有預測力）', '#35d07f', '實測有區分力，可當格局／方向依據（仍不是保證）。'],
+  };
+  const pc = v => v == null ? '–' : (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+  const colN = v => v == null ? '' : v >= 0 ? 'r' : 'g';
+
+  async function loadBars() {
+    const D = await fetch('data/kline_d.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    let bars = D?.d ? D.d.map((d, i) => ({ t: d, o: D.o[i], h: D.h[i], l: D.l[i], c: D.c[i], v: D.v[i] })) : [];
+    const last = bars.length ? bars[bars.length - 1].t : '';
+    for (const b of S.market?.kline || []) if (b.d > last) bars.push({ t: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+    return bars;
+  }
+  // 前瞻報酬統計：訊號日收盤後 1/5/20 日
+  function fwd(bars, idxs) {
+    const out = {};
+    for (const h of [1, 5, 20]) {
+      const r = idxs.filter(i => i + h < bars.length).map(i => bars[i + h].c / bars[i].c * 100 - 100);
+      out[h] = r.length ? { n: r.length, win: r.filter(x => x > 0).length / r.length * 100,
+        avg: r.reduce((a, x) => a + x, 0) / r.length } : null;
+    }
+    return out;
+  }
+  const fmtF = f => [1, 5, 20].map(h => f[h]
+    ? `${h}日 <b class="num">${f[h].n}</b>次 勝率<b class="num">${f[h].win.toFixed(0)}%</b> 均<b class="${colN(f[h].avg)}">${pc(f[h].avg)}</b>`
+    : `${h}日 樣本不足`).join('・');
+
+  function liveEntries(bars) {
+    const C = bars.map(b => b.c), N = bars.length;
+    const base = fwd(bars, [...Array(N).keys()].filter(i => i >= 200));
+    const sma = (i, p) => i + 1 >= p ? C.slice(i - p + 1, i + 1).reduce((a, x) => a + x, 0) / p : null;
+    const mid = (i, p) => { const w = bars.slice(i - p + 1, i + 1);
+      return (Math.max(...w.map(x => x.h)) + Math.min(...w.map(x => x.l))) / 2 };
+    const cloud = i => i >= 78 ? [Math.min((mid(i - 26, 9) + mid(i - 26, 26)) / 2, mid(i - 26, 52)),
+                                  Math.max((mid(i - 26, 9) + mid(i - 26, 26)) / 2, mid(i - 26, 52))] : null;
+    // KD
+    let K = 50, Dv = 50; const ks = [], ds = [];
+    bars.forEach((b, j) => { if (j >= 8) { const w = bars.slice(j - 8, j + 1);
+      const hh = Math.max(...w.map(x => x.h)), ll = Math.min(...w.map(x => x.l));
+      const rsv = hh === ll ? 50 : (b.c - ll) / (hh - ll) * 100;
+      K = K * 2 / 3 + rsv / 3; Dv = Dv * 2 / 3 + K / 3; } ks.push(K); ds.push(Dv); });
+    // MACD
+    const ema = (x, p) => { const k = 2 / (p + 1); let v = x[0];
+      return x.map(a => v = a * k + v * (1 - k)) };
+    const e12 = ema(C, 12), e26 = ema(C, 26), dif = C.map((_, i) => e12[i] - e26[i]), dea = ema(dif, 9);
+    const idx = fn => [...Array(N).keys()].filter(fn);
+    const upCloud = idx(i => cloud(i) && C[i] > cloud(i)[1]);
+    const dnCloud = idx(i => cloud(i) && C[i] < cloud(i)[0]);
+    const kdUp = idx(i => i > 9 && ks[i - 1] <= ds[i - 1] && ks[i] > ds[i]);
+    const kdDn = idx(i => i > 9 && ks[i - 1] >= ds[i - 1] && ks[i] < ds[i]);
+    const macdUp = idx(i => i > 35 && dif[i - 1] <= dea[i - 1] && dif[i] > dea[i]);
+    const macdDn = idx(i => i > 35 && dif[i - 1] >= dea[i - 1] && dif[i] < dea[i]);
+    const difPos = idx(i => i > 35 && dif[i] > 0), difNeg = idx(i => i > 35 && dif[i] < 0);
+    const ma200up = idx(i => sma(i, 200) && C[i] > sma(i, 200));
+    const ma200dn = idx(i => sma(i, 200) && C[i] < sma(i, 200));
+    // 布林突破/擠壓
+    const bb = i => { if (i < 19) return null; const w = C.slice(i - 19, i + 1);
+      const m = w.reduce((a, x) => a + x, 0) / 20;
+      const sd = Math.sqrt(w.reduce((a, x) => a + (x - m) ** 2, 0) / 20);
+      return { m, up: m + 2 * sd, lo: m - 2 * sd, width: 4 * sd / m * 100 } };
+    const bbUp = idx(i => bb(i) && bb(i - 1) && C[i] > bb(i).up && C[i - 1] <= bb(i - 1).up);
+    const bbSq = idx(i => bb(i) && bb(i).width < 5);
+    // 60日區間位置（盤整結構代理）
+    const rangePos = i => { if (i < 59) return null; const w = bars.slice(i - 59, i + 1);
+      const hh = Math.max(...w.map(x => x.h)), ll = Math.min(...w.map(x => x.l));
+      return (C[i] - ll) / (hh - ll) * 100 };
+    const rLow = idx(i => rangePos(i) != null && rangePos(i) < 20);
+    const rMid = idx(i => rangePos(i) != null && rangePos(i) >= 40 && rangePos(i) < 60);
+    const rHigh = idx(i => rangePos(i) != null && rangePos(i) >= 80);
+    // 量比（台指期成交量代理；上市成交金額只有近74天，另列待驗證）
+    const volRatio = i => { if (i < 5) return null;
+      const avg = bars.slice(i - 5, i).reduce((a, x) => a + x.v, 0) / 5;
+      return avg ? bars[i].v / avg : null };
+    const volWeak = idx(i => volRatio(i) >= 1.5 && bars[i].c < bars[i].o);
+    // 月線乖離（月末）
+    const months = new Map(); bars.forEach((b, i) => months.set(b.t.slice(0, 7), i));
+    const mi = [...months.values()], mc = mi.map(i => C[i]);
+    const mbLow = [], mbHigh = [];
+    mi.forEach((bi, j) => { if (j < 11) return;
+      const bias = mc[j] / (mc.slice(j - 11, j + 1).reduce((a, x) => a + x, 0) / 12) * 100 - 100;
+      if (bias < -5) mbLow.push(bi); if (bias > 10) mbHigh.push(bi); });
+    return { base, entries: [
+      { g: 'good', name: '一目均衡雲帶位置', def: '價格在雲帶上方 vs 下方（狀態）',
+        stat: `上方 ${fmtF(fwd(bars, upCloud))}<br>下方 ${fmtF(fwd(bars, dnCloud))}`,
+        why: '格局區分最清楚的一項：上方20日平均明顯高於下方。雲帶同時含趨勢與支撐壓力，狀態持續性強。',
+        act: '可用：當中線格局依據，溫度權重15%。' },
+      { g: 'mid', name: '200日線位置', def: '價格在200日線上 vs 下（狀態）',
+        stat: `線上 ${fmtF(fwd(bars, ma200up))}<br>線下 ${fmtF(fwd(bars, ma200dn))}`,
+        why: '有區分但比雲帶弱；線下不代表不能反彈，只是平均報酬較低。',
+        act: '普通：格局過濾，不單獨進出。' },
+      { g: 'bad', name: 'KD 交叉', def: 'K上穿D（買訊）/ K下穿D（賣訊）',
+        stat: `上穿 ${fmtF(fwd(bars, kdUp))}<br>下穿 ${fmtF(fwd(bars, kdDn))}`,
+        why: '為什麼不行：KD是落後指標，交叉時短線行情常已走完；上下穿後報酬幾乎一樣、跟任意一天差不多，假訊號多。K≤20低檔首日稍好、K≥80不代表要跌。',
+        act: '處置：不當買賣訊號，只看高低檔位置與鈍化風險；溫度KD分項僅當動能狀態。' },
+      { g: 'bad', name: 'MACD 交叉／柱狀正負', def: 'DIF上穿DEA / 下穿；柱狀轉正轉負',
+        stat: `上穿 ${fmtF(fwd(bars, macdUp))}<br>下穿 ${fmtF(fwd(bars, macdDn))}`,
+        why: '為什麼不行：跟KD同病，EMA平滑後訊號落後，交叉後5/20日報酬與基準無明顯差別，下穿後甚至照樣上漲（多頭市場基準本來就偏上）。',
+        act: '處置：交叉不當訊號；只看DIF零軸位置（下一張）。' },
+      { g: 'mid', name: 'MACD DIF 零軸位置', def: 'DIF>0（中線偏強）vs DIF<0（狀態）',
+        stat: `零軸上 ${fmtF(fwd(bars, difPos))}<br>零軸下 ${fmtF(fwd(bars, difNeg))}`,
+        why: '狀態有區分（20日平均差距約1個百分點），但樣本重疊、屬趨勢延續而非預測轉折。',
+        act: '普通：多週期計分的一票，不單獨用。' },
+      { g: 'mid', name: '布林通道突破／擠壓', def: '收盤突破上軌首日；帶寬<5%擠壓',
+        stat: `突破上軌 ${fmtF(fwd(bars, bbUp))}<br>擠壓中 ${fmtF(fwd(bars, bbSq))}`,
+        why: '突破上軌偏續漲、不是賣訊；「擠壓後必有大行情」不成立（擠壓後20日絕對漲跌比平常還小）。',
+        act: '普通：突破看站穩續強，擠壓只當波動提醒。' },
+      { g: 'mid', name: '盤整區間位置（60日）', def: '現價在近60日高低區間的%位置',
+        stat: `低檔<20% ${fmtF(fwd(bars, rLow))}<br>中段40–60% ${fmtF(fwd(bars, rMid))}<br>高檔≥80% ${fmtF(fwd(bars, rHigh))}`,
+        why: '中段最弱（方向未定）、高檔偏續強、低檔反彈平均不差但勝率普通。區間位置本身不預測突破方向。',
+        act: '普通：判讀位置與風險報酬，突破要等收盤確認。' },
+      { g: 'wait', name: '月線乖離（12月均線）', def: '月末收盤對12月均線乖離%（月K死叉另看）',
+        stat: `乖離<-5% ${fmtF(fwd(bars, mbLow))}<br>乖離>+10% ${fmtF(fwd(bars, mbHigh))}`,
+        why: '為什麼還不能下結論：2019年起只有85個月、極端乖離月末樣本個位數，統計噪音大；2008/2022類比是情境不是機率。',
+        act: '待驗證：只當長線風險提醒；每月累積一筆，樣本到30個極端月再評。' },
+      { g: 'wait', name: '量價確認（量大價弱）', def: '量比≥1.5且收黑（台指期量代理）；上市成交金額版待累積',
+        stat: `量大價弱 ${fmtF(fwd(bars, volWeak))}`,
+        why: '期貨量代理結果與直覺相反（之後反而偏上，疑似恐慌量/換月量混雜）；上市成交金額歷史只有近74天、調整日量能被放大，無法乾淨驗證。',
+        act: '待驗證：量只當確認條件（突破頸線量比門檻），不單獨判方向；成交金額累積滿1年再測。' },
+    ] };
+  }
+
+  // 靜態條目：STRATEGIES.md 實測（2026-12-20），每日08:35排程更新
+  const STATIC = [
+    { g: 'bad', name: 'K棒型態', def: '吞噬/錘子/晨星等自動偵測型態',
+      stat: '偏多 <b class="num">144</b>次／偏空 <b class="num">181</b>次，5日與20日報酬都跟任意一天差不多（STRATEGIES.md）',
+      why: '為什麼不行：型態定義主觀、同一根K在不同位置意義相反；台指期日K噪音大，型態出現後沒有延續優勢。',
+      act: '處置：僅提醒看位置，不當訊號，文案已加註。' },
+    { g: 'bad', name: '費氏／魯卡斯時間窗', def: '起算日後21/34日（費氏）、11/18/29/47日（魯卡斯）',
+      stat: '費氏窗轉折率 <b class="num">14%/11%</b>，任意一天 <b class="num">11%</b>；魯卡斯未驗證',
+      why: '為什麼不行：時間對稱是假設、無統計證據，起算點一換日期全變，事後總能找到「剛好轉折」的日子。',
+      act: '處置：只當提醒日，時間到不代表轉折。' },
+    { g: 'bad', name: '外資期貨未平倉（日變化）', def: '外資台指期淨部位日變化/百分位',
+      stat: '266天：日變化與未來1/5/20日相關 <b class="num">-0.00/0.02/0.10</b>（弱關聯）',
+      why: '為什麼不行：外資期貨空單大量是現貨避險與套利，不是方向押注；水準相關高是趨勢混雜假象，日變化才是乾淨檢驗、結果近乎零。',
+      act: '處置：不看水準猜方向，只看極端百分位當情緒對照，不改燈號。' },
+    { g: 'bad', name: '法人選擇權燈號（預測力）', def: '強烈偏多/偏空燈號對未來20日',
+      stat: '260天：強烈偏多20日 <b class="r">+6.53%</b>、強烈偏空 <b class="r">+1.45%</b>，但分前後半段相關<b>翻號</b>',
+      why: '為什麼不行（暫時）：樣本只有單一行情段，表面單調是行情段假象；分段檢驗方向不穩，據此調燈號就是過擬合。',
+      act: '處置：燈號邏輯不動、繼續累積樣本，每日判斷紀錄驗證中（見下方判斷驗證區）。' },
+    { g: 'bad', name: '市場溫度中性區（45–60）', def: '溫度落在中性區的未來報酬',
+      stat: '240天分桶：中性區20日均 <b class="r">+0.37%</b>、勝率 <b class="num">53%</b>，與基準無差別',
+      why: '為什麼不行：中性區就是多空訊號互相抵銷，本來就沒有方向資訊；溫度只有極端區才有區分度（見可用清單）。',
+      act: '處置：中性區不動作、等確認；溫度當狀態彙整不當預測分數。' },
+    { g: 'bad', name: '布林擠壓必出大行情／通道接近上軌追多', def: '帶寬<5%後大波動；通道位置80–100%續漲',
+      stat: '擠壓42次後20日絕對漲跌 <b class="num">4.55%</b>（平常4.99%）；通道80–100%共249天20日均 <b class="r">+0.14%</b>',
+      why: '為什麼不行：擠壓只說波動低、不說方向與時機；接近通道上軌是全樣本最弱位置，追多風險報酬差，突破站穩才轉強。',
+      act: '處置：文案已修正；通道寬度上限12%試行中、每日追蹤去留。' },
+    { g: 'bad', name: 'W底形成中先買／M頭跌破頸線做空', def: '雙底未突破頸線先進場；雙頂跌破頸線',
+      stat: 'W底形成中26次20日 <b class="g">-0.55%</b>；突破頸線9次 <b class="r">+3.17%</b>；M頭跌破15次 <b class="g">-0.10%</b>',
+      why: '為什麼不行：形成中隨時可被破壞（第二底再破就是地獄列車）；M頭跌破後常已跌完。確認後的W底才有意義但樣本小。',
+      act: '處置：等突破頸線＋量能確認；劇本看板標狀態不預判。' },
+    { g: 'mid', name: '亞當理論投影', def: '過去走勢以現價鏡射到未來',
+      stat: '方向命中 <b class="num">56.0%</b>（1,712次），終點誤差平均 <b class="num">7.24%</b>',
+      why: '略高於擲硬幣，本質是趨勢延續假設；起點一換投影全變，目標價精度差。',
+      act: '普通：只當目標分層的一個情境價，不當預測。' },
+    { g: 'mid', name: '台股VIX高檔（≥35）底部觀察', def: '台股VIX衝高百分位標底部訊號',
+      stat: '74天樣本：33天20日均 <b class="g">-5.72%</b>（同期平常-6.36%）',
+      why: '樣本只有單邊下跌段，恐慌高不代表跌完；百分位門檻參考性有限。',
+      act: '普通：底部觀察打折看，累積歷史後再評。' },
+    { g: 'good', name: '美國VIX底部訊號', def: '美VIX衝歷史高百分位（擴張窗門檻，無未來函數）',
+      stat: '<b class="num">16</b>次、勝率 <b class="num">81%</b>、平均 <b class="r">+3.04%</b>',
+      why: '恐慌極端後均值回歸在美股樣本成立；但次數少、屬事件型訊號。',
+      act: '可用：極端時當底部觀察加分，不單獨抄底。' },
+    { g: 'good', name: '市場溫度偏多／偏熱區（60–100）', def: '溫度60–75、75–100分桶未來20日',
+      stat: '60–75：20日 <b class="r">+3.76%</b>勝率<b class="num">75%</b>；75–100：<b class="r">+5.85%</b>勝率<b class="num">82%</b>（240天，極端區樣本少）',
+      why: '溫度高代表多項指標同向，趨勢延續效果明顯；但單一行情段、狀態樣本重疊，要打折。',
+      act: '可用（打折）：偏熱不追價、但也不逆勢做空；每日驗證累積中。' },
+    { g: 'wait', name: '艾略特ABC投影', def: 'A/B/C數浪、目標帶1.0/1.382/1.618',
+      stat: '未回測；目前目標帶 42,741／45,705／47,536',
+      why: '數浪主觀、事後可重數，自動規則（波段低→高→低）雖已寫死，但目標達標率從未統計。',
+      act: '待驗證：只當情境對照；驗證方式＝歷史自動數浪達標率/失效率，08:35排程補測。' },
+    { g: 'wait', name: '劇本看板四劇本', def: '地獄列車/W底/右肩/ABC狀態判定',
+      stat: '2026-12-20上線，尚無完整劇本走完紀錄',
+      why: '劇本是情境管理工具、不是預測；準不準要看觸發後走勢與切換是否及時，現在沒樣本。',
+      act: '待驗證：每日記錄劇本狀態（判斷驗證區），走完一套結算一套。' },
+    { g: 'wait', name: 'OP籌碼流／尾盤異常', def: '群益快照內外盤淨流、C-P、尾盤尖峰倍數',
+      stat: '群益未真連線，零實盤樣本',
+      why: '快照分類是近似（多筆成交壓一筆），方向與量級誤差未知；付費指標宣稱領先未公開驗證。',
+      act: '待驗證：連上後每日存尾盤紀錄，隔日驗證方向，累積20個交易日再評。' },
+    { g: 'wait', name: '三週期判讀（60分/日線/週月計分）', def: 'KD/MACD/布林/均線±1計分判多空',
+      stat: '2026-12-20開始每日記錄，命中率見下方判斷驗證區',
+      why: '計分是透明彙整、不是回測最佳化權重；各週期命中率要累積才知道。',
+      act: '待驗證：短線1日/中線5日/長線20日自動驗證，08:35排程彙整。' },
+    { g: 'wait', name: '60分KD極端值（K>95/K<5）', def: '極端過熱/超賣小賭回布林中線',
+      stat: '日K版K>95首日僅4次；60分歷史不足',
+      why: '強趨勢KD會鈍化，極端值出現次數少，單次成功（如12/18）不代表規則成立。',
+      act: '待驗證：群益分鐘K累積後回測4/12/24根報酬與鈍化分段。' },
+    { g: 'wait', name: '族群熱力圖強弱延續', def: '今日強勢族群隔日/5日延續',
+      stat: '歷史自2026-12-20開始累積（sector_hist）',
+      why: '之前每日覆蓋無歷史，無法驗證；族群輪動快，延續性存疑。',
+      act: '待驗證：累積60個交易日後測延續率。' },
+  ];
+
+  // 判斷驗證區：讀 tfjudge 紀錄（後端或localStorage），驗三週期/劇本/燈號/溫度
+  function judgeSection(bars, records) {
+    const idx = new Map(bars.map((b, i) => [b.t, i]));
+    const ret = (rec, h) => { const i = idx.get(rec.date);
+      return i == null || i + h >= bars.length ? null : bars[i + h].c / bars[i].c * 100 - 100 };
+    const dirOf = v => v == null ? null : /偏多/.test(v) ? 1 : /偏空/.test(v) ? -1 : 0;
+    const hit = (key, h, dirFn) => {
+      const vs = records.map(r => { const d = dirFn(r), rr = ret(r, h);
+        return d && rr != null ? { hit: d > 0 ? rr > 0 : rr < 0, rr: d * rr } : null }).filter(Boolean);
+      return vs.length ? `<b class="num">${vs.filter(v => v.hit).length}/${vs.length}</b>（${(vs.filter(v => v.hit).length / vs.length * 100).toFixed(0)}%）方向均<b class="${colN(vs.reduce((a, v) => a + v.rr, 0) / vs.length)}">${pc(vs.reduce((a, v) => a + v.rr, 0) / vs.length)}</b>`
+        : '尚無可驗證紀錄';
+    };
+    const tempDir = r => r.temp == null ? null : r.temp >= 60 ? 1 : r.temp < 45 ? -1 : 0;
+    const rows = records.slice(-15).reverse().map(r => {
+      const v1 = ret(r, 1), v5 = ret(r, 5), v20 = ret(r, 20);
+      const cell = (v, d) => v == null ? '待驗證' : `<b class="${colN(v)}">${pc(v)}</b>${d ? (d > 0 === v > 0 ? ' ✅' : ' ❌') : ''}`;
+      return `<tr><td>${r.date}</td><td>${n(r.px)}</td>
+<td>${r.short || '–'}</td><td>${r.mid || '–'}</td><td>${r.long || '–'}</td>
+<td>${r.light || '–'}</td><td>${r.temp != null ? r.temp.toFixed(0) : '–'}</td>
+<td style="min-width:180px">${r.scen || '–'}</td>
+<td>${cell(v1, dirOf(r.short))}</td><td>${cell(v5, dirOf(r.mid))}</td><td>${cell(v20, dirOf(r.long))}</td></tr>`;
+    }).join('');
+    return `<section class="sec" id="judge-verify"><h2>判斷驗證：每日判斷準不準、錯在哪</h2>
+<p>紀錄來源：${Store.where()}（<b>tfjudge</b>，每日開啟每日決策頁自動記一筆；接後端存 backend/data/tfjudge.json，08:35排程讀取彙整）。共 <b class="num">${records.length}</b> 筆。
+中性判斷不計命中率（沒方向就不能算對）。</p>
+<div class="sigs">
+<div class="sig" style="border-top:4px solid #ff4d4f"><div><b>60分短線 → 1日</b></div><p>${hit('short', 1, r => dirOf(r.short))}</p></div>
+<div class="sig" style="border-top:4px solid #f5c518"><div><b>日線中線 → 5日</b></div><p>${hit('mid', 5, r => dirOf(r.mid))}</p></div>
+<div class="sig" style="border-top:4px solid #6c9cff"><div><b>週月長線 → 20日</b></div><p>${hit('long', 20, r => dirOf(r.long))}</p></div>
+<div class="sig" style="border-top:4px solid #c77dff"><div><b>法人燈號 → 5日／20日</b></div><p>5日 ${hit('light', 5, r => dirOf(r.light))}<br>20日 ${hit('light', 20, r => dirOf(r.light))}</p></div>
+<div class="sig" style="border-top:4px solid #ff8a3d"><div><b>市場溫度方向 → 5日／20日</b></div><p>5日 ${hit('temp', 5, tempDir)}<br>20日 ${hit('temp', 20, tempDir)}<br><span class="muted">溫度≥60算偏多、&lt;45算偏空、中性不計</span></p></div>
+</div>
+${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr><th>日期</th><th>收盤</th><th>60分</th><th>日線</th><th>週月</th><th>燈號</th><th>溫度</th><th>劇本狀態</th><th>1日後</th><th>5日後</th><th>20日後</th></tr></thead><tbody>${rows}</tbody></table></div>
+<p class="muted">✅＝該週期方向與後續漲跌一致，❌＝不一致（錯在哪看同一列：哪個週期判錯、當時劇本與燈號是什麼）。劇本本身走完一套才結算，狀態變化先看這張表逐日對照。</p>`
+: '<p class="muted">尚無紀錄：先開一次「① 總覽→每日決策」就會自動記下今天這筆，之後每天累積、自動驗證。</p>'}
+</section>`;
+  }
+
+  async function render(el) {
+    el.innerHTML = '<p class="empty">重算全部指標準確度中…</p>';
+    const bars = await loadBars();
+    if (S.route !== 'accuracy') return;
+    if (bars.length < 220) { el.innerHTML = '<p class="empty">台指期日K不足，算不出準確度。</p>'; return }
+    const records = await Store.load('tfjudge');
+    const { base, entries } = liveEntries(bars);
+    const all = [...entries, ...STATIC];
+    const order = ['bad', 'mid', 'wait', 'good'];
+    let ci = 0;
+    const card = e => `<div class="sig" style="border-top:4px solid ${PAL[ci++ % PAL.length]}">
+<div><b>${e.name}</b><span class="bd">${GRADE[e.g][0].split(' ')[0]}</span></div>
+<p><b>訊號定義：</b>${e.def}</p><p><b>實測：</b>${e.stat}</p>
+<p>${e.why}</p><p><b>${e.act}</b></p></div>`;
+    const counts = order.map(g => `${GRADE[g][0]} <b class="num">${all.filter(e => e.g === g).length}</b>項`).join('・');
+    el.innerHTML = `<section class="hero"><h1>準確度檢視／不行清單</h1>
+<p>全部指標統一分級，<b class="r">不行的置頂</b>，每項寫明實測數字與為什麼不行。${counts}。</p>
+<p class="muted">基準（對照組）：台指期日K ${bars[0].t}～${bars[bars.length - 1].t} 共 <b class="num">${bars.length}</b>根，
+任意一天進場 ${fmtF(base)}。多頭市場基準本來就偏上，訊號要贏過基準才算有用。
+能重算的條目每次開頁即時重算（資料更新自動變新）；靜態條目引用 STRATEGIES.md 實測，最後更新 2026-12-20，每日08:35回測排程更新分級與數字。</p></section>
+${order.map(g => `<section class="sec" style="border-color:${GRADE[g][1]}"><h2 style="color:${GRADE[g][1]}">${GRADE[g][0]}</h2>
+<p class="muted">${GRADE[g][2]}</p><div class="sigs">${all.filter(e => e.g === g).map(card).join('')}</div></section>`).join('')}
+${judgeSection(bars, records)}
+<section class="sec"><h2>回測方法與限制（先看懂再用數字）</h2>
+<p>方法：訊號只用當日以前資料（百分位用擴張窗、無未來函數），前瞻報酬為訊號日收盤後1/5/20個交易日，
+與任意一天的基準比較；狀態型訊號（雲帶位置等）樣本彼此重疊，勝率不可當獨立事件看。</p>
+<p>限制：①日K為近月合約拼接、未還原換月價差，換月跳空會影響均線/雲帶/缺口；
+②未計滑點與手續費，短線訊號實際更差；③法人/PCR只有近260天、台股VIX近74天，屬單一行情段，
+分段翻號的結論一律打折；④參數看過全樣本再挑就是過擬合，本頁分級以分段穩定與贏基準為準；
+⑤過去有效不保證未來，市場結構改變（如暗池DIX 2019後失效）要靠每日驗證抓出來。</p>
+<p class="muted">不是買賣建議。燈號邏輯未因本頁更動；要改任何權重/門檻，先在這裡看到證據再改。</p></section>`;
+  }
+  P.accuracy = { render };
+  X['page-accuracy'] = ['準確度頁怎麼看', '<ul><li><b>不行清單置頂</b>：紅色區是實測無預測力的指標，不要拿來判方向。</li><li><b>實測數字</b>：1/5/20日勝率與平均報酬，要跟頁首基準比，贏基準才算有用。</li><li><b>判斷驗證區</b>：三週期/燈號/溫度每日判斷紀錄與命中率，錯在哪看逐日表。</li><li>每日08:35排程更新分級；能重算的條目開頁即時重算。</li></ul>'];
+})();
