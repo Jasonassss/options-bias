@@ -145,7 +145,11 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     const bars = await loadDaily();
     if (S.route !== 'decision') return;
     if (bars.length < 200) { el.innerHTML = '<p class="empty">台指期日 K 不足 200 根，算不出每日決策。</p>'; return }
-    const { L, comps, temp } = temperature(bars);
+    // 群益即時報價連上時，用即時價取代最後一根收盤估算溫度/通道（法人與 PCR 仍是盤後）
+    const livePx = S.src === 'live' && !S.chain.demo ? S.chain.underlying.price : null;
+    const useBars = livePx ? bars.map((b, i) => i === bars.length - 1
+      ? { ...b, c: livePx, h: Math.max(b.h, livePx), l: Math.min(b.l, livePx) } : b) : bars;
+    const { L, comps, temp } = temperature(useBars);
     const [bt, bs] = band(temp);
     const hot = comps.filter(c => c.score >= 75), cold = comps.filter(c => c.score <= 25);
     const decision = `溫度 ${temp.toFixed(0)}（${bt}）：${bs}。`
@@ -154,7 +158,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
       + '先看紀律與計畫處置，再決定要不要動作。';
     el.innerHTML = `<section class="hero"><h1>每日決策：${bt}（溫度 ${temp.toFixed(0)}）</h1>
 <p>${decision}</p>
-<p class="muted">台指期日 K ${L.t} 收 ${n(L.c)}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。</p></section>
+<p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。</p></section>
 <section class="sec"><h2>市場溫度 ${temp.toFixed(1)} / 100</h2>
 <div class="meter" style="height:16px"><i style="width:${temp}%;background:${heatCol(temp)}"></i></div>
 <p class="muted">0–30 偏冷・30–45 偏空・45–60 中性拉扯・60–75 偏多・75–100 偏熱。分數高代表偏多/擁擠，不代表該追價。</p>

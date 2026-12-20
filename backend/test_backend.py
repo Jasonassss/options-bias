@@ -57,6 +57,15 @@ class TestMerge(unittest.TestCase):
                          (150.0, 149.0, 151.0, 33, 60.0))
         self.assertEqual(CHAIN["rows"][0]["c"]["px"], 100.0)  # 不改原資料
 
+    def test_stale_quote_is_labelled(self):
+        store = QuoteStore()
+        store.put("TX00", {"price": 39010, "ref": 38757})
+        store.status["last_quote_at"] = "2026-12-18T13:30:00+08:00"
+        out = merge_live_chain(CHAIN, store)
+        self.assertTrue(out["live"])
+        self.assertGreater(out["quote_age_sec"], 300)
+        self.assertIn("未更新", out["source"])
+
 
 class TestHttp(unittest.TestCase):
     @classmethod

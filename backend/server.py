@@ -143,8 +143,16 @@ def make_handler(backend):
         def do_GET(self):
             path = urlparse(self.path).path
             if path == "/api/health":
+                st = dict(backend.store.status)
+                if st.get("last_quote_at"):
+                    try:
+                        st["quote_age_sec"] = int((dt.datetime.now(TW)
+                            - dt.datetime.fromisoformat(st["last_quote_at"])).total_seconds())
+                    except ValueError:
+                        pass
                 return self._json({"ok": True, "mode": backend.cfg.get("mode"),
-                                   "capital": backend.store.status})
+                                   "server_time": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                                   "capital": st})
             if path.startswith("/api/") and not self._authed():
                 return self._json({"error": "unauthorized"}, 401)
             if path == "/api/chain":
