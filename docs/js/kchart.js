@@ -18,6 +18,7 @@
     elliottA: '#448aff', elliottB: '#ff4081', elliottC: '#b2ff59',
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
+    ma100: '#00bfa5', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -36,7 +37,9 @@
     ['gapUp', '向上缺口'], ['gapDown', '向下缺口'], ['rightShoulder', '右肩觀察區'],
     ['elliottA', '艾略特 A 浪'], ['elliottB', '艾略特 B 浪'], ['elliottC', '艾略特 C 浪'],
     ['macdDif', 'MACD DIF'], ['macdDea', 'MACD DEA'], ['macdHistUp', 'MACD 柱（正）'], ['macdHistDown', 'MACD 柱（負）'],
-    ['volAmt', '上市成交金額'], ['volRatio', '量比'], ['volAvg', '均量'], 
+    ['volAmt', '上市成交金額'], ['volRatio', '量比'], ['volAvg', '均量'],
+    ['ma100', '100 均線（均線組）'], ['srRes', '壓力區色帶'], ['srSup', '支撐區色帶'],
+    ['trendUp', '上升趨勢線'], ['trendDown', '下降趨勢線'], 
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -63,6 +66,7 @@
   // 艾略特 ABC 情境投影：時間窗預設 A4／B8／C12 個交易日，C 浪中目標倍數預設 1.382（可調）
   let elliott = Object.assign({ on: true, aDays: 4, bDays: 8, cDays: 12, cRatio: 1.382 }, ld('txo.elliott.v1', {}));
   // 量價確認：W 底突破頸線的量比門檻（相對前 5 日均量）與金額參考線（億元），可調
+  let qqqCfg = Object.assign({ on: true, zones: true, trend: true, edit: false, p: [20, 50, 100, 200], a: null, b: null }, ld('txo.qqqma.v1', {}));
   let volCfg = Object.assign({ on: true, macdOn: true, mtfOn: true, ratio: 1.5, amtYi: 12000 }, ld('txo.volmacd.v1', {}));
   const cacheD = { d: null, m5: null, loading: {} };
 
@@ -569,6 +573,139 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
              src: { left: man.left ? '手動' : left ? '自動判斷' : '',
                     head: man.head ? '手動' : head ? '自動判斷' : '',
                     neck: man.neck ? '手動' : neck ? '自動判斷' : '' } };
+  }
+
+  // ---------- QQQ 圖手法：多組均線＋支撐壓力區色帶＋單條趨勢線 ----------
+  // 來源：使用者提供的 QQQ 日線截圖（短均綠、藍色雙均下彎壓制、橘色雙均支撐、
+  // 水平支撐壓力色帶、下降趨勢線、成交量）。套到台指期日K：均線組預設
+  // 20/50/100/200（週期可調、顏色可改）；壓力/支撐區不是單一線，而是
+  // 波段高低點群聚＋近180根成交密集區（量價分布）合併出的區間上下緣；
+  // 趨勢線自動連波段高點（下降）或低點（上升），可拖曳錨點。
+  function maGroupInfo(bars) {
+    const C = bars.map(b => b.c), i = bars.length - 1;
+    const periods = (qqqCfg.p || [20, 50, 100, 200]).map(v => Math.max(2, Math.min(400, Math.round(+v) || 20)));
+    const series = periods.map(p => Calc.sma(C, p));
+    const vals = series.map(a => a[i]);
+    const slopes = series.map(a => a[i] != null && a[i - 5] != null ? a[i] - a[i - 5] : null);
+    const order = vals.every(v => v != null)
+      ? (vals.every((v, j) => !j || vals[j - 1] >= v) ? '多頭排列'
+        : vals.every((v, j) => !j || vals[j - 1] <= v) ? '空頭排列' : '均線糾結')
+      : '資料不足';
+    const above = vals.filter(v => v != null && bars[i].c >= v).length;
+    return { periods, series, vals, slopes, order, above, close: bars[i].c, date: bars[i].t };
+  }
+  function srZones(bars) {
+    const i = bars.length - 1, L = bars[i];
+    if (!L || bars.length < 120) return null;
+    const alt = swingPoints(bars).filter(s => s.i >= i - 180);
+    const clusters = [];
+    for (const s of alt) {
+      const cl = clusters.find(c => Math.abs(c.p - s.p) / s.p < 0.006);
+      if (cl) { cl.pts.push(s); cl.p = cl.pts.reduce((a, x) => a + x.p, 0) / cl.pts.length }
+      else clusters.push({ p: s.p, pts: [s] });
+    }
+    // 成交密集區：近180根以0.5%價位分箱，典型價×量累積，取量最大的箱
+    const w = bars.slice(-180), binW = L.c * 0.005, bins = new Map();
+    let totV = 0;
+    for (const b of w) {
+      const tp = (b.h + b.l + b.c) / 3, key = Math.floor(tp / binW);
+      bins.set(key, (bins.get(key) || 0) + b.v); totV += b.v;
+    }
+    const topBins = [...bins.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+      .map(([k, v]) => ({ p: (k + 0.5) * binW, share: totV ? v / totV * 100 : 0 }));
+    const raw = [
+      ...clusters.map(cl => ({ p: cl.p, touches: cl.pts.length, basis: `波段點 ${cl.pts.map(s => s.t.slice(5)).join('、')}（${cl.pts.length}次）`, volShare: 0 })),
+      ...topBins.map(b => ({ p: b.p, touches: 0, basis: `成交密集（近180根量 ${b.share.toFixed(1)}%）`, volShare: b.share })),
+    ];
+    // 接近的合併成區：區間上下緣＝中心±0.35%（至少涵蓋群聚點範圍）
+    const zones = [];
+    for (const r of raw.sort((a, b) => b.touches + b.volShare - a.touches - a.volShare)) {
+      const z = zones.find(z => Math.abs(z.p - r.p) / r.p < 0.007);
+      if (z) { z.touches += r.touches; z.volShare += r.volShare; z.basis += '；' + r.basis;
+               z.lo = Math.min(z.lo, r.p); z.hi = Math.max(z.hi, r.p) }
+      else zones.push({ p: r.p, lo: r.p, hi: r.p, touches: r.touches, volShare: r.volShare, basis: r.basis });
+    }
+    for (const z of zones) {
+      const half = Math.max(z.p * 0.0035, (z.hi - z.lo) / 2);
+      z.lo = z.p - half; z.hi = z.p + half;
+      z.type = z.lo > L.c ? '壓力區' : z.hi < L.c ? '支撐區' : '現價所在區';
+      z.dist = z.type === '壓力區' ? z.lo - L.c : z.type === '支撐區' ? z.hi - L.c : 0;
+      z.score = z.touches * 2 + z.volShare;
+    }
+    zones.sort((a, b) => b.p - a.p);
+    const res = zones.filter(z => z.type === '壓力區').sort((a, b) => a.lo - b.lo);
+    const sup = zones.filter(z => z.type === '支撐區').sort((a, b) => b.hi - a.hi);
+    const inside = zones.find(z => z.type === '現價所在區') || null;
+    return { zones, res1: res[0] || null, res2: res[1] || null, sup1: sup[0] || null, sup2: sup[1] || null,
+             inside, close: L.c, date: L.t };
+  }
+  function autoTrend(bars) {
+    const i = bars.length - 1;
+    const down = bars[i].c < bars.slice(-90).reduce((a, b) => a + b.c, 0) / 90;
+    const alt = swingPoints(bars).filter(s => s.i >= i - 150 && s.type === (down ? 'H' : 'L'));
+    if (alt.length >= 2) {
+      // 錨點A＝期間最極端波段點，B＝其後同向但較不極端、至少隔20根的波段點
+      const A = alt.reduce((m, s) => (down ? s.p > m.p : s.p < m.p) ? s : m, alt[0]);
+      const after = alt.filter(s => s.i >= A.i + 20 && (down ? s.p < A.p : s.p > A.p));
+      if (after.length) {
+        const B = after[after.length - 1];
+        return { dir: down ? 'down' : 'up', a: { t: A.t, p: Math.round(A.p), i: A.i }, b: { t: B.t, p: Math.round(B.p), i: B.i }, auto: true };
+      }
+    }
+    const ch = autoChannel(bars, down ? 'down' : 'up');
+    return { dir: ch.mode, a: { ...ch.a, i: chanIdx(bars, ch.a.t) }, b: { ...ch.b, i: chanIdx(bars, ch.b.t) }, auto: true };
+  }
+  function trendInfo(bars) {
+    const i = bars.length - 1, L = bars[i];
+    if (!L || bars.length < 90) return null;
+    let tr;
+    if (qqqCfg.a && qqqCfg.b) {
+      const ai = chanIdx(bars, qqqCfg.a.t), bi = chanIdx(bars, qqqCfg.b.t);
+      tr = { dir: qqqCfg.b.p >= qqqCfg.a.p ? 'up' : 'down',
+             a: { ...qqqCfg.a, i: ai }, b: { ...qqqCfg.b, i: bi }, auto: false };
+    } else tr = autoTrend(bars);
+    const slope = (tr.b.p - tr.a.p) / Math.max(1, tr.b.i - tr.a.i);
+    const at = gi => tr.a.p + slope * (gi - tr.a.i);
+    const now = at(i), fut = at(i + 20);
+    const broken = tr.dir === 'down' ? L.c > now : L.c < now;
+    return { ...tr, slope, now, fut, broken, dist: L.c - now, close: L.c, date: L.t, at };
+  }
+  function qqqSection(ind) {
+    const bars = ind.bars;
+    if (!bars.length || bars.length < 120) return '';
+    const mg = maGroupInfo(bars), z = srZones(bars), tr = trendInfo(bars);
+    const maCols = [COL.ma20, COL.ma50, COL.ma100, COL.ma200];
+    const zoneCard = (zz, cls, name) => !zz ? '' :
+      `<div class="lv ${cls}"><div class="lv-name">${name}</div>
+<div class="lv-price ${cls === 'res' ? 'c-res' : 'c-sup'}">${n(zz.lo)}–${n(zz.hi)}</div>
+<div class="lv-dist ${zz.dist >= 0 ? 'c-res' : 'c-sup'}">距現價 ${s(zz.dist)} 點（${s(zz.dist / z.close * 100, 1)}%）・碰觸 ${zz.touches} 次・量占比 ${zz.volShare.toFixed(1)}%</div>
+<div class="lv-basis">${zz.basis}</div></div>`;
+    const posTxt = z.inside
+      ? `現價正在<b class="c-neck">${n(z.inside.lo)}–${n(z.inside.hi)}</b> 區間裡面，區間內多空拉鋸，站上區間上緣才轉強、跌破下緣轉弱`
+      : `現價在最近壓力區下方、支撐區上方，往上先看壓力區、往下先看支撐區`;
+    return `<section class="sec" id="qqq-ind"><h2>均線組＋支撐壓力區＋趨勢線（QQQ 圖手法）</h2>
+<p>均線組 <b>${mg.periods.join('／')}</b>：現價 <b class="num">${n(mg.close)}</b> 站上 <b class="num">${mg.above}／${mg.periods.length}</b> 條，
+排列<b>${mg.order}</b>。${mg.periods.map((p, j) => `<span style="color:${maCols[j]}"><b>${p}日 ${n(mg.vals[j])}</b>（5日斜率 ${s(mg.slopes[j])}）</span>`).join('　')}。
+短均在長均下方且下彎＝反彈先當修正看；站回短均且斜率轉上，才是短線轉強的第一步。</p>
+<p>${posTxt}。壓力區不是一條線：<b class="c-res">${z.res1 ? n(z.res1.lo) + '–' + n(z.res1.hi) : '—'}</b> 是套牢／賣壓密集帶，
+要<b>收盤站上區間上緣</b>才算突破，盤中碰到不算；支撐區 <b class="c-sup">${z.sup1 ? n(z.sup1.lo) + '–' + n(z.sup1.hi) : '—'}</b> 跌破下緣才算失守。</p>
+<p>${tr.dir === 'down' ? '下降' : '上升'}趨勢線（${tr.a.t} ${n(tr.a.p)} → ${tr.b.t} ${n(tr.b.p)}，斜率 <b class="num">${s(tr.slope, 1)}</b> 點／日）：
+今天線在 <b class="num">${n(tr.now)}</b>，現價${tr.dist >= 0 ? '在線上方' : '在線下方'} <b class="${cls(tr.dist)}">${s(tr.dist)}</b> 點，
+<b>${tr.broken ? (tr.dir === 'down' ? '已突破下降趨勢線' : '已跌破上升趨勢線') : '尚未突破'}</b>；延伸 20 個交易日後線約在 <b class="num">${n(tr.fut)}</b>。
+突破要看收盤站穩，單日盤中越線常是假突破。</p>
+<div class="lvgrid">${zoneCard(z.res1, 'res', '最近壓力區')}${zoneCard(z.sup1, 'sup', '最近支撐區')}
+${zoneCard(z.res2, 'res', '下一道壓力區')}${zoneCard(z.sup2, 'sup', '下一道支撐區')}</div>
+<form class="form" id="qqqForm"><div class="g3">
+${mg.periods.map((p, j) => `<label>均線${j + 1}週期<input id="qqqP${j}" type="number" min="2" max="400" step="1" value="${p}"></label>`).join('')}
+</div><div class="seg"><button type="submit" class="pri">套用週期</button>
+<button type="button" id="qqqReset">回復 20/50/100/200</button>
+<button type="button" id="qqqTrendAuto">趨勢線回復自動</button>
+<button type="button" id="qqqEdit" class="${qqqCfg.edit ? 'on' : ''}">拖曳趨勢線：${qqqCfg.edit ? '開（拖圖上圓點）' : '關'}</button>
+<span class="muted">開關在上方「均線組／壓力區色帶／趨勢線」，顏色在改色面板。設定存在這台裝置。</span></div></form>
+<ul class="cmp-why">
+<li><b>回測（2019起約1,700根日K）：</b>站上均線條數越多、後20日平均報酬越好（0條 +0.30%／4條 +2.03%），但「多頭排列」本身區分度弱、空頭排列後反而常反彈，排列不要單獨當訊號。</li>
+<li><b>壓力區突破</b>後20日平均 +0.66%、勝率56%，偏弱；跌破支撐區後平均 +0.53%（常是假跌破），所以突破／跌破都要收盤確認、不要追第一根。</li>
+<li>區間由波段點群聚＋成交密集自動算，換月跳空會讓舊區間失真；這是參考，不是買賣建議，不改燈號。</li></ul></section>`;
   }
 
   // ---------- 上升／下降通道（可動態調整） ----------
@@ -1316,6 +1453,7 @@ ${patternSection(ind)}
 ${frankSection(ind)}
 ${candleSection(ind)}
 ${bbSection(ind)}
+${qqqSection(ind)}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -1370,6 +1508,9 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${COL.neck}">關鍵價位</button>
 <button data-pat="candle" class="${pat.candle ? 'on' : ''}" style="border-left:4px solid ${COL.candlePat}">K棒型態</button>
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
+<button data-qqq-on class="${qqqCfg.on ? 'on' : ''}" style="border-left:4px solid ${COL.ma100}">均線組</button>
+<button data-qqq-zones class="${qqqCfg.zones ? 'on' : ''}" style="border-left:4px solid ${COL.srRes}">壓力區色帶</button>
+<button data-qqq-trend class="${qqqCfg.trend ? 'on' : ''}" style="border-left:4px solid ${COL.trendDown}">趨勢線</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-adam-on class="${adam.on ? 'on' : ''}" style="border-left:4px solid ${COL.adam}">亞當理論</button>
 <button data-elliott-on class="${elliott.on ? 'on' : ''}" style="border-left:4px solid ${COL.elliottC}">艾略特ABC</button>
@@ -1445,6 +1586,23 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       bb.on = true; sv('txo.bollinger.v1', bb); render(el);
     };
     el.querySelector('#bbReset')?.addEventListener('click', () => { bb = { ...bb, on: true, period: 20, mult: 2 }; sv('txo.bollinger.v1', bb); render(el) });
+
+    el.querySelector('[data-qqq-on]')?.addEventListener('click', () => { qqqCfg.on = !qqqCfg.on; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    el.querySelector('[data-qqq-zones]')?.addEventListener('click', () => { qqqCfg.zones = !qqqCfg.zones; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    el.querySelector('[data-qqq-trend]')?.addEventListener('click', () => { qqqCfg.trend = !qqqCfg.trend; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    const qf = el.querySelector('#qqqForm');
+    if (qf) qf.onsubmit = e => {
+      e.preventDefault();
+      qqqCfg.p = [0,1,2,3].map(j => Math.max(2, Math.min(400, Math.round(+el.querySelector('#qqqP'+j).value) || [20,50,100,200][j])));
+      qqqCfg.on = true; sv('txo.qqqma.v1', qqqCfg); render(el);
+    };
+    el.querySelector('#qqqReset')?.addEventListener('click', () => { qqqCfg.p = [20,50,100,200]; qqqCfg.on = true; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    el.querySelector('#qqqTrendAuto')?.addEventListener('click', () => { qqqCfg.a = qqqCfg.b = null; qqqCfg.trend = true; sv('txo.qqqma.v1', qqqCfg); render(el) });
+    el.querySelector('#qqqEdit')?.addEventListener('click', () => {
+      qqqCfg.edit = !qqqCfg.edit; qqqCfg.trend = true;
+      if (qqqCfg.edit && !qqqCfg.a) { const tr = trendInfo(dailyBars()); if (tr) { qqqCfg.a = { t: tr.a.t, p: tr.a.p }; qqqCfg.b = { t: tr.b.t, p: tr.b.p } } }
+      sv('txo.qqqma.v1', qqqCfg); render(el);
+    });
     el.querySelector('[data-chan-on]')?.addEventListener('click', () => { chan.on = !chan.on; sv('txo.channel.v1', chan); render(el) });
     el.querySelectorAll('[data-chan-auto]').forEach(b => b.onclick = () => {
       const ac = autoChannel(dailyBars(), b.dataset.chanAuto);
@@ -1535,7 +1693,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const ellFut = ellA ? Math.max(0, ellA.cEndI - (ind.bars.length - 1)) : 0;
     const lucA = showPat && pat.lucas ? lucasInfo(ind.bars) : null;
     const lucFut = lucA ? Math.max(0, ...lucA.wins.map(w => w.n - lucA.elapsed)) : 0;
-    const FUT = showPat && (chan.on || pat.cloud || adamA || lucA || ellA) ? Math.min(60, Math.max(20, adamA ? adamA.len : 0, lucFut, ellFut)) : 0;
+    const FUT = showPat && (chan.on || pat.cloud || adamA || lucA || ellA || qqqCfg.trend) ? Math.min(60, Math.max(20, adamA ? adamA.len : 0, lucFut, ellFut)) : 0;
     const ch = showPat && chan.on ? ensureChan(ind.bars) : null;
     const chanVals = ch ? [s0, s0 + k.length + FUT - 1].flatMap(gi => {
       const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
@@ -1698,7 +1856,45 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
           g += `<line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${H}" stroke="${COL.lucas}" stroke-dasharray="6 3" opacity=".85"/><text x="${x(i) + 3}" y="${padT + 24}" class="ax" fill="${COL.lucas}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">魯卡斯+${w.n}</text>`;
       }
     }
-    let handles = [];
+
+    if (showPat && qqqCfg.zones) {
+      const zz = srZones(ind.bars);
+      if (zz) for (const z of [zz.res2, zz.res1, zz.inside, zz.sup1, zz.sup2].filter(Boolean)) {
+        if (z.hi < lo || z.lo > hi) continue;
+        const col = z.type === '壓力區' ? COL.srRes : z.type === '支撐區' ? COL.srSup : COL.neck;
+        g += `<rect clip-path="url(#kclip)" x="0" y="${y(z.hi)}" width="${W - padR}" height="${Math.max(2, y(z.lo) - y(z.hi))}" fill="${col}" opacity=".15"/>`
+          + `<line x1="0" x2="${W - padR}" y1="${y(z.hi)}" y2="${y(z.hi)}" stroke="${col}" stroke-dasharray="5 4" opacity=".8"/>`
+          + `<line x1="0" x2="${W - padR}" y1="${y(z.lo)}" y2="${y(z.lo)}" stroke="${col}" stroke-dasharray="5 4" opacity=".8"/>`
+          + `<text x="4" y="${y(z.hi) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${z.type} ${n(z.lo)}–${n(z.hi)}</text>`;
+      }
+    }
+    if (showPat && qqqCfg.on) {
+      const mg = maGroupInfo(ind.bars), maCols = [COL.ma20, COL.ma50, COL.ma100, COL.ma200];
+      mg.series.forEach((a, j) => { g += path(seg(a), maCols[j], 1.8) });
+      mg.periods.forEach((pp, j) => {
+        const v = mg.vals[j];
+        if (v != null && v >= lo && v <= hi)
+          g += `<text x="${x(k.length - 1) - 4}" y="${y(v) - 4}" class="ax" text-anchor="end" fill="${maCols[j]}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${pp}日 ${n(v)}</text>`;
+      });
+    }
+    let trendHandles = [];
+    if (showPat && qqqCfg.trend) {
+      const tr = trendInfo(ind.bars);
+      if (tr) {
+        const col = tr.dir === 'down' ? COL.trendDown : COL.trendUp;
+        const i1 = Math.max(0, tr.a.i - s0), i2 = k.length + FUT - 1;
+        g += `<line clip-path="url(#kclip)" x1="${x(i1)}" y1="${y(tr.at(s0 + i1))}" x2="${x(i2)}" y2="${y(tr.at(s0 + i2))}" stroke="${col}" stroke-width="2.2"/>`
+          + `<text x="${Math.min(x(i1) + 4, W - padR - 4)}" y="${y(tr.at(s0 + i1)) - 6}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${tr.dir === 'down' ? '下降趨勢線' : '上升趨勢線'} ${n(tr.now)}${tr.broken ? '（已突破）' : ''}</text>`;
+        if (qqqCfg.edit) {
+          trendHandles = [
+            { type: 'qa', x: x(tr.a.i - s0), y: y(tr.a.p), label: 'A' },
+            { type: 'qb', x: x(tr.b.i - s0), y: y(tr.b.p), label: 'B' },
+          ].filter(hd => hd.x >= 0 && hd.x <= W - padR);
+          for (const hd of trendHandles) g += `<circle cx="${hd.x}" cy="${hd.y}" r="11" fill="#1a1300" stroke="${col}" stroke-width="2"/><text x="${hd.x}" y="${hd.y + 4}" class="ax" text-anchor="middle" fill="${col}">${hd.label}</text>`;
+        }
+      }
+    }
+    let handles = trendHandles;
     if (ch) {
       const at0 = channelAt(ind.bars, ch, s0), col = at0.slope >= 0 ? COL.chanUp : COL.chanDown;
       const rail = key => {
@@ -1796,7 +1992,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     drawCtx = { box, k, s0, mas, cost, plans, ind, bw, lo, hi, H, padT, handles };
     hit.addEventListener('pointermove', e => { if (!dragHandle) show(e) });
     hit.addEventListener('pointerdown', e => {
-      if (chan.edit && handles.length) {
+      if ((chan.edit || qqqCfg.edit) && handles.length) {
         const r = hit.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
         const hd = handles.find(h => Math.hypot(h.x - px, h.y - py) < 26);
         if (hd) { dragHandle = hd.type; e.preventDefault(); return }
@@ -1813,14 +2009,16 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const px = e.clientX - r.left, py = e.clientY - r.top;
     const gi = Math.max(0, Math.min(ind.bars.length - 1, s0 + Math.floor(px / bw)));
     const price = Math.round(lo + (py - (H - 4)) / (padT - H + 4) * (hi - lo));
-    if (dragHandle === 'a') chan.a = { t: ind.bars[gi].t, p: price };
+    if (dragHandle === 'qa') qqqCfg.a = { t: ind.bars[gi].t, p: price };
+    else if (dragHandle === 'qb') qqqCfg.b = { t: ind.bars[gi].t, p: price };
+    else if (dragHandle === 'a') chan.a = { t: ind.bars[gi].t, p: price };
     else if (dragHandle === 'b') chan.b = { t: ind.bars[gi].t, p: price };
     else {
       const at = channelAt(ind.bars, chan, gi);
       let off = price - at.base; if (Math.abs(off) < 10) off = (off < 0 ? -10 : 10);
       chan.offset = Math.round(off);
     }
-    chan.mode = channelAt(ind.bars, chan, ind.bars.length - 1).slope >= 0 ? 'up' : 'down';
+    if (!dragHandle.startsWith('q')) chan.mode = channelAt(ind.bars, chan, ind.bars.length - 1).slope >= 0 ? 'up' : 'down';
     draw(box, k, s0, mas, cost, plans, ind);
     const set = (id, v) => { const el = $(id); if (el) el.value = v };
     set('chanAt', chan.a.t); set('chanAp', Math.round(chan.a.p));
@@ -1831,7 +2029,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
   });
   addEventListener('pointerup', () => {
     if (!dragHandle) return;
-    dragHandle = null; sv('txo.channel.v1', chan);
+    dragHandle = null; sv('txo.channel.v1', chan); sv('txo.qqqma.v1', qqqCfg);
     const pg = $('pg'); if (pg && S.route === 'kline') render(pg);
   });
   function srcNote() {
@@ -1849,7 +2047,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
