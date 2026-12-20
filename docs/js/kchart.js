@@ -14,6 +14,7 @@
     neck: '#d1c847', head: '#f6acc5', left: '#88d147', target: '#1aff47', fib: '#ff80ff',
     planEntry: '#a1ff80', planStop: '#1affb2', planTarget: '#57ff1a',
     up: '#ff4d4f', down: '#35d07f', candlePat: '#ffb300', adam: '#ff6e40',
+    lucas: '#00e676', retrace: '#ff9100', gapUp: '#40c4ff', gapDown: '#e040fb', rightShoulder: '#ffee58',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -27,7 +28,8 @@
     ['neck', '頸線'], ['head', '頭部'], ['left', '左肩'], ['target', '測量目標'],
     ['fib', '費氏時間窗'], ['planEntry', '計畫進場'], ['planStop', '計畫停損'],
     ['planTarget', '計畫停利'], ['up', 'K 棒上漲'], ['down', 'K 棒下跌'], ['candlePat', 'K棒型態標記'],
-    ['adam', '亞當理論投影'],
+    ['adam', '亞當理論投影'], ['lucas', '魯卡斯時間窗'], ['retrace', '波段回檔線'],
+    ['gapUp', '向上缺口'], ['gapDown', '向下缺口'], ['rightShoulder', '右肩觀察區'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -40,7 +42,7 @@
   let colOpen = true;   // 改色面板預設展開，避免使用者找不到
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
-  let pat = Object.assign({ cloud: true, ma50200: true, levels: true, candle: true, left: '', head: '', neck: '', fibStart: '' }, ld('txo.pattern.v1', {}));
+  let pat = Object.assign({ cloud: true, ma50200: true, levels: true, candle: true, lucas: true, retrace: true, gaps: true, hsWatch: true, left: '', head: '', neck: '', fibStart: '', lucasStart: '' }, ld('txo.pattern.v1', {}));
   // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
   // capOn/capPct：通道寬度上限試行（2026-12-20 起，預設開啟、12% 現價）——崩跌時自動通道
   // 寬度可達現價 21%，位置 % 與市場溫度通道分項被撐高；回測（2019-11~2026-12，1,734 根）
@@ -193,6 +195,101 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
       ? { t: bars[idx + cnt].t, est: false }
       : { t: addWeekdays(bars[bars.length - 1].t, idx + cnt - (bars.length - 1)), est: true };
     return { start: bars[idx].t, auto, elapsed: bars.length - 1 - idx, d21: at(21), d34: at(34) };
+  }
+  // 魯卡斯數時間窗：與費氏窗並列的另一組時間數列（11/18/29/47，Lucas 數列），
+  // 起點自動用最近確認波段低點、可手動改。未驗證：費氏窗先前回測無明顯預測力，
+  // 魯卡斯窗同樣只當提醒、回測中，時間到不代表轉折。
+  function timeAt(bars, idx, cnt) {
+    return idx + cnt < bars.length
+      ? { t: bars[idx + cnt].t, est: false }
+      : { t: addWeekdays(bars[bars.length - 1].t, idx + cnt - (bars.length - 1)), est: true };
+  }
+  function lucasInfo(bars) {
+    let start = pat.lucasStart, auto = false;
+    if (!start) {
+      const lows = swingPoints(bars).filter(x => x.type === 'L');
+      start = lows.length ? lows[lows.length - 1].t
+        : bars.slice(-60).reduce((a, b) => b.l < a.l ? b : a, bars[bars.length - 1]).t;
+      auto = true;
+    }
+    let idx = bars.findIndex(b => b.t >= start); if (idx < 0) idx = bars.length - 1;
+    return { start: bars[idx].t, auto, elapsed: bars.length - 1 - idx,
+             wins: [11, 18, 29, 47].map(c => ({ n: c, ...timeAt(bars, idx, c) })) };
+  }
+  // 波段回檔價位：近 90 根最大波段（高低點誰先誰後決定方向）。
+  // 高→低的大跌段：反彈回檔位＝低點＋比例×波段幅度；低→高的大漲段：拉回支撐位＝高點−比例×幅度。
+  function retraceInfo(bars) {
+    const w = bars.slice(-90), off = bars.length - w.length;
+    if (w.length < 30) return null;
+    // 取幅度最大的方向波段：最大跌段（高→之後的低）vs 最大漲段（低→之後的高），
+    // 不能直接拿全窗最高最低（可能低點在高點之前、跨了兩段行情）。
+    let dd = null, runHi = { b: w[0], i: off };
+    w.forEach((b, i) => { if (b.h > runHi.b.h) runHi = { b, i: off + i };
+      const r = runHi.b.h - b.l; if (!dd || r > dd.range) dd = { hi: runHi, lo: { b, i: off + i }, range: r } });
+    let up = null, runLo = { b: w[0], i: off };
+    w.forEach((b, i) => { if (b.l < runLo.b.l) runLo = { b, i: off + i };
+      const r = b.h - runLo.b.l; if (!up || r > up.range) up = { hi: { b, i: off + i }, lo: runLo, range: r } });
+    const seg = dd.range >= up.range ? dd : up, hi = seg.hi, lo = seg.lo, range = seg.range;
+    if (range <= 0) return null;
+    const rebound = dd.range >= up.range;   // 跌段反彈看回檔壓力；漲段拉回看支撐
+    const close = bars[bars.length - 1].c;
+    const levels = [0.382, 0.5, 0.618, 0.765].map(r => {
+      const p = rebound ? lo.b.l + r * range : hi.b.h - r * range;
+      return { r, p, dist: p - close, distPct: (p / close - 1) * 100 };
+    });
+    const nowR = rebound ? (close - lo.b.l) / range : (hi.b.h - close) / range;
+    return { hi: { t: hi.b.t, p: hi.b.h }, lo: { t: lo.b.t, p: lo.b.l }, range, rebound, levels, nowR, close };
+  }
+  // 跳空缺口：今日低 > 昨高＝向上缺口（區間在下方，常當支撐）；今日高 < 昨低＝向下缺口（區間在上方，常當壓力）。
+  // 之後價格交易穿過缺口遠端＝已回補，只進到區間內＝部分回補。近月合約拼接的換月跳空也會被偵測到，要留意。
+  function gapInfo(bars) {
+    const close = bars[bars.length - 1].c, gaps = [];
+    for (let i = Math.max(1, bars.length - 250); i < bars.length; i++) {
+      const prev = bars[i - 1], cur = bars[i];
+      let g = null;
+      if (cur.l > prev.h) g = { type: 'up', i, t: cur.t, lo: prev.h, hi: cur.l };
+      else if (cur.h < prev.l) g = { type: 'down', i, t: cur.t, lo: cur.h, hi: prev.l };
+      if (!g) continue;
+      g.size = g.hi - g.lo; g.status = '未回補'; g.fillT = '';
+      for (let j = i + 1; j < bars.length; j++) {
+        const b = bars[j];
+        if ((g.type === 'up' && b.l <= g.lo) || (g.type === 'down' && b.h >= g.hi)) { g.status = '已回補'; g.fillT = b.t; break }
+        if (b.l < g.hi && b.h > g.lo) g.status = '部分回補';
+      }
+      gaps.push(g);
+    }
+    const open = gaps.filter(g => g.status !== '已回補');
+    const below = open.filter(g => g.hi < close).sort((a, b) => b.hi - a.hi)[0] || null;
+    const above = open.filter(g => g.lo > close).sort((a, b) => a.lo - b.lo)[0] || null;
+    return { gaps, open, below, above, recent: gaps.slice(-8).reverse(), close };
+  }
+  // 頭肩頂右肩觀察（嚴格偵測沒成立時的寬鬆候選，不硬判）：
+  // 近 160 根最高波段高點當頭部候選，左邊前一個波段高點當左肩候選，
+  // 頸線取頭部左右兩側波段低點平均，右肩取頭部之後、頸線低點之後的最高波段高點；
+  // 右肩區＝右肩價 ±2%。未跌破頸線一律標「未確認」，突破頭部失效。
+  function hsWatch(bars) {
+    const alt = swingPoints(bars), lastI = bars.length - 1, close = bars[lastI].c;
+    const recent = alt.filter(x => x.i >= lastI - 160);
+    const heads = recent.filter(x => x.type === 'H');
+    if (heads.length < 2) return null;
+    const head = heads.reduce((a, x) => x.p > a.p ? x : a, heads[0]);
+    const left = [...recent].reverse().find(x => x.type === 'H' && x.i < head.i);
+    const neckL = [...recent].reverse().find(x => x.type === 'L' && x.i < head.i);
+    const after = recent.filter(x => x.i > head.i);
+    const neckR = after.filter(x => x.type === 'L').sort((a, b) => a.p - b.p)[0];
+    if (!left || !neckL || !neckR) return null;
+    const rightCands = after.filter(x => x.type === 'H' && x.i > neckR.i && x.p < head.p);
+    const right = rightCands.length ? rightCands.reduce((a, x) => x.p > a.p ? x : a, rightCands[0]) : null;
+    if (!right || head.p < Math.max(left.p, right.p) * 1.01) return null;
+    const neck = (neckL.p + neckR.p) / 2;
+    const strict = detectPattern(bars, alt)?.kind === '疑似頭肩頂';
+    return { left, head, neckL, neckR, neck, right,
+             zoneLo: right.p * 0.98, zoneHi: right.p * 1.02,
+             target: neck - (head.p - neck), strict, close,
+             status: close > head.p ? '已突破頭部，型態失效'
+               : strict ? (close < neck ? '嚴格型態成立且已跌破頸線' : '嚴格型態成立，未跌破頸線（未確認）')
+               : close < neck ? '寬鬆候選：現價在頸線候選下方，但型態未嚴格成立（未確認）'
+               : '寬鬆候選：未跌破頸線（未確認）' };
   }
   const cleanPrice = v => String(v ?? '').replace(/[,，\s]/g, '');
   const patLevels = () => {
@@ -585,6 +682,43 @@ ${autoHtml}
 </ul></section>`;
   }
 
+  function frankSection(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1];
+    if (!L || bars.length < 60) return '';
+    const luc = lucasInfo(bars), fib = fibInfo(bars), ret = retraceInfo(bars),
+          gap = gapInfo(bars), hs = hsWatch(bars);
+    const gapCard = (g, name) => g
+      ? kpi('k-pattern', name, `${n(g.lo)}–${n(g.hi)}`,
+            `${g.t} ${g.type === 'up' ? '向上' : '向下'}缺口 ${n(g.size)} 點・${g.status}・距現價 ${s((g.lo + g.hi) / 2 - L.c)} 點`,
+            g.type === 'up' ? 'g' : 'r')
+      : kpi('k-pattern', name, '無', '近 250 根內沒有未回補缺口在這一側', '');
+    return `<section class="sec" id="frank-ind"><h2>回檔・缺口・時間窗・右肩觀察</h2>
+<p>台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）。這一區把「大波段反彈到哪裡算強、缺口在哪、時間窗何時到、右肩在哪」自動算好，開關在上方，顏色在改色面板。參考用，不改法人選擇權燈號，也不是買賣建議。</p>
+${ret ? `<p><b style="color:${COL.retrace}">波段回檔：</b>近 90 根大波段 ${ret.rebound ? `高 <b class="c-res">${n(ret.hi.p)}</b>（${ret.hi.t}）→ 低 <b class="c-sup">${n(ret.lo.p)}</b>（${ret.lo.t}），幅度 <b class="num">${n(ret.range)}</b> 點；目前反彈回檔約 <b class="num">${(ret.nowR * 100).toFixed(1)}%</b>（0%＝低點、100%＝回到高點）` : `低 <b class="c-sup">${n(ret.lo.p)}</b>（${ret.lo.t}）→ 高 <b class="c-res">${n(ret.hi.p)}</b>（${ret.hi.t}），幅度 <b class="num">${n(ret.range)}</b> 點；目前自高點拉回約 <b class="num">${(ret.nowR * 100).toFixed(1)}%</b>`}。回檔線畫在日 K 圖上（開關「回檔線」）。</p>
+<div class="kpis">${ret.levels.map(x => kpi('k-pattern', `回檔 ${x.r}`, n(x.p), `距現價 ${s(x.dist)} 點（${s(x.distPct, 1)}%）${Math.abs(x.distPct) < 1 ? '・現價就在附近' : ''}`, x.dist >= 0 ? 'r' : 'g')).join('')}</div>` : ''}
+<p><b style="color:${COL.gapUp}">跳空缺口：</b>下方最近未回補缺口 ${gap.below ? `<b class="c-sup">${n(gap.below.lo)}–${n(gap.below.hi)}</b>（${gap.below.t}，${gap.below.status}）` : '無'}；
+上方最近未回補缺口 ${gap.above ? `<b class="c-res">${n(gap.above.lo)}–${n(gap.above.hi)}</b>（${gap.above.t}，${gap.above.status}）` : '無'}。
+缺口常被當支撐／壓力與回補目標，但不保證一定回補；日 K 是近月合約拼接，換月跳空也會形成缺口。圖上以色帶顯示（開關「缺口」）。</p>
+<div class="kpis">${gapCard(gap.below, '下方最近缺口（支撐區）')}${gapCard(gap.above, '上方最近缺口（壓力區）')}
+${gap.recent.slice(0, 4).map(g => kpi('k-pattern', `${g.t} ${g.type === 'up' ? '向上' : '向下'}缺口`, `${n(g.lo)}–${n(g.hi)}`, `${n(g.size)} 點・${g.status}${g.fillT ? '（' + g.fillT + ' 回補）' : ''}`, g.type === 'up' ? 'g' : 'r')).join('')}</div>
+<p><b style="color:${COL.lucas}">魯卡斯時間窗（未驗證、回測中）：</b>起算日 <b class="num">${luc.start}</b>${luc.auto ? '（自動帶入最近波段低點，可改）' : ''}，已過 <b class="num">${luc.elapsed}</b> 個交易日；
+${luc.wins.map(w => `+${w.n} 約 <b class="c-info">${w.t}</b>${w.est ? '（估算）' : ''}`).join('、')}。
+與費氏窗（起算 ${fib.start}，+21 約 <b class="c-info">${fib.d21.t}</b>、+34 約 <b class="c-info">${fib.d34.t}</b>）並列顯示，圖上不同顏色垂直線。
+⚠️ 費氏窗先前回測無明顯預測力，魯卡斯窗同樣未驗證，只當提醒、回測中，時間到不代表轉折。</p>
+${hs ? `<p><b style="color:${COL.rightShoulder}">頭肩頂右肩觀察（${hs.strict ? '嚴格型態' : '寬鬆候選'}）：</b>
+左肩候選 <b class="num">${n(hs.left.p)}</b>（${hs.left.t}）、頭部候選 <b class="c-res">${n(hs.head.p)}</b>（${hs.head.t}）、
+頸線候選 <b class="c-neck">${n(hs.neck)}</b>（左低 ${n(hs.neckL.p)} 與右低 ${n(hs.neckR.p)} 平均）、
+右肩 <b class="num">${n(hs.right.p)}</b>（${hs.right.t}），右肩觀察區 <b class="c-info">${n(hs.zoneLo)}–${n(hs.zoneHi)}</b>（右肩 ±2%，圖上黃色帶）；
+測量目標 <b class="c-tgt">${n(hs.target)}</b>（頸線 − 型態高度，只是量出來，不是保證）。
+狀態：<b>${hs.status}</b>；現價距頸線 <b class="num">${s(L.c - hs.neck)}</b> 點。未跌破頸線不硬判頭肩頂成立。</p>`
+: '<p><b>頭肩頂右肩觀察：</b>近 160 根找不到合格的左肩／頭部／右肩候選，不硬湊。</p>'}
+<form class="form" id="lucasForm"><div class="g3">
+<label>魯卡斯起算日（留空＝自動波段低點）<input id="lucasStart" type="date" max="${L.t}" value="${esc(pat.lucasStart)}"></label>
+</div><div class="seg"><button type="submit" class="pri">套用起算日</button><button type="button" id="lucasAuto">回復自動</button>
+<span class="muted">費氏起算日在上方型態指標區改；兩個時間窗開關都在上方。</span></div></form>
+</section>`;
+  }
+
   function candleSection(ind) {
     const bars = ind.bars, L = bars[bars.length - 1];
     if (!L || bars.length < 30) return '';
@@ -696,6 +830,7 @@ ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
 ${patternSection(ind)}
+${frankSection(ind)}
 ${candleSection(ind)}
 ${bbSection(ind)}
 ${channelSection(ind)}
@@ -747,6 +882,10 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${COL.chanDown}">上升／下降通道</button>
 <button data-adam-on class="${adam.on ? 'on' : ''}" style="border-left:4px solid ${COL.adam}">亞當理論</button>
+<button data-pat="lucas" class="${pat.lucas ? 'on' : ''}" style="border-left:4px solid ${COL.lucas}">魯卡斯窗</button>
+<button data-pat="retrace" class="${pat.retrace ? 'on' : ''}" style="border-left:4px solid ${COL.retrace}">回檔線</button>
+<button data-pat="gaps" class="${pat.gaps ? 'on' : ''}" style="border-left:4px solid ${COL.gapUp}">缺口</button>
+<button data-pat="hsWatch" class="${pat.hsWatch ? 'on' : ''}" style="border-left:4px solid ${COL.rightShoulder}">右肩觀察</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>
 <div class="lvbox">
 <div style="font-weight:800;font-size:18px;color:#fff">關鍵價位（自動判斷）${auto ? `　<span class="muted" style="font-weight:400">現價 <b class="num">${n(auto.close)}</b>（${auto.date}）</span>` : ''}</div>
@@ -842,6 +981,9 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       sv('txo.adam.v1', adam); render(el);
     };
     el.querySelector('#adamAuto')?.addEventListener('click', () => { adam.start = ''; adam.on = true; sv('txo.adam.v1', adam); render(el) });
+    const lf = el.querySelector('#lucasForm');
+    if (lf) lf.onsubmit = e => { e.preventDefault(); pat.lucasStart = el.querySelector('#lucasStart').value; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) };
+    el.querySelector('#lucasAuto')?.addEventListener('click', () => { pat.lucasStart = ''; pat.lucas = true; sv('txo.pattern.v1', pat); render(el) });
     el.querySelector('[data-klast]')?.addEventListener('click', () => { st.off = 0; re() });
     const r = el.querySelector('#koff'); if (r) r.onchange = () => { st.off = +r.max - +r.value; re() };
   }
@@ -868,7 +1010,9 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const inView = shown.flat().filter(v => v != null);
     // 通道與雲帶往未來延伸 20 根（雲帶未來值今天就已知：先行帶往後移 26 根）
     const adamA = showPat && adam.on ? adamInfo(ind.bars) : null;
-    const FUT = showPat && (chan.on || pat.cloud || adamA) ? Math.max(20, adamA ? adamA.len : 0) : 0;
+    const lucA = showPat && pat.lucas ? lucasInfo(ind.bars) : null;
+    const lucFut = lucA ? Math.max(0, ...lucA.wins.map(w => w.n - lucA.elapsed)) : 0;
+    const FUT = showPat && (chan.on || pat.cloud || adamA || lucA) ? Math.min(60, Math.max(20, adamA ? adamA.len : 0, lucFut)) : 0;
     const ch = showPat && chan.on ? ensureChan(ind.bars) : null;
     const chanVals = ch ? [s0, s0 + k.length + FUT - 1].flatMap(gi => {
       const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
@@ -977,6 +1121,37 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         const i = gi - s0;
         if (i >= 0 && i < k.length + FUT)
           g += `<line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${H}" stroke="${COL.fib}" stroke-dasharray="3 4" opacity=".8"/><text x="${x(i) + 3}" y="${padT + 11}" class="ax" fill="${COL.fib}">${t}</text>`;
+      }
+    }
+    if (showPat && pat.retrace) {
+      const ret = retraceInfo(ind.bars);
+      if (ret) for (const x of ret.levels) if (x.p >= lo && x.p <= hi)
+        g += `<line x1="0" x2="${W - padR}" y1="${y(x.p)}" y2="${y(x.p)}" stroke="${COL.retrace}" stroke-width="1.3" stroke-dasharray="2 5" opacity=".9"/><text x="${W - padR - 4}" y="${y(x.p) - 4}" class="ax" text-anchor="end" fill="${COL.retrace}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">回檔 ${x.r} ${n(x.p)}</text>`;
+    }
+    if (showPat && pat.gaps) {
+      const gi2 = gapInfo(ind.bars);
+      for (const gp of gi2.open.filter(v => v.i - s0 >= -5 && v.i - s0 < k.length).slice(-6)) {
+        const col = gp.type === 'up' ? COL.gapUp : COL.gapDown;
+        const x0 = Math.max(0, x(gp.i - s0));
+        g += `<rect clip-path="url(#kclip)" x="${x0}" y="${y(gp.hi)}" width="${W - padR - x0}" height="${Math.max(2, y(gp.lo) - y(gp.hi))}" fill="${col}" opacity=".14"/>`
+          + `<text x="${Math.min(x0 + 4, W - padR - 4)}" y="${y(gp.hi) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${gp.type === 'up' ? '向上缺口' : '向下缺口'} ${n(gp.lo)}–${n(gp.hi)}${gp.status === '部分回補' ? '（部分回補）' : ''}</text>`;
+      }
+    }
+    if (showPat && pat.hsWatch) {
+      const hs = hsWatch(ind.bars);
+      if (hs) {
+        const x0 = Math.max(0, x(hs.right.i - s0));
+        g += `<rect clip-path="url(#kclip)" x="${x0}" y="${y(hs.zoneHi)}" width="${W - padR - x0}" height="${Math.max(2, y(hs.zoneLo) - y(hs.zoneHi))}" fill="${COL.rightShoulder}" opacity=".13"/>`
+          + `<text x="${Math.min(x0 + 4, W - padR - 4)}" y="${y(hs.zoneHi) - 4}" class="ax" fill="${COL.rightShoulder}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">右肩觀察區 ${n(hs.zoneLo)}–${n(hs.zoneHi)}（未確認）</text>`;
+      }
+    }
+    if (lucA) {
+      for (const w of lucA.wins) {
+        let gi = ind.bars.findIndex(b => b.t >= w.t);
+        if (gi < 0) gi = ind.bars.length - 1 + (w.n - lucA.elapsed);
+        const i = gi - s0;
+        if (i >= 0 && i < k.length + FUT)
+          g += `<line x1="${x(i)}" x2="${x(i)}" y1="${padT}" y2="${H}" stroke="${COL.lucas}" stroke-dasharray="6 3" opacity=".85"/><text x="${x(i) + 3}" y="${padT + 24}" class="ax" fill="${COL.lucas}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">魯卡斯+${w.n}</text>`;
       }
     }
     let handles = [];
@@ -1105,11 +1280,11 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
-    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
