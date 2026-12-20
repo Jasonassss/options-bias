@@ -685,6 +685,68 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
 </section>`;
   }
 
+
+  // V杯杯週一劇本價位（2026-12-21 專用）：來源 Threads @ven50353 2026-12-20 貼文。
+  // 台指反彈5,296點趨勢多、富台指換倉成本約40,000整數；夜盤收39,571。
+  // 單日劇本、非長期指標：日期標明，過 2026-12-21 自動淡化；實際開盤/高低/收盤記錄供 08:35 驗證。
+  const VCUP = { date: '2026-12-21', nightClose: 39571,
+    levels: [ [39361, '#35d07f', '多方防守線', '拉回不破找多；開在其下又拉過39,956反而是空方劇本'],
+              [39659, '#f5c518', '開盤參考線', '開在附近＝先等拉回39,361確認'],
+              [39880, '#ff8a3d', '突破找多線', '開39,361附近時突破這裡才找多'],
+              [39956, '#ff4d4f', '過熱警戒線', '開在其上＝過熱，做空較安全'],
+              [40000, '#c77dff', '富台換倉成本/整數關', '開在其上過熱更明顯，做空較安全'] ] };
+  function vcupScenario(px, open) {
+    if (px == null) return ['尚無即時價', '#888', '接上群益或等開盤後自動對照'];
+    const o = open ?? VCUP.nightClose;
+    if (px >= 40000) return ['過熱區（40,000上方）', '#c77dff', '劇本：做空較安全（開40,000以上過熱）；多單追價風險高，等拉回確認'];
+    if (px >= 39956) return ['過熱警戒區（39,956上方）', '#ff4d4f', o < 39361
+      ? '劇本：開39,361之下卻拉過39,956，做空較安全（假突破/過熱）'
+      : '劇本：做空較安全（開39,956以上過熱）；不追多'];
+    if (px >= 39880) return ['突破找多區（39,880上方）', '#ff8a3d', Math.abs(o - 39361) <= 300
+      ? '劇本：開39,361附近已突破39,880，找多（跌回39,880下失效）'
+      : '已站上突破線；原劇本找多條件是開39,361附近突破，開盤位置不同要打折看'];
+    if (px >= 39659) return ['開盤參考區（39,659～39,880）', '#f5c518', '劇本：開39,659附近先等拉回39,361不破再找多；直接追要等突破39,880'];
+    if (px >= 39361) return ['拉回防守區（39,361～39,659）', '#35d07f', '劇本：拉回39,361不破找多；跌破39,361就取消找多、轉觀望'];
+    return ['防守線下方（39,361之下）', '#6c9cff', '劇本：多方防守失守先觀望；若之後拉過39,956，反而是做空較安全的假突破劇本'];
+  }
+  window.__txoVcup = { scenario: vcupScenario, levels: VCUP.levels };
+  function vcupCard(bars, px, live) {
+    const today = todayISO(), expired = today > VCUP.date, isDay = today === VCUP.date;
+    const bar = bars.find(b => b.t === VCUP.date);
+    const open = bar?.o ?? null;
+    const [name, col, note] = vcupScenario(px, open);
+    // 記錄週一實際開盤與走勢（後端 Store 或 localStorage），供每日08:35驗證劇本
+    if (isDay || bar) {
+      Store.load('vcup').then(recs => {
+        const r = recs.find(x => x.date === VCUP.date) || { date: VCUP.date, source: '@ven50353 2026-12-20' };
+        if (open) r.open = open;
+        if (px) { r.last = px; r.high = Math.max(r.high ?? px, bar?.h ?? px, px); r.low = Math.min(r.low ?? px, bar?.l ?? px, px); }
+        if (bar && !live) r.close = bar.c;
+        r.scenario = name; r.updated = today;
+        if (!recs.includes(r)) recs.push(r);
+        Store.save('vcup', recs.slice(-60));
+      }).catch(() => {});
+    }
+    const rows = VCUP.levels.map(([lv, c, label, desc]) => {
+      const d = px == null ? null : px - lv;
+      return `<div class="sig" style="border-top:4px solid ${c}">
+<div><b style="color:${c}">${label}</b></div>
+<p><b class="num" style="font-size:22px;color:${c}">${n(lv)}</b>　${d == null ? '' : `現價距 <b class="${cls(d)}">${s(d)} 點</b>（${s(d / lv * 100, 2)}%）`}</p>
+<p class="muted">${desc}</p></div>`;
+    }).join('');
+    return `<section class="sec" id="vcup-card" style="border-color:#c77dff${expired ? ';opacity:.45' : ''}"><h2>週一劇本價位（2026-12-21 專用${expired ? '・已過期' : ''}）</h2>
+<p>來源：Threads <b>@ven50353</b> 2026-12-20 貼文——台指反彈 <b class="r">5,296 點</b>趨勢多、富台指換倉成本約 <b class="num">40,000</b> 整數；週五夜盤收 <b class="num">39,571</b>。
+${open ? `週一實際開盤 <b class="num" style="font-size:18px">${n(open)}</b>${bar ? `、高 <b class="r">${n(bar.h)}</b>、低 <b class="g">${n(bar.l)}</b>` : ''}。` : '週一開盤價待開盤後自動記錄。'}
+現價 <b class="num" style="font-size:20px">${n(px)}</b>${live ? '（群益即時）' : '（盤後/夜盤參考）'}。</p>
+<p><b style="color:${col};font-size:22px">目前落入：${name}</b><br>${note}。</p>
+<div class="sigs">${rows}</div>
+<p><b>劇本總表（白話）：</b>①開 <b class="num">39,659</b> 附近 → 拉回 <b class="g">39,361</b> 不破找多；
+②開 <b class="num">39,361</b> 附近 → 突破 <b class="r">39,880</b> 找多；
+③做空較安全：開 <b class="r">39,956</b> 以上／<b class="num">40,000</b> 以上過熱，或開 39,361 之下卻拉過 39,956。</p>
+<p class="muted">這是單日劇本、不是長期指標，準度未驗證（⑦準確度待驗證）；週一實際開盤/高低/收盤與落入劇本已自動記錄（${Store.where()} vcup），供每日08:35驗證。
+${expired ? '日期已過，本卡自動淡化，只留紀錄對照。' : '過 2026-12-21 本卡自動淡化。'}不改法人選擇權燈號、不是買賣建議，進出仍照今日紀律與停損。</p></section>`;
+  }
+
   async function render(el) {
     el.innerHTML = '<p class="empty">計算市場溫度中…</p>';
     const [bars, raw5m] = await Promise.all([loadDaily(), load5m()]);
@@ -724,6 +786,7 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
 ${tfJudgeCard(useBars, raw5m, livePx || L.c, tfRecords)}
+${vcupCard(useBars, livePx || L.c, !!livePx)}
 ${foreignFutCard(useBars)}
 ${scenarioBoard(useBars, livePx || L.c)}
 ${volMtfCard(useBars, raw5m)}
@@ -766,5 +829,5 @@ ${capitalCard(livePx || L.c)}
     if (el.querySelector('#disp')) disposition(el);
     if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
   } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li><b>紫線 OP 籌碼突破（自家版）</b>：紫線是本站 C−P 累積淨流正規化（預設1萬元=1紫點），淺綠門檻是開盤前30分鐘高低±100紫點；突破偏多、跌破偏空、門檻間不動作，背離跳警示。原作者公式保密，這是自家定義、待驗證。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li><b>週一劇本價位（2026-12-21專用）</b>：@ven50353的39,361/39,659/39,880/39,956/40,000五價位，現價自動對照落入哪個劇本，過期自動淡化，實際走勢記錄驗證。</li><li><b>紫線 OP 籌碼突破（自家版）</b>：紫線是本站 C−P 累積淨流正規化（預設1萬元=1紫點），淺綠門檻是開盤前30分鐘高低±100紫點；突破偏多、跌破偏空、門檻間不動作，背離跳警示。原作者公式保密，這是自家定義、待驗證。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();
