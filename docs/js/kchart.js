@@ -6,7 +6,7 @@
   // 每個指標的顏色都可自訂，存在這台裝置；33 項預設色全部不同、彼此可區分（K 棒維持紅漲綠跌）
   const COL_DEF = {
     ma5: '#ffff4d', ma10: '#ffa31a', ma20: '#80b2ff', ma60: '#be5eed', ma120: '#30b7e8', ma240: '#eeeeee',
-    cost: '#ff1ab2', ma50: '#ff1a1a', ma200: '#1affff',
+    cost: '#ff1ab2', ma50: '#ff1a1a', ma200: '#1affff', ma87: '#ff6d00', ma284: '#d500f9', ma43m: '#a1887f', pagoda: '#00bfa5',
     cloudUp: '#ffbb80', cloudDown: '#70db9b', spanA: '#db70a9', spanB: '#80ffd4',
     kdK: '#d1ff1a', kdD: '#715eed',
     bbUpper: '#ff1aff', bbMid: '#e7ffa3', bbLower: '#b31aff',
@@ -22,7 +22,8 @@
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
     ['ma120', '120 均線'], ['ma240', '240 均線'], ['cost', '20 成本線'],
-    ['ma50', '50 日線'], ['ma200', '200 日線'],
+    ['ma50', '50 日線'], ['ma200', '200 日線'], ['ma87', '87MA 神奇均線'], ['ma284', '284MA 神奇均線'],
+    ['ma43m', '43月線（國安基金參考）'], ['pagoda', '寶塔線翻紅／翻綠'],
     ['cloudUp', '雲帶填色（偏多）'], ['cloudDown', '雲帶填色（偏空）'],
     ['spanA', '先行帶 A'], ['spanB', '先行帶 B'],
     ['kdK', 'KD 的 K'], ['kdD', 'KD 的 D'],
@@ -48,7 +49,7 @@
   let colOpen = true;   // 改色面板預設展開，避免使用者找不到
   let st = Object.assign({ tf: 'D', n: 120, off: 0, night: false, ma: [5, 10, 20, 60], cost: true }, ld('txo.k2', {}));
   // 型態指標設定：開關與使用者自己判斷的關鍵價位（左肩／頭部／頸線／費氏起算日），存在這台裝置
-  let pat = Object.assign({ cloud: true, ma50200: true, levels: true, candle: true, lucas: true, retrace: true, gaps: true, hsWatch: true, left: '', head: '', neck: '', fibStart: '', lucasStart: '' }, ld('txo.pattern.v1', {}));
+  let pat = Object.assign({ cloud: true, ma50200: true, cheng: true, pagoda: true, ma43: true, levels: true, candle: true, lucas: true, retrace: true, gaps: true, hsWatch: true, left: '', head: '', neck: '', fibStart: '', lucasStart: '' }, ld('txo.pattern.v1', {}));
   // 上升／下降通道：錨點 A/B（日期+價位）決定基準線斜率，offset 是另一條平行軌的垂直距離（點，可正可負）
   // capOn/capPct：通道寬度上限試行（2026-12-20 起，預設開啟、12% 現價）——崩跌時自動通道
   // 寬度可達現價 21%，位置 % 與市場溫度通道分項被撐高；回測（2019-11~2026-12，1,734 根）
@@ -122,6 +123,26 @@
   // ---------- 型態指標（只用台指期日 K） ----------
   function indicators(bars) {
     const C = bars.map(b => b.c), ma50 = Calc.sma(C, 50), ma200 = Calc.sma(C, 200);
+    const ma87 = Calc.sma(C, 87), ma284 = Calc.sma(C, 284);
+    // 寶塔線10日（鄭詩翰口徑簡化版）：收盤破前10日最高高點翻紅、破前10日最低低點翻綠，狀態維持到反向翻
+    const pagoda = bars.map(() => null), pagodaFlips = [];
+    let pgState = null;
+    bars.forEach((b, i) => {
+      if (i >= 10) {
+        const hh = Math.max(...bars.slice(i - 10, i).map(x => x.h));
+        const ll = Math.min(...bars.slice(i - 10, i).map(x => x.l));
+        if (b.c > hh && pgState !== 'red') { pgState = 'red'; pagodaFlips.push({ i, t: b.t, type: '翻紅' }) }
+        else if (b.c < ll && pgState !== 'green') { pgState = 'green'; pagodaFlips.push({ i, t: b.t, type: '翻綠' }) }
+      }
+      pagoda[i] = pgState;
+    });
+    // 43月均線：月收盤的43個月平均。completed=只用已完成月份（回測口徑，無未來函數）；
+    // incl=含本月最新收盤的盤中估算（本月未收盤會變）。
+    const monthClose = new Map(); bars.forEach(b => monthClose.set(b.t.slice(0, 7), b.c));
+    const mKeys = [...monthClose.keys()], mVals = mKeys.map(k => monthClose.get(k));
+    const ma43Of = arr => arr.length >= 43 ? arr.slice(-43).reduce((a, x) => a + x, 0) / 43 : null;
+    const ma43m = { completed: ma43Of(mVals.slice(0, -1)), incl: ma43Of(mVals),
+                    months: mKeys.length, curMonth: mKeys[mKeys.length - 1] };
     // KD(9,3,3)：RSV 用近 9 日高低，K、D 各以 1/3 平滑，起始 50
     const kd = bars.map(() => null); let K = 50, D = 50;
     bars.forEach((b, i) => {
@@ -144,7 +165,7 @@
       if (a > 0 && b <= 0) cross = { t: bars[i].t, type: '死亡交叉' };
       if (a < 0 && b >= 0) cross = { t: bars[i].t, type: '黃金交叉' };
     }
-    return { bars, ma50, ma200, kd, ten, kij, cloudA, cloudB, spanB, cross, bb: bollinger(bars) };
+    return { bars, ma50, ma200, ma87, ma284, pagoda, pagodaFlips, ma43m, kd, ten, kij, cloudA, cloudB, spanB, cross, bb: bollinger(bars) };
   }
   // 布林通道（只用當根與之前 period-1 根收盤，無未來函數）
   function bollinger(bars) {
@@ -637,6 +658,105 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
 <span class="muted">改斜率會自動換算錨點 B 價位；設定存在這台裝置。開「拖曳調整」後，圖上 A／B 圓點改斜率與位置、另一軌圓點改寬度，拖的時候即時重繪；關閉時滑動 K 棒照常看價。</span></div></form>
 <ul class="cmp-why"><li><b>自動通道算法：</b>下降通道取最近 90 根、上升通道取最近 45 根，連前後半段波段高／低點（錨點至少隔 20 根），另一軌距離取期間 75 百分位距離。它只是初始值，趨勢轉折時要自己拖曳或重抓，不要當精準支撐壓力。</li></ul></section>`;
   }
+
+  // 鄭詩翰均線系統（87MA/284MA・43月線・寶塔線・台指VIX恐慌背離）
+  // 回測：加權指數1997-07~2026-12（7,221根）＋台指期2019~2026交叉驗證，詳見 STRATEGIES.md。
+  // 分級誠實標示：格局/狀態普通可用、交叉與碰線事件弱、VIX背離樣本74天待驗證。不改燈號。
+  function chengInfo(ind) {
+    const bars = ind.bars, i = bars.length - 1, L = bars[i];
+    if (!L || ind.ma284[i] == null) return null;
+    const ma87 = ind.ma87[i], ma284 = ind.ma284[i];
+    const slope20 = ind.ma284[i - 20] ? ma284 / ind.ma284[i - 20] * 100 - 100 : null;
+    const flips = ind.pagodaFlips;
+    // 台指VIX背離：對齊日K日期。底部背離=指數收盤創20日新低且VIX未創20日新高；
+    // 指數新高VIX未新高一併顯示（回測樣本74天，待驗證）。VIX寶塔：VIX收盤破前10日低翻綠=恐慌退潮。
+    const vixMap = new Map((S.market?.vix || []).map(x => [x.d, x.v]));
+    const aligned = bars.map((b, j) => ({ j, t: b.t, c: b.c, v: vixMap.get(b.t) })).filter(x => x.v != null);
+    let vixInfo = null;
+    if (aligned.length >= 21) {
+      const a = aligned[aligned.length - 1], prev = aligned.slice(-21, -1);
+      let st = null, lastFlip = null;
+      aligned.forEach((x, j) => {
+        if (j < 10) return;
+        const w = aligned.slice(j - 10, j).map(y => y.v);
+        if (x.v > Math.max(...w) && st !== 'red') { st = 'red'; lastFlip = { t: x.t, type: '翻紅（恐慌升溫）' } }
+        else if (x.v < Math.min(...w) && st !== 'green') { st = 'green'; lastFlip = { t: x.t, type: '翻綠（恐慌退潮）' } }
+      });
+      vixInfo = { date: a.t, vix: a.v, n: aligned.length,
+        idxNewLow: a.c < Math.min(...prev.map(x => x.c)),
+        idxNewHigh: a.c > Math.max(...prev.map(x => x.c)),
+        vixNewHigh: a.v > Math.max(...prev.map(x => x.v)),
+        vix20High: Math.max(...prev.map(x => x.v)), vix20Low: Math.min(...prev.map(x => x.v)),
+        pagoda: st, lastFlip };
+      vixInfo.bottomDiv = vixInfo.idxNewLow && !vixInfo.vixNewHigh;
+      vixInfo.topNote = vixInfo.idxNewHigh && !vixInfo.vixNewHigh;
+    }
+    return { date: L.t, close: L.c, ma87, ma284, slope20,
+      closeVs87: L.c / ma87 * 100 - 100, closeVs284: L.c / ma284 * 100 - 100,
+      ma87Vs284: ma87 / ma284 * 100 - 100,
+      deduct87: bars[i - 86] ? { t: bars[i - 86].t, c: bars[i - 86].c } : null,
+      deduct284: bars[i - 283] ? { t: bars[i - 283].t, c: bars[i - 283].c } : null,
+      pagoda: ind.pagoda[i], lastFlip: flips.length ? flips[flips.length - 1] : null,
+      ma43m: ind.ma43m,
+      dist43: ind.ma43m.completed ? L.c / ind.ma43m.completed * 100 - 100 : null,
+      vix: vixInfo };
+  }
+  function chengSection(ind) {
+    const v = chengInfo(ind);
+    if (!v) return `<section class="sec" id="cheng-ind"><h2>鄭詩翰均線系統：87MA／284MA・43月線・寶塔線</h2><p class="muted">台指期日 K 不足 284 根，還算不出 284MA。</p></section>`;
+    const pct = (x, d = 1) => `<b class="${x >= 0 ? 'r' : 'g'}">${x >= 0 ? '+' : ''}${x.toFixed(d)}%</b>`;
+    const regime = v.ma87Vs284 > 0
+      ? `87MA 還在 284MA 上方（${pct(v.ma87Vs284)}），中期架構<b>尚未死叉</b>`
+      : `87MA 已在 284MA 下方（${pct(v.ma87Vs284)}），中期架構<b>死叉後</b>`;
+    const pos87 = v.closeVs87 >= 0
+      ? `價格站上 87MA（${pct(v.closeVs87)}），做頭疑慮化解中`
+      : `價格在 87MA 下方 ${pct(v.closeVs87)}，<b>站回 87MA 才化解做頭疑慮</b>`;
+    const pos284 = Math.abs(v.closeVs284) <= 1
+      ? `價格正貼著 284MA（${pct(v.closeVs284)}），在測長線成本`
+      : `價格距 284MA ${pct(v.closeVs284)}`;
+    const slopeTxt = v.slope20 == null ? '' : v.slope20 > 0
+      ? `284MA 斜率仍走升（近20日 ${pct(v.slope20, 2)}），長線成本還在往上`
+      : `284MA 斜率走跌（近20日 ${pct(v.slope20, 2)}），長線成本往下`;
+    const bucket = v.dist43 == null ? null
+      : v.dist43 < -10 ? ['低於43月線10%以上', '歷史60日均+4.87%但勝率只有51%（靠大反彈拉平均），不是穩賺區']
+      : v.dist43 < 0 ? ['43月線下方10%內（國安基金參考區）', '歷史20日勝率71%、均+2.18%，是分桶裡最好的一區']
+      : v.dist43 < 10 ? ['43月線上方10%內', '歷史20日勝率63%、均+0.98%']
+      : v.dist43 < 25 ? ['高出43月線10–25%', '歷史20日均只有+0.03%，分桶裡最弱，追價報酬差']
+      : v.dist43 < 50 ? ['高出43月線25–50%', '歷史20日勝率56%、均+0.64%，長線乖離偏大、風險報酬普通']
+      : ['高出43月線50%以上', '歷史數字被2025–26單一行情段灌水（218/232天在2026），不要當常態'];
+    const vix = v.vix;
+    const vixTxt = !vix ? '台指VIX資料不足（需至少21天），背離判讀暫缺，不編造。'
+      : `台指VIX <b class="num">${vix.vix.toFixed(2)}</b>（${vix.date}，樣本 <b class="num">${vix.n}</b> 天）；`
+        + (vix.bottomDiv ? '<b class="r">底部背離出現中</b>：指數創20日新低、VIX未創20日新高，聰明錢進場的觀察訊號（待驗證）'
+          : vix.idxNewLow ? '指數創20日新低且VIX同步創20日新高，<b>沒有</b>底部背離，恐慌還在擴大'
+          : vix.topNote ? '指數創20日新高、VIX未創20日新高（上漲時VIX不升是常態，本身不是賣訊）'
+          : '目前沒有背離（指數未創20日新高／新低）')
+        + `；VIX寶塔線<b style="color:${COL.pagoda}">${vix.pagoda === 'green' ? '綠（恐慌退潮）' : vix.pagoda === 'red' ? '紅（恐慌升溫）' : '未翻'}</b>`
+        + (vix.lastFlip ? `，最近 ${vix.lastFlip.t} ${vix.lastFlip.type}` : '')
+        + '。VIX歷史只有近幾個月（期交所只保留近4個月），背離分級<b>待驗證</b>，每日累積中。';
+    return `<section class="sec" id="cheng-ind"><h2>鄭詩翰均線系統：87MA／284MA・43月線・寶塔線・恐慌背離</h2>
+<p>台指期日 K（${v.date} 收 <b class="num">${n(v.close)}</b>）：${regime}；${pos87}；${pos284}；${slopeTxt}。
+白話：87MA 是約4個月成本、284MA 是約14個月成本。回測（加權1997–2026）顯示這套<b>看格局與風險有用、猜轉折沒用</b>：
+87在284上方時20日跌超過5%的機率 <b class="num">13%</b>、下方時 <b class="num">20%</b>，但平均報酬反而是下方較高（跌深反彈），所以不要把「87&gt;284」當買進保證。
+站回87MA 後20日勝率 <b class="num">67%</b>、均 <b class="r">+2.40%</b>（150次）是這套裡最實在的事件；284斜率走升時碰到284，20日均 <b class="g">-0.12%</b>，<b>碰到不保證反彈</b>。不改法人選擇權燈號。</p>
+<div class="kpis">
+${kpi('k-cheng', '87MA（約4個月成本）', n(v.ma87), `現價 ${s(v.close - v.ma87)} 點（${v.closeVs87.toFixed(1)}%）${v.deduct87 ? `・明日扣抵 ${v.deduct87.t} 收 ${n(v.deduct87.c)}` : ''}`, cls(v.close - v.ma87))}
+${kpi('k-cheng', '284MA（約14個月成本）', n(v.ma284), `現價 ${s(v.close - v.ma284)} 點（${v.closeVs284.toFixed(1)}%）・斜率20日 ${v.slope20 == null ? '–' : v.slope20.toFixed(2) + '%'}${v.deduct284 ? `・扣抵 ${v.deduct284.t} 收 ${n(v.deduct284.c)}` : ''}`, cls(v.close - v.ma284))}
+${kpi('k-cheng', '87MA − 284MA', s(v.ma87 - v.ma284), v.ma87Vs284 > 0 ? '87在284上方，中期架構未死叉' : '87在284下方，死叉後', cls(v.ma87 - v.ma284))}
+${v.ma43m.completed ? kpi('k-cheng', '43月線（國安基金參考）', n(v.ma43m.completed), `現價距它 ${v.dist43.toFixed(1)}%・${bucket[0]}；含本月估算 ${n(v.ma43m.incl)}`, cls(v.dist43)) : ''}
+${kpi('k-cheng', '寶塔線10日', v.pagoda === 'red' ? '紅（偏多狀態）' : v.pagoda === 'green' ? '綠（偏空狀態）' : '未翻', v.lastFlip ? `最近 ${v.lastFlip.t} ${v.lastFlip.type}；翻紅=破前10日高、翻綠=破前10日低` : '尚無翻轉紀錄', v.pagoda === 'red' ? 'r' : 'g')}
+${vix ? kpi('k-cheng', '台指VIX恐慌指數', vix.vix.toFixed(2), `20日高 ${vix.vix20High.toFixed(2)}／低 ${vix.vix20Low.toFixed(2)}・${vix.bottomDiv ? '底部背離出現中' : '無底部背離'}（待驗證）`, vix.bottomDiv ? 'r' : '') : ''}
+</div>
+<p><b style="color:${COL.ma43m}">43月線怎麼看：</b>${v.ma43m.completed ? `43月線 <b class="num">${n(v.ma43m.completed)}</b>（只用已完成月份；含本月估算 <b class="num">${n(v.ma43m.incl)}</b>），現價高出 ${pct(v.dist43)}，落在「${bucket[0]}」：${bucket[1]}。` : '月K不足43個月，算不出43月線。'}
+鄭詩翰說國安基金歷次在43月線附近進場、2027展望約26,000–27,000；實測歷次進場月份距43月線從 <b class="g">-22%</b> 到 <b class="r">+14%</b> 都有，「附近」很寬，當長線風險溫度計可以、當進場線不行。現在距43月線還很遠，國安基金區不在眼前。</p>
+<p><b style="color:${COL.pagoda}">寶塔線與恐慌背離：</b>價格寶塔目前<b class="${v.pagoda === 'red' ? 'r' : 'g'}">${v.pagoda === 'red' ? '紅' : '綠'}</b>${v.lastFlip ? `（${v.lastFlip.t} ${v.lastFlip.type}）` : ''}；回測紅狀態20日均 <b class="r">+0.98%</b>、綠狀態 <b class="r">+0.10%</b>，狀態有區分，但「翻的那一天」本身跟任意一天差不多，不要追翻紅第一天。${vixTxt}</p>
+<ul class="cmp-why">
+<li><b>分級（⑦準確度頁同步）：</b>87/284格局、站回87、寶塔狀態、43月線距離＝△普通（看格局/風險）；87/284交叉（29年只有11/10次）與VIX背離（74天）＝？待驗證；284碰線反轉、斜率轉向＝✗不行（回測與直覺相反）。</li>
+<li><b>參數提醒：</b>87/284是奇特參數，鄰近的80/260、90/300結果幾乎一樣，代表有效的是「短成本在長成本上方」這個格局，不是87/284這兩個數字本身，不要過度擬合。</li>
+<li>CB均價105/100 ABC計畫、2027上半年逃命波、勞動節後空手是鄭詩翰的展望主張，本站無CB均價歷史可回測，列待驗證、不做成訊號。</li>
+</ul></section>`;
+  }
+
   function patternSection(ind) {
     const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1;
     if (!L || bars.length < 200) return `<section class="sec" id="pattern-ind"><h2>型態指標：50/200 日線・一目均衡・KD</h2><p class="muted">台指期日 K 不足 200 根，還算不出 200 日線。</p></section>`;
@@ -1191,6 +1311,7 @@ ${all.length > st.n ? `<div class="seg"><span class="muted">往前看</span><inp
 ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p) ? `價格在上面（${s(L.c - lastMA(p))}）` : `價格在下面（${s(L.c - lastMA(p))}）`, cls(L.c - lastMA(p)))).join('')}
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
+${chengSection(ind)}
 ${patternSection(ind)}
 ${frankSection(ind)}
 ${candleSection(ind)}
@@ -1243,6 +1364,9 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <div class="seg"><span class="muted">型態指標（日 K）</span>
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}" style="border-left:4px solid ${COL.spanA}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${COL.ma50}">50/200 日線</button>
+<button data-pat="cheng" class="${pat.cheng ? 'on' : ''}" style="border-left:4px solid ${COL.ma87}">87/284 神奇均線</button>
+<button data-pat="pagoda" class="${pat.pagoda ? 'on' : ''}" style="border-left:4px solid ${COL.pagoda}">寶塔線</button>
+<button data-pat="ma43" class="${pat.ma43 ? 'on' : ''}" style="border-left:4px solid ${COL.ma43m}">43月線</button>
 <button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${COL.neck}">關鍵價位</button>
 <button data-pat="candle" class="${pat.candle ? 'on' : ''}" style="border-left:4px solid ${COL.candlePat}">K棒型態</button>
 <button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${COL.bbUpper}">布林通道</button>
@@ -1401,6 +1525,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const lines = [...plans.flatMap(p => [p.entry, p.stop, p.target]).filter(Boolean), ...patLines.map(([v]) => v)];
     const shown = [...st.ma.map(p => seg(mas[p])), ...(st.cost ? [seg(cost)] : []),
       ...(showPat && pat.ma50200 ? [seg(ind.ma50), seg(ind.ma200)] : []),
+      ...(showPat && pat.cheng ? [seg(ind.ma87), seg(ind.ma284)] : []),
       ...(showPat && bb.on ? [seg(ind.bb.map(v => v?.upper ?? null)), seg(ind.bb.map(v => v?.lower ?? null))] : []),
       ...(showPat && pat.cloud ? [seg(ind.cloudA), seg(ind.cloudB)] : [])];
     const inView = shown.flat().filter(v => v != null);
@@ -1462,6 +1587,27 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     for (const p of MAS) if (st.ma.includes(p)) g += path(seg(mas[p]), COL['ma' + p]);
     if (st.cost) g += path(seg(cost), COL.cost, 1.8, 'stroke-dasharray="6 3"');
     if (showPat && pat.ma50200) g += path(seg(ind.ma50), COL.ma50, 1.8) + path(seg(ind.ma200), COL.ma200, 1.8);
+    if (showPat && pat.cheng) {
+      g += path(seg(ind.ma87), COL.ma87, 2.2) + path(seg(ind.ma284), COL.ma284, 2.2);
+      const gi2 = s0 + k.length - 1, haloC = 'style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700"';
+      if (ind.ma87[gi2] >= lo && ind.ma87[gi2] <= hi) g += `<text x="${x(k.length - 1) - 4}" y="${y(ind.ma87[gi2]) - 5}" class="ax" text-anchor="end" fill="${COL.ma87}" ${haloC}>87MA ${n(ind.ma87[gi2])}</text>`;
+      if (ind.ma284[gi2] >= lo && ind.ma284[gi2] <= hi) g += `<text x="${x(k.length - 1) - 4}" y="${y(ind.ma284[gi2]) + 14}" class="ax" text-anchor="end" fill="${COL.ma284}" ${haloC}>284MA ${n(ind.ma284[gi2])}</text>`;
+    }
+    if (showPat && pat.pagoda) {
+      for (const f of ind.pagodaFlips) {
+        const i = f.i - s0; if (i < 0 || i >= k.length) continue;
+        const b = k[i], red = f.type === '翻紅', col = red ? COL.up : COL.down;
+        const my = red ? y(b.h) - 14 : y(b.l) + 20;
+        if (my < padT + 8 || my > H - 4) continue;
+        g += `<path d="M ${x(i)} ${red ? y(b.h) - 5 : y(b.l) + 5} l -5 ${red ? -8 : 8} l 10 0 z" fill="${COL.pagoda}"/>`
+          + `<text x="${x(i)}" y="${my + (red ? -2 : 8)}" class="ax" text-anchor="middle" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">寶塔${f.type}</text>`;
+      }
+    }
+    if (showPat && pat.ma43 && ind.ma43m.completed) {
+      const v43 = ind.ma43m.completed, haloC = 'style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700"';
+      if (v43 >= lo && v43 <= hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v43)}" y2="${y(v43)}" stroke="${COL.ma43m}" stroke-width="2" stroke-dasharray="10 5"/><text x="4" y="${y(v43) - 4}" class="ax" fill="${COL.ma43m}" ${haloC}>43月線（國安基金參考） ${n(v43)}</text>`;
+      else g += `<text x="4" y="${v43 > hi ? padT + 11 : H - 4}" class="ax" fill="${COL.ma43m}" ${haloC}>43月線（國安基金參考） ${n(v43)} ${v43 > hi ? '↑（圖外）' : '↓（圖外，距現價 ' + (k[k.length - 1].c / v43 * 100 - 100).toFixed(0) + '%）'}</text>`;
+    }
     if (showPat && bb.on) {
       const U = seg(ind.bb.map(v => v?.upper ?? null)), Md = seg(ind.bb.map(v => v?.mid ?? null)), Lw = seg(ind.bb.map(v => v?.lower ?? null));
       let run = [];
@@ -1643,6 +1789,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
           + (ind.cloudA[gi] != null ? `　雲帶 ${n(Math.min(ind.cloudA[gi], ind.cloudB[gi]))}–${n(Math.max(ind.cloudA[gi], ind.cloudB[gi]))}` : '')
           + (ind.kd[gi] ? `　<span style="color:${COL.kdK}">KD K ${ind.kd[gi].k.toFixed(1)}</span>／<span style="color:${COL.kdD}">D ${ind.kd[gi].d.toFixed(1)}</span>` : '')
           + (bb.on && ind.bb[gi] ? `<br><span style="color:${COL.bbUpper}">布林 上 ${n(ind.bb[gi].upper)}／中 ${n(ind.bb[gi].mid)}／下 ${n(ind.bb[gi].lower)}　%B ${ind.bb[gi].pctB.toFixed(2)}　帶寬 ${ind.bb[gi].bandwidth.toFixed(1)}%</span>` : '')
+          + (ind.ma284[gi] != null ? `<br><span style="color:${COL.ma87}">87MA ${n(ind.ma87[gi])}</span>　<span style="color:${COL.ma284}">284MA ${n(ind.ma284[gi])}</span>　<span style="color:${COL.pagoda}">寶塔${ind.pagoda[gi] === 'red' ? '紅' : ind.pagoda[gi] === 'green' ? '綠' : '未翻'}</span>` : '')
         : '';
       $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COL.cost}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
     };
@@ -1702,11 +1849,12 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
     'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>關鍵價位自動判斷</b>：波段高低點（左右各 5 根確認）群聚＋整數關卡＋均線／雲帶／布林／通道彙整成支撐壓力清單；偵測到疑似頭肩或雙頂／雙底才自動填左肩／頭部／頸線與測量目標，沒有就明說無明確型態、頸線候選用下方最近波段低點。欄位留空用自動值，填了以手動為準，可回復自動。第二底／第二高右邊未滿 5 根時先以暫定波段點偵測並標「形成中」，突破頸線才算確認、跌破第二底失效。只是參考價位，不是買賣建議。</li><li><b>K棒型態</b>：自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線家族、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂，先看高低檔位置與趨勢背景再命名；型態需隔日確認，不是買賣建議。</li><li><b>亞當理論</b>：第二次反射，把過去走勢以現價為軸心鏡射到未來（投影價＝2×現價−過去收盤），只是推測、無統計保證，詳見下方亞當理論區。</li><li><b>費氏／魯卡斯時間窗</b>：費氏從起算日往後數 21／34 個交易日，魯卡斯數 11／18／29／47（起點自動用最近波段低點）；費氏窗回測無明顯預測力、魯卡斯未驗證，都只當提醒、回測中，時間到不代表轉折。</li><li><b>波段回檔線</b>：近 90 根大波段的 0.382／0.5／0.618／0.765 回檔價位，反彈到哪一檔看強弱，只是參考壓力／支撐。</li><li><b>跳空缺口</b>：向上缺口在下方當支撐區、向下缺口在上方當壓力區，標未回補／部分回補／已回補；不保證回補，換月跳空也會形成缺口。</li><li><b>右肩觀察</b>：嚴格頭肩偵測沒成立時的寬鬆候選（左肩／頭部／頸線／右肩區與測量目標），未跌破頸線一律未確認，不硬判。</li><li><b>量價確認/MACD/多週期</b>：上市成交金額（證交所盤後）5/10 日均量與量比、價量背離、W 底突破量能門檻；MACD(12,26,9) DIF/DEA/柱與背離；60 分 vs 日線 KD/MACD/布林/型態衝突判讀。調整日量能會被換股放大，量大不自動等於買盤。</li><li><b>艾略特 ABC</b>：自動抓最近波段低點為 A 起點、之後高點為 A 高、B 低點為拉回低點，C 目標＝B 低點＋倍數×A 幅度（目標帶 1.0／自訂／1.618，時間窗預設 A4／B8／C12 可調）。數浪主觀、未驗證，只當情境對照；跌破 A 起點失效。每日決策頁有四套劇本看板收斂這些投影。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-cheng': ['鄭詩翰均線系統怎麼看', '<ul><li><b>87MA／284MA</b>：約4個月／14個月平均成本。87在284上方＝中期架構未死叉（看風險：大跌機率較低），不是買進保證；價格站回87MA是回測裡最實在的化解做頭事件。</li><li><b>284斜率與碰線</b>：斜率走升只代表長線成本往上，回測碰到284不保證反彈。</li><li><b>43月線</b>：43個月平均，鄭詩翰稱國安基金參考區；實測進場距離很寬，當長線溫度計、不要當進場線。圖上在圖外時只標數字不撐開座標。</li><li><b>寶塔線10日</b>：收盤破前10日高翻紅、破前10日低翻綠；紅/綠狀態有區分，翻的那天不要追。</li><li><b>恐慌背離</b>：指數創20日新低但台指VIX未創20日新高＝底部背離觀察；VIX寶塔翻綠＝恐慌退潮。VIX歷史短，待驗證中。</li><li>顏色可在上方「指標顏色」面板改；不改法人選擇權燈號。</li></ul>'],
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
