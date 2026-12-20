@@ -345,6 +345,11 @@ ${warns.length ? `<div class="banner">${warns.join('<br>')}</div>` : `<p>規則�
     const box = el.querySelector('#disp'); if (!box) return;
     const u = S.chain.underlying.price;
     const [plans, paper] = await Promise.all([Store.load('plans'), Store.load('paper')]);
+    let realAcct = '';
+    if (S.src === 'live' && !S.chain.demo) {
+      const a = await loadAccount();
+      realAcct = `<h2>真實持倉（群益只讀）</h2>${realAccountHTML(a)}<h2 style="margin-top:16px">計畫與模擬持倉</h2>`;
+    }
     const planRow = p => {
       const L = p.dir > 0;
       const st = (L ? u <= p.stop : u >= p.stop) ? ['已觸停損，照計畫處理', 'dn']
@@ -364,7 +369,7 @@ ${warns.length ? `<div class="banner">${warns.join('<br>')}</div>` : `<p>規則�
       return `<div class="item"><div class="ih"><b>${t.dir > 0 ? '買進' : '賣出'} ${esc(t.name)} × ${t.qty}</b><b class="${cls(v)}">${v == null ? '無報價' : s(v) + ' 元'}</b></div>
 <p>${n(t.entry, 1)} → ${n(px, 1)}${pct == null ? '' : `（${s(pct, 1)}%）`}・${hint}</p></div>`;
     };
-    box.innerHTML = `<h2>計畫與持倉處置</h2>
+    box.innerHTML = `<h2>計畫與持倉處置</h2>${realAcct}
 ${plans.length ? plans.map(planRow).join('') : '<p class="muted">還沒有交易計畫。<a href="#plan">去寫第一個計畫 →</a>（進場、停損、停利先寫好，盤中照表操課）</p>'}
 ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h2>` + open.map(paperRow).join('') : '<p class="muted">沒有持有中的模擬單。<a href="#paper">模擬單驗證 →</a></p>'}`;
   }
@@ -473,65 +478,14 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     const yi2 = x => x == null ? '–' : x >= 1e12 ? (x / 1e12).toFixed(3) + ' 兆' : Math.round(x / 1e8).toLocaleString() + ' 億';
     const tfLine = x => !x?.ok ? `${x?.label || ''}資料不足（${x?.n || 0} 根，不編造）`
       : `${x.label} ${x.last.t} 收 <b class="num">${n(x.last.c)}</b>・KD <b class="num">K ${x.kd.k.toFixed(1)}／D ${x.kd.d.toFixed(1)}</b>${x.kd.k >= 80 ? '（<b class="r">過熱</b>）' : ''}・MACD DIF <b class="num">${n(x.macd.dif)}</b>／DEA <b class="num">${n(x.macd.dea)}</b>・布林上軌 <b class="c-res">${n(x.bb.upper)}</b> %B <b class="num">${x.bb.pctB.toFixed(2)}</b>・型態 <b>${x.pattern ? x.pattern.kind : '無明確 M 頭/W 底'}</b>${x.kdExtreme ? `<br><b class="r">⚠️ KD 極端值警示：K ${x.kd.k.toFixed(1)}（${x.kdExtreme === 'high' ? 'K&gt;95 極端過熱' : 'K&lt;5 極端超賣'}），距布林中線 ${s(x.distMid)} 點；只用小部位、先寫停損，強趨勢會鈍化、極端不等於馬上反轉（規則待回測驗證）</b>` : ''}`;
-    const thr = Object.assign({ hi: 10500, lo: 9000 }, ld('txo.volthr.v1', {}));  // 億元
-    const thrHtml = v ? `<p>初升波量能門檻（可調）：上市成交金額 <b class="num" style="font-size:18px">${yi2(v.last.amt)}</b>
-${v.last.amt >= thr.hi * 1e8 ? `<b class="r">已達 ${yi2(thr.hi * 1e8)} 門檻</b>` : v.last.amt >= thr.lo * 1e8 ? `<b style="color:#f5c518">達低標 ${yi2(thr.lo * 1e8)}、未達 ${yi2(thr.hi * 1e8)}</b>` : `<b class="g">未達低標 ${yi2(thr.lo * 1e8)}</b>`}。
-<span class="muted">門檻概念來自公開節目（初升波需量能確認）；富時指數調整/換股日成交金額會放大，達標要打折看，門檻本身待驗證。</span></p>
-<form class="form" id="volThrForm"><div class="g3">
-<label>量能門檻（億元）<input id="volThrHi" type="number" inputmode="numeric" min="0" step="100" value="${thr.hi}"></label>
-<label>低標（億元）<input id="volThrLo" type="number" inputmode="numeric" min="0" step="100" value="${thr.lo}"></label>
-</div><div class="seg"><button type="submit" class="pri">儲存量能門檻</button><span class="muted">預設 1.05 兆／低標 9,000 億，存在這台裝置。</span></div></form>` : '';
-    const memHtml = `<p><b>記憶體報價族群提醒（觀點待驗證）：</b>長約＋擴產通常是報價循環高點訊號，台灣記憶體以 DDR 為主、非 HBM，
-AI 資本支出見頂時報價族群容易先轉弱；反彈上去以調節為主、不追價攤平。此為公開節目觀點整理，尚未回測驗證，不是賣出建議。</p>`;
     return `<section class="sec" id="vol-mtf"><h2>量價確認・多週期衝突（短線 vs 中線劇本）</h2>
 ${v ? `<p>上市成交金額（證交所盤後 ${v.last.d}）<b style="font-size:18px">${yi2(v.last.amt)}</b>，量比（前5日均）<b class="num" style="font-size:18px">${v.ratio5.toFixed(2)} 倍</b>、前10日均量比 <b class="num">${v.ratio10.toFixed(2)} 倍</b>。<b>${v.verdict}。</b></p>
-<p>W 底量能條件：${v.wStatus}</p>${thrHtml}` : '<p class="muted">上市成交金額資料不足，不編造量價判讀。</p>'}${memHtml}
+<p>W 底量能條件：${v.wStatus}</p>` : '<p class="muted">上市成交金額資料不足，不編造量價判讀。</p>'}
 <p>${mtf ? tfLine(mtf.h) : '60 分資料不足'}<br>${mtf ? tfLine(mtf.d) : ''}</p>
 ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
 <p class="muted">短線劇本（60 分過熱/M 頭＝拉回風險）與中線劇本（日線 W 底/ABC，目標分層 41,547→44,300→45,705→50,269）分開看；細節與參數在 ② K 線頁量價/MACD/多週期區。不改燈號、不是買賣建議。</p></section>`;
   }
 
-
-
-  // 盤後籌碼快訊：三大法人現貨買賣超＋選擇權最大未平倉履約價＋近月/全月 PCR＋十大交易人淨留倉。
-  // 資料：證交所 BFI82U、期交所選擇權行情彙總（排除當日到期）與大額交易人表，每日盤後更新管線抓取。
-  // 淨留倉定義（本站）：前十大買方 − 前十大賣方（所有契約）；特定法人用括號內數字同理。
-  // 最大OI履約價當壓力/支撐、PCR極端值都還沒回測驗證，列⑦準確度待驗證，不改燈號。
-  function chipsCard(px) {
-    const arr = S.market?.chips || [];
-    const cur = arr[arr.length - 1], prev = arr[arr.length - 2];
-    if (!cur) return `<section class="sec" id="chips-snap"><h2>盤後籌碼快訊</h2>
-<p class="muted">盤後籌碼資料尚未抓到（每日更新管線會補），不編造數字。</p></section>`;
-    const pcr = S.market?.pcr || [];
-    const pcrAll = pcr.filter(x => x.d <= cur.d).slice(-2);
-    const dlt = (a, b, dec = 0) => a == null || b == null ? '–' : s(a - b, dec);
-    const yiS = v => v == null ? '–' : `<b class="${cls(v)}" style="font-size:18px">${s(v, 1)} 億</b>`;
-    const dist = k => k == null || !px ? '' : `（距現價 ${s(k / px * 100 - 100, 1)}%）`;
-    const to = (S.market?.turnover || []).filter(x => x.d <= cur.d).slice(-1)[0];
-    const totPct = cur.spot && to?.amt ? cur.spot.total * 1e8 / to.amt * 100 : null;
-    const lg = (side, key) => cur.large?.[side]?.[key];
-    const lgPrev = (side, key) => prev?.large?.[side]?.[key];
-    return `<section class="sec" id="chips-snap"><h2>盤後籌碼快訊（${cur.d}）</h2>
-<div class="sigs">
-<div class="sig" style="border-top:4px solid #ff8a3d"><div><b>現貨三大法人買賣超</b><span class="bd">證交所・上市</span></div>
-<p>自營商 ${yiS(cur.spot?.dealer)}・投信 ${yiS(cur.spot?.trust)}・外資 ${yiS(cur.spot?.foreign)}</p>
-<p>合計 ${yiS(cur.spot?.total)}${totPct == null ? '' : `，占當日上市成交金額 <b class="num">${s(totPct, 2)}%</b>（本站定義）`}</p>
-<p class="muted">自營商含自行買賣＋避險；期現背離（現貨買、期貨空）常見，不單獨判方向。</p></div>
-<div class="sig" style="border-top:4px solid #ff4d4f"><div><b>選擇權最大未平倉履約價</b><span class="bd">全契約合計</span></div>
-<p>Call 最大 <b class="c-res" style="font-size:20px">${n(cur.maxoi?.call?.k)}</b>${dist(cur.maxoi?.call?.k)}，OI <b class="num">${n(cur.maxoi?.call?.oi)} 口</b>（上方賣方牆參考）</p>
-<p>Put 最大 <b class="c-sup" style="font-size:20px">${n(cur.maxoi?.put?.k)}</b>${dist(cur.maxoi?.put?.k)}，OI <b class="num">${n(cur.maxoi?.put?.oi)} 口</b>（下方支撐參考）</p>
-<p class="muted">排除當日到期契約彙總；最大OI當壓力/支撐<b>回測待驗證</b>（⑦準確度），遠月大OI也會入選，先看距現價%再解讀。</p></div>
-<div class="sig" style="border-top:4px solid #6c9cff"><div><b>PCR（賣權/買權未平倉比）</b></div>
-<p>近月（${cur.near_code || '–'}）<b class="num" style="font-size:20px">${cur.pcr_near?.toFixed(3) ?? '–'}</b>，日增減 <b class="${cls((cur.pcr_near ?? 0) - (prev?.pcr_near ?? 0))}">${dlt(cur.pcr_near, prev?.pcr_near, 3)}</b></p>
-<p>全月（期交所官方）<b class="num" style="font-size:20px">${pcrAll[1] ? (pcrAll[1].oi / 100).toFixed(3) : '–'}</b>，日增減 <b class="${cls((pcrAll[1]?.oi ?? 0) - (pcrAll[0]?.oi ?? 0))}">${pcrAll.length > 1 ? s((pcrAll[1].oi - pcrAll[0].oi) / 100, 3) : '–'}</b></p>
-<p class="muted">PCR 低＝Call 未平倉遠多於 Put，上方賣方壓較重；PCR 極端值判讀<b>待驗證</b>，結算日會跳動（到期契約消失）。</p></div>
-<div class="sig" style="border-top:4px solid #f5c518"><div><b>十大交易人淨留倉</b><span class="bd">買方−賣方・所有契約</span></div>
-<p>Call 十大 <b class="${cls(lg('call', 'top10_net'))}" style="font-size:18px">${s(lg('call', 'top10_net'))} 口</b>（增減 ${dlt(lg('call', 'top10_net'), lgPrev('call', 'top10_net'))}）・特定法人 <b class="${cls(lg('call', 'spec_net'))}">${s(lg('call', 'spec_net'))} 口</b>（增減 ${dlt(lg('call', 'spec_net'), lgPrev('call', 'spec_net'))}）</p>
-<p>Put 十大 <b class="${cls(-(lg('put', 'top10_net') || 0))}" style="font-size:18px">${s(lg('put', 'top10_net'))} 口</b>（增減 ${dlt(lg('put', 'top10_net'), lgPrev('put', 'top10_net'))}）・特定法人 <b class="${cls(-(lg('put', 'spec_net') || 0))}">${s(lg('put', 'spec_net'))} 口</b>（增減 ${dlt(lg('put', 'spec_net'), lgPrev('put', 'spec_net'))}）</p>
-<p class="muted">Call 淨留倉為負＝前十大賣 Call 多於買 Call（賣方集中在上方）；Put 為正＝買 Put 避險/看跌部位集中。部位集中度參考，不改燈號。</p></div>
-</div>
-<p class="muted">資料：證交所三大法人買賣金額統計表、期交所選擇權每日行情與大額交易人未沖銷部位結構表，盤後每日更新；抓不到的欄位顯示 –，不編造。</p></section>`;
-  }
 
   // 三週期多空判讀：60分短線／日線中線／週月長線，透明計分（KD、MACD、布林/均線位置各 ±1），
   // 每日自動記錄一筆供後續驗證命中率（後端 JSON 或 localStorage，見卡片標示）。
@@ -665,7 +619,6 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
 <p>${decision}</p>
 <p class="muted">台指期${livePx ? `即時價 ${n(livePx)}（群益，溫度以即時價估算）` : `日 K ${L.t} 收 ${n(L.c)}（盤後，後端/群益連上後改用即時價估算）`}；法人與 PCR 為盤後資料。溫度是把本站六個指標加權成一個數字，公式公開在下面，不是黑箱、也不是買賣建議，不改法人選擇權燈號。回測提醒（2026-12-20）：法人/PCR 百分位只有約 260 天、單一行情段，分段檢驗方向不穩，溫度當狀態彙整看、不要當預測分數。</p></section>
 ${tfJudgeCard(useBars, raw5m, livePx || L.c, tfRecords)}
-${chipsCard(livePx || L.c)}
 ${foreignFutCard(useBars)}
 ${scenarioBoard(useBars, livePx || L.c)}
 ${volMtfCard(useBars, raw5m)}
@@ -699,12 +652,6 @@ ${capitalCard(livePx || L.c)}
               bPx: gv('capBPx'), bPct: gv('capBPct'), cPx: gv('capCPx'), cPct: gv('capCPct'),
               usedA: Math.max(0, gv('capUsedA')), usedB: Math.max(0, gv('capUsedB')), usedC: Math.max(0, gv('capUsedC')) };
       sv('txo.capital.v1', cap); toast('銀彈分級已儲存'); render(el);
-    };
-    const vtF = el.querySelector('#volThrForm');
-    if (vtF) vtF.onsubmit = e => {
-      e.preventDefault();
-      sv('txo.volthr.v1', { hi: Math.max(0, +$('volThrHi').value || 10500), lo: Math.max(0, +$('volThrLo').value || 9000) });
-      toast('量能門檻已儲存'); render(el);
     };
     disposition(el);
     opAt = Date.now(); opflow(el, useBars, temp);

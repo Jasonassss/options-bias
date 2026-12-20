@@ -64,6 +64,14 @@ class QuoteStore:
         self.status = {"state": "off", "detail": "尚未啟動", "invalid_codes": [],
                        "subscribed": 0, "last_quote_at": None}
         self.listener = None  # 可選 callback(code, q)：盤中 OP 籌碼流估算用
+        # 帳戶只讀快照（權益/保證金/部位）：只存記憶體，不寫檔不上傳
+        self.account = {"available": False, "state": "off",
+                        "detail": "尚未查詢帳戶（只讀，不下單）", "positions": [],
+                        "rights": None, "updated_at": None}
+
+    def set_account(self, **kw):
+        with self._lock:
+            self.account.update(kw)
 
     def put(self, code, q):
         q = dict(q)
@@ -229,7 +237,8 @@ def create_skcom_objects(comtypes_client, cfg=None, dll_finder=find_skcom_dll,
         center = comtypes_client.CreateObject("SKCOM.SKCenterLib")
         quote = comtypes_client.CreateObject("SKCOM.SKQuoteLib")
         reply = comtypes_client.CreateObject("SKCOM.SKReplyLib")
-        return center, quote, reply, None
+        order = comtypes_client.CreateObject("SKCOM.SKOrderLib")
+        return center, quote, reply, None, order
     except Exception as progid_err:  # noqa: BLE001
         dll = dll_finder(cfg)
         if not dll:
@@ -242,7 +251,8 @@ def create_skcom_objects(comtypes_client, cfg=None, dll_finder=find_skcom_dll,
         center = comtypes_client.CreateObject(sk.SKCenterLib, interface=sk.ISKCenterLib)
         quote = comtypes_client.CreateObject(sk.SKQuoteLib, interface=sk.ISKQuoteLib)
         reply = comtypes_client.CreateObject(sk.SKReplyLib, interface=sk.ISKReplyLib)
-        return center, quote, reply, sk
+        order = comtypes_client.CreateObject(sk.SKOrderLib, interface=sk.ISKOrderLib)
+        return center, quote, reply, sk, order
 
 
 def _call_stock(quote, sk, method, *args):
@@ -316,7 +326,7 @@ class CapitalAdapter:
             return
         store, codes = self.store, self.codes
         try:
-            center, quote, reply, sk = create_skcom_objects(comtypes.client, self.cfg)
+            center, quote, reply, sk, order = create_skcom_objects(comtypes.client, self.cfg)
         except Exception as e:  # noqa: BLE001
             self.store.set_status(state="error",
                                   detail=f"SKCOM 元件建立失敗，請確認已註冊 SKCOM.dll（{e}）")
@@ -410,8 +420,139 @@ class CapitalAdapter:
                 page += 1
             store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
                              detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else ""))
+
+            # ---- 帳戶只讀查詢（權益/保證金/部位）：絕不呼叫任何下單函式 ----
+            # 官方順序：Initialize → ReadCertByID → GetUserAccount（OnAccount）
+            # → SKReplyLib_ConnectByID 等 OnComplete → GetFutureRights/GetOpenInterestGW
+            from account import (CERT_CODES, CERT_HINT, parse_account_data,
+                                 parse_future_rights, parse_open_interest)
+            acct = {"full": None, "rights_rows": [], "pos_rows": [],
+                    "complete": threading.Event(), "querying": False}
+
+            class OrderSink:
+                def OnAccount(self, login_id, data):
+                    a = parse_account_data(data)
+                    if a and not acct["full"]:
+                        acct["full"] = a
+
+                def OnFutureRights(self, data):
+                    r = parse_future_rights(data)
+                    if r:
+                        acct["rights_rows"].append(r)
+
+                def OnFutureRightsStatus(self, status, msg):
+                    diag["rights_status"] = [status, str(msg)[:120]]
+
+                def OnOpenInterest(self, data):
+                    r = parse_open_interest(data)
+                    if r:
+                        acct["pos_rows"].append(r)
+
+                def OnOpenInterestJson(self, data):
+                    pass  # 逐筆 OnOpenInterest 已足夠，避免重複
+
+                def OnOpenInterestGWStatus(self, status, msg):
+                    diag["oi_status"] = [status, str(msg)[:120]]
+
+            class ReplyAcctSink:
+                def OnReplyMessage(self, user_id, msg):
+                    return -1
+
+                def OnComplete(self, login_id):
+                    acct["complete"].set()
+
+                def OnSolaceReplyConnection(self, login_id, err):
+                    diag["reply_conn_err"] = err
+
+            def _rc(v):
+                return v[-1] if isinstance(v, (list, tuple)) else v
+
+            def account_init():
+                try:
+                    order_sink = OrderSink()
+                    order_conn = _get_events(comtypes.client, order, order_sink, sk, "Order", diag)
+                    acct["keepalive"] = (order_sink, order_conn)
+                    rc = _rc(order.SKOrderLib_Initialize())
+                    diag["order_init_rc"] = rc
+                    if rc != 0:
+                        store.set_account(state="error", detail=f"帳戶初始化失敗代碼 {rc}。{CERT_HINT}")
+                        return False
+                    rc = _rc(order.ReadCertByID(uid))
+                    diag["read_cert_rc"] = rc
+                    if rc != 0:
+                        store.set_account(state="cert_required",
+                                          detail=f"憑證讀取失敗代碼 {rc}（{CERT_CODES.get(rc, '見群益錯誤碼表')}）。{CERT_HINT}")
+                        return False
+                    order.GetUserAccount()
+                    deadline = time.time() + 10
+                    while not acct["full"] and time.time() < deadline:
+                        pump(); time.sleep(0.05)
+                    if not acct["full"]:
+                        store.set_account(state="cert_required",
+                                          detail=f"取不到期貨帳號（可能未簽 API 同意書）。{CERT_HINT}")
+                        return False
+                    # 回報連線：等 OnComplete（逾時不擋查詢，查詢走 SKOrderLib）
+                    try:
+                        ra_sink = ReplyAcctSink()
+                        ra_conn = _get_events(comtypes.client, reply, ra_sink, sk, "Reply", diag)
+                        acct["keepalive2"] = (ra_sink, ra_conn)
+                        reply.SKReplyLib_ConnectByID(uid)
+                        deadline = time.time() + 10
+                        while not acct["complete"].is_set() and time.time() < deadline:
+                            pump(); time.sleep(0.05)
+                        diag["reply_complete"] = acct["complete"].is_set()
+                    except Exception as e:  # noqa: BLE001
+                        diag["reply_connect_error"] = str(e)[:200]
+                    store.set_account(state="ready", account_masked=acct["full"]["account_masked"],
+                                      detail="帳戶查詢就緒（只讀）")
+                    return True
+                except Exception as e:  # noqa: BLE001
+                    store.set_account(state="error", detail=f"帳戶查詢例外：{e}。{CERT_HINT}")
+                    return False
+
+            def account_query():
+                if not acct["full"] or acct["querying"]:
+                    return
+                acct["querying"] = True
+                acct["rights_rows"], acct["pos_rows"] = [], []
+                try:
+                    full = acct["full"]["full_account"]
+                    rc1 = _rc(order.GetFutureRights(uid, full, 1))  # 1=台幣
+                    rc2 = _rc(order.GetOpenInterestGW(uid, full))
+                    diag["rights_rc"], diag["oi_rc"] = rc1, rc2
+                    deadline = time.time() + 8
+                    while time.time() < deadline:
+                        pump(); time.sleep(0.05)
+                        if acct["rights_rows"] and time.time() > deadline - 6:
+                            break
+                    rights = acct["rights_rows"][0] if acct["rights_rows"] else None
+                    if rights is None and rc1 not in (0, 1019):
+                        store.set_account(state="cert_required" if rc1 in CERT_CODES else "error",
+                                          detail=f"權益數查詢失敗代碼 {rc1}（{CERT_CODES.get(rc1, '')}）。{CERT_HINT}")
+                        return
+                    store.set_account(
+                        available=rights is not None, state="ok" if rights else "querying",
+                        rights=rights, positions=list(acct["pos_rows"]),
+                        account_masked=acct["full"]["account_masked"],
+                        updated_at=dt.datetime.now(TW).isoformat(timespec="seconds"),
+                        detail="群益帳戶只讀查詢（本機顯示，不上傳）" if rights
+                               else "帳戶查詢中（1019=查詢未結束，稍後自動再查）")
+                except Exception as e:  # noqa: BLE001
+                    store.set_account(state="error", detail=f"帳戶查詢例外：{e}")
+                finally:
+                    acct["querying"] = False
+                    store.set_status(diag=diag)
+
+            acct_ok = account_init()
+            if acct_ok:
+                account_query()
+            refresh_sec = max(15, int(self.cfg.get("account_refresh_sec") or 30))
+            next_acct = time.time() + refresh_sec
             while True:  # COM 事件泵（reply_conn/quote_conn 保活中）
                 pump()
+                if acct_ok and time.time() >= next_acct:
+                    account_query()
+                    next_acct = time.time() + refresh_sec
                 time.sleep(0.05)
         except Exception as e:  # noqa: BLE001
             store.set_status(state="error", detail=f"群益 API 例外：{e}")

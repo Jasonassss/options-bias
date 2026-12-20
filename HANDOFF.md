@@ -13,7 +13,7 @@
 7. 指標準確度以「⑦ 準確度」頁與每日 08:35 回測為準；不準的指標要寫明為什麼不行。
 
 ## 目前狀態（2026-12-20 更新，Muse）
-- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #32（群益 diag2）。
+- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #33（帳戶只讀＋盤中警示，待合併確認）。
 - 已上線：法人燈號+百分位、每日決策/市場溫度、K線（50/200、雲帶、KD、布林、通道含寬度上限試行、關鍵價位自動判斷、W底、K棒、亞當、艾略特ABC、劇本看板、量價、MACD、多週期、溫度分桶、盤整結構、月線死叉、外資未平倉檢驗）、個股分頁、富台/摩台/費半/VIX/夜盤、OP籌碼流估算、準確度頁。
 - 每日 08:35（Asia/Taipei）Muse 排程跑全指標回測+三週期判斷驗證+修正不準項；每週六 08:00 補更新週五夜盤/美股資料。
 - 群益 API 已真連上（2026-12-20 18:37 使用者電腦 health 實測）：state=subscribed、已訂閱 123 檔、login_rc=0 SK_SUCCESS、last_quote_at 18:37:23、build=2026-12-20-diag2。後端在使用者電腦 Documents\options-bias\backend\，啟動檔目前叫 run_backend_new.bat（ASCII 版），黑色視窗不要關；重開前先關掉舊後端，避免舊程序佔 8765 port 讓 health 由舊版回答（曾發生）。後端未開時網站退回盤後資料並誠實標示。盤中即時判斷（OP籌碼流、尾盤訊號）準度追蹤已開始，標 API即時，與盤後訊號分開驗證。
@@ -30,3 +30,4 @@
 - 2026-12-20 Muse 修群益登入代碼 2017（SK_WARNING_REGISTER_REPLYLIB_ONREPLYMESSAGE_FIRST）：PR #30 後 health 顯示登入失敗 2017，與帳密無關。根因是 GetEvents 的 sink 與連線物件未存變數保活、被 GC 回收，OnReplyMessage 等於沒掛；且等 3003 用 ready.wait 阻塞 COM 執行緒未抽送訊息。修正：登入前掛 reply（return -1）與 quote 事件、sink/連線保活、等 3003 期間與主迴圈用 PumpWaitingMessages、2017 錯誤提示註明與帳密無關。修正已同步使用者電腦 backend，待重開後端驗證 health，尚未確認連上。
 - 2026-12-20 Muse 群益登入仍 2017 深入修復（diag2）：PR #31 同步後 health detail 仍舊措辭，疑舊程序佔 8765（原 server 先啟 adapter 才綁 port，舊程序在時新程序假裝重開）。修正：server 先綁 port 失敗即退出、health 帶 build/pid；adapter 工作執行緒先 pythoncom.CoInitialize() STA（原未初始化，事件註冊可能無效）、GetEvents 優先帶 gen module 事件介面、OnConnection 3003 改認第一參數 nKind（實測範例）、登入診斷 diag（事件註冊方式、OnReplyMessage 呼叫次數、Login rc、GetReturnCodeMessage、GetLastLogInfo）進 health detail；新增 backend/diag_skcom.py 一鍵診斷。待使用者關掉所有後端視窗重開，確認 health build=2026-12-20-diag2 後看 diag，尚未確認連上。
 - 2026-12-20 18:37 Muse 確認群益 API 真連上：使用者清掉舊 python 程序後只開一個後端，health build=2026-12-20-diag2、state=subscribed、已訂閱 123 檔、login_rc=0 SK_SUCCESS、last_quote_at 18:37:23。啟動檔在使用者電腦叫 run_backend_new.bat；注意事項：重開前先關舊後端避免兩個同時跑佔 port。實驗室空間已標記 API 已接入，08:35 排程已明訂用即時判斷紀錄（OP流/尾盤標 API即時、與盤後分開驗證）。
+- 2026-12-20 Muse 群益能做的都先做（使用者授權）：新增帳戶只讀查詢（SKOrderLib Initialize→ReadCertByID→GetUserAccount→ConnectByID 等 OnComplete→GetFutureRights 台幣/GetOpenInterestGW，每30秒刷新，/api/account 只給本機瀏覽器、帳號遮罩、不寫檔不上傳、原始碼無任何下單函式有測試把關）；憑證未裝/未驗章（1011/1038/1045）網站明示需裝群益 WebCA 憑證，不假裝讀到。每日決策持倉區與⑤我的帳戶顯示真實權益/浮動損益/可用保證金/部位。新增盤中警示（前端）：即時價穿越 39,300／自動關鍵價最近壓力支撐／通道上下軌／劇本觸發失效價，聲音+畫面橫幅，同價位同方向30分鐘不重複、離開0.15%重新武裝，連線設定可開關。訊號邏輯未更動。待使用者重開後端（run_backend_new.bat，先關舊視窗）驗證 health build=2026-12-20-account-alerts 與帳戶是否讀到（憑證狀態未知）。

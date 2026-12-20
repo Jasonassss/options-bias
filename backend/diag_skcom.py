@@ -9,7 +9,7 @@ from capital_adapter import create_skcom_objects, _get_events
 cfg = json.load(open(os.path.join(os.path.dirname(__file__), "config.json"), encoding="utf-8"))
 import pythoncom, comtypes.client
 pythoncom.CoInitialize(); print("[diag] CoInitialize STA ok")
-center, quote, reply, sk = create_skcom_objects(comtypes.client, cfg)
+center, quote, reply, sk, _order = create_skcom_objects(comtypes.client, cfg)
 print("[diag] objects ok, sk module:", bool(sk))
 if sk: print("[diag] event interfaces:", [n for n in dir(sk) if "Event" in n])
 diag = {"on_reply_message_calls": 0}

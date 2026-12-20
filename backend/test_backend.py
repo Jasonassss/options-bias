@@ -47,7 +47,7 @@ class TestSkcomCreate(unittest.TestCase):
             @staticmethod
             def CreateObject(name, interface=None):
                 return ("obj", name)
-        center, quote, reply, sk = create_skcom_objects(FakeClient)
+        center, quote, reply, sk, order = create_skcom_objects(FakeClient)
         self.assertEqual(center, ("obj", "SKCOM.SKCenterLib"))
         self.assertIsNone(sk)
 
@@ -58,6 +58,7 @@ class TestSkcomCreate(unittest.TestCase):
             SKCenterLib, ISKCenterLib = "coclass-center", "iface-center"
             SKQuoteLib, ISKQuoteLib = "coclass-quote", "iface-quote"
             SKReplyLib, ISKReplyLib = "coclass-reply", "iface-reply"
+            SKOrderLib, ISKOrderLib = "coclass-order", "iface-order"
 
         class FakeClient:
             @staticmethod
@@ -71,7 +72,7 @@ class TestSkcomCreate(unittest.TestCase):
             def GetModule(dll):
                 calls.append(("GetModule", dll))
 
-        center, quote, reply, sk = create_skcom_objects(
+        center, quote, reply, sk, order = create_skcom_objects(
             FakeClient, cfg={},
             dll_finder=lambda cfg: r"C:\capital-api\x64\SKCOM.dll",
             importer=lambda name: FakeSk)
@@ -79,6 +80,7 @@ class TestSkcomCreate(unittest.TestCase):
         self.assertEqual(center, ("obj", "coclass-center", "iface-center"))
         self.assertEqual(quote, ("obj", "coclass-quote", "iface-quote"))
         self.assertEqual(reply, ("obj", "coclass-reply", "iface-reply"))
+        self.assertEqual(order, ("obj", "coclass-order", "iface-order"))
         self.assertIs(sk, FakeSk)
 
     def test_no_progid_no_dll_clear_error(self):
@@ -321,6 +323,58 @@ class TestOpFlow(unittest.TestCase):
         srv = open(os.path.join(os.path.dirname(__file__), "server.py"), encoding="utf-8").read()
         self.assertLess(srv.index("ThreadingHTTPServer"), srv.rindex("backend.start_adapter()"))
         self.assertIn("BACKEND_BUILD", srv)
+
+
+class TestAccountReadOnly(unittest.TestCase):
+    def test_parse_rights_41_fields(self):
+        from account import parse_future_rights
+        v = ["0"] * 41
+        v[0], v[1], v[6], v[7], v[13], v[14], v[24], v[25], v[28] = \
+            "1000000", "5000", "1005000", "800000", "200000", "150000", "670", "TWD", "800000"
+        r = parse_future_rights(",".join(v))
+        self.assertEqual(r["equity"], 1005000)
+        self.assertEqual(r["initial_margin"], 200000)
+        self.assertEqual(r["currency"], "TWD")
+        self.assertIsNone(parse_future_rights("##,結束"))
+        self.assertIsNone(parse_future_rights("001,查無資料"))
+
+    def test_parse_open_interest_and_masking(self):
+        from account import parse_account_data, parse_open_interest
+        a = parse_account_data("TF,F020000,群益期貨,1234567,A123456789,王小明")
+        self.assertEqual(a["full_account"], "F0200001234567")
+        self.assertNotIn("1234567", a["account_masked"])
+        self.assertIsNone(parse_account_data("TS,9200,群益證券,1234567,A123456789,王小明"))
+        p = parse_open_interest("TO,F0200001234567,TXO39000L6,S,2,0,85.5,A123456789")
+        self.assertEqual((p["name"], p["side"], p["qty"], p["avg"]),
+                         ("TXO39000L6", "賣出", 2, 85.5))
+        self.assertNotIn("A123456789", str(p["raw"]))
+        self.assertIsNone(parse_open_interest("001,查無資料,F0200001234567"))
+
+    def test_no_order_methods_anywhere(self):
+        # 只讀保證：後端原始碼不得出現任何下單/刪改單函式呼叫
+        for fn in ("capital_adapter.py", "account.py", "server.py"):
+            src = open(os.path.join(os.path.dirname(__file__), fn), encoding="utf-8").read()
+            for bad in ("SendFutureOrder", "SendOptionOrder", "SendDuplexOrder",
+                        "CancelOrder", "DecreaseOrder", "CorrectPrice", "UnlockOrder"):
+                self.assertNotIn(bad, src, f"{fn} 不得呼叫 {bad}")
+
+    def test_account_init_order_and_cert_hint(self):
+        src = open(os.path.join(os.path.dirname(__file__), "capital_adapter.py"),
+                   encoding="utf-8").read()
+        self.assertLess(src.index("order.SKOrderLib_Initialize()"), src.index("order.ReadCertByID(uid)"))
+        self.assertLess(src.index("order.ReadCertByID(uid)"), src.index("order.GetUserAccount()"))
+        self.assertLess(src.index("order.GetUserAccount()"), src.index("reply.SKReplyLib_ConnectByID(uid)"))
+        self.assertIn("GetFutureRights(uid, full, 1)", src)
+        self.assertIn("GetOpenInterestGW(uid, full)", src)
+        self.assertIn("cert_required", src)
+
+    def test_alerts_frontend(self):
+        core = open(os.path.join(os.path.dirname(__file__), "..", "docs", "js", "core.js"),
+                    encoding="utf-8").read()
+        self.assertIn("39300", core)
+        self.assertIn("Alerts.check()", core)
+        self.assertIn("30 * 60 * 1000", core)  # 同觸發不重複轟炸
+        self.assertIn("AudioContext", core)
 
 
 if __name__ == "__main__":
