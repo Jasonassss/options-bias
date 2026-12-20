@@ -52,7 +52,7 @@ body:not([data-route=tquote]) .tqb{display:none}
 </style>
 <header>
 <nav class="top scroll" id="nav">
-  <button data-m="ov"><b>① 總覽</b><small>轉折警示・訊號・法人多空・結算</small></button>
+  <button data-m="ov"><b>① 總覽</b><small>每日決策・轉折警示・訊號・法人多空</small></button>
   <button data-m="k"><b>② K 線</b><small>交易計畫・成本・期貨籌碼</small></button>
   <button data-m="op" class="on"><b>③ 選擇權</b><small>T 字・VIX・末日・Gamma・莊家</small></button>
   <button data-m="sig"><b>④ 訊號驗證</b><small>排行榜・模擬單驗證・規則明細</small></button>
@@ -276,6 +276,7 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 <script src="js/vol.js"></script>
 <script src="js/compare.js?v=3"></script>
 <script src="js/kchart.js?v=6"></script>
+<script src="js/decision.js?v=1"></script>
 <script>
 {
   $('sh').addEventListener('click', e => { if (e.target === $('sh') || e.target.closest('.x')) close() });
