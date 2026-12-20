@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+K 線頁小圖資料：加權指數、富台指、摩台指、櫃買指數、美元指數、美元/台幣（日 K）。
+
+來源（公開資料，抓不到就保留上次並標示，不編造）：
+  加權指數    Yahoo Finance ^TWII 日 K（延遲）
+  美元指數    Yahoo Finance DX-Y.NYB 日 K（延遲）
+  美元/台幣   Yahoo Finance TWD=X 日 K（延遲）
+  櫃買指數    櫃買中心 OpenAPI tpex_index（只回當月，cache/multik_hist.json 累積歷史）
+  富台指      TradingView 延遲行情 SGX:TWN1! 每日 OHLC 快照累積（無公開歷史，先累積）
+  摩台指      港交所 MSCI 台灣(美元)指數期貨每日報告，往回補約 90 個交易日並累積
+
+用法：python build_multik.py --out docs/data
+輸出：docs/data/multik.json
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import time
+
+UA = {"User-Agent": "Mozilla/5.0"}
+TW = dt.timezone(dt.timedelta(hours=8))
+KEEP = 260  # 每檔保留約一年日 K
+
+
+def num(x):
+    try:
+        return float(str(x).replace(",", "").replace("+", "").replace("%", "").strip())
+    except (ValueError, AttributeError):
+        return None
+
+
+def yahoo(sym):
+    """Yahoo chart API 日 K，回傳 [{d,o,h,l,c,v}]。"""
+    import requests
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=2y&interval=1d"
+    r = requests.get(url, headers=UA, timeout=30)
+    r.raise_for_status()
+    res = r.json()["chart"]["result"][0]
+    ts = res["timestamp"]
+    q = res["indicators"]["quote"][0]
+    off = res["meta"].get("gmtoffset", 0)
+    out = []
+    for i, t in enumerate(ts):
+        o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+        if None in (o, h, l, c):
+            continue
+        d = dt.datetime.fromtimestamp(t + off, dt.timezone.utc).date().isoformat()
+        out.append({"d": d, "o": round(o, 4), "h": round(h, 4), "l": round(l, 4),
+                    "c": round(c, 4), "v": q["volume"][i] or 0})
+    return out[-KEEP:]
+
+
+def tpex_month():
+    """櫃買指數當月日 K（官方 OpenAPI）。"""
+    import requests
+    r = requests.get("https://www.tpex.org.tw/openapi/v1/tpex_index", headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for row in r.json():
+        d = str(row.get("Date", ""))
+        if not re.fullmatch(r"\d{8}", d):
+            continue
+        o, h, l, c = num(row.get("Open")), num(row.get("High")), num(row.get("Low")), num(row.get("Close"))
+        if None in (o, h, l, c):
+            continue
+        out.append({"d": f"{d[:4]}-{d[4:6]}-{d[6:]}", "o": o, "h": h, "l": l, "c": c, "v": 0})
+    return out
+
+
+def ftse_snapshot():
+    """富台指（SGX FTSE 台灣指數期貨近月）當日 OHLC 快照，TradingView 延遲行情。"""
+    import requests
+    payload = {"symbols": {"tickers": ["SGX:TWN1!"], "query": {"types": []}},
+               "columns": ["open", "high", "low", "close", "volume"]}
+    r = requests.post("https://scanner.tradingview.com/global/scan", json=payload,
+                      headers={**UA, "Content-Type": "application/json"}, timeout=30)
+    r.raise_for_status()
+    data = r.json().get("data", [])
+    if not data:
+        return None
+    o, h, l, c, v = (data[0]["d"] + [None] * 5)[:5]
+    if None in (o, h, l, c):
+        return None
+    today = dt.datetime.now(TW).date().isoformat()
+    return {"d": today, "o": o, "h": h, "l": l, "c": c, "v": v or 0}
+
+
+MTW_RE = re.compile(
+    r"^([A-Z]{3}-\d{2})\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+)\s*\|\s*"
+    r"([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+\.\d+)\s+([\d,]+)\s+([\d,]+\.\d+)\s+([+-][\d,]+\.\d+)\s*\|\s*"
+    r"[\d,]+\.\d+\s+[\d,]+\.\d+\s+([\d,]+)\s+([\d,]+)", re.M)
+
+
+def mtw_day(d):
+    """港交所每日報告某日摩台指：取成交量最大合約，日盤開高低＋結算價當收盤。"""
+    import requests
+    url = f"https://www.hkex.com.hk/eng/stat/dmstat/dayrpt/mtwf{d:%y%m%d}.htm"
+    r = requests.get(url, headers=UA, timeout=12)
+    if r.status_code != 200:
+        return None
+    t = re.sub(r"<[^>]+>", "", r.text)
+    best = None
+    for m in MTW_RE.finditer(t):
+        vol = int(num(m.group(13)) or 0)
+        if best is None or vol > best[0]:
+            best = (vol, m)
+    if not best:
+        return None
+    m = best[1]
+    return {"d": d.isoformat(), "o": num(m.group(7)), "h": num(m.group(8)),
+            "l": num(m.group(9)), "c": num(m.group(11)), "v": best[0]}
+
+
+def _safe_mtw(d):
+    try:
+        return mtw_day(d)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  摩台指 {d} 失敗：{ex}")
+        return None
+
+
+def merge(hist, key, bars):
+    """bars 合併進 hist[key]（dict 日期->bar），回傳排序後清單。"""
+    slot = hist.setdefault(key, {})
+    for b in bars or []:
+        if b and b.get("d"):
+            slot[b["d"]] = b
+    return [slot[d] for d in sorted(slot)][-KEEP:]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="docs/data")
+    ap.add_argument("--cache", default="cache")
+    a = ap.parse_args()
+    now = dt.datetime.now(TW)
+    hist_fn = os.path.join(a.cache, "multik_hist.json")
+    hist = json.load(open(hist_fn, encoding="utf-8")) if os.path.exists(hist_fn) else {}
+    old = {}
+    out_fn = os.path.join(a.out, "multik.json")
+    if os.path.exists(out_fn):
+        try:
+            old = json.load(open(out_fn, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            old = {}
+
+    def item(key, label, source, bars, note=""):
+        if not bars:
+            prev = (old.get("items") or {}).get(key)
+            if prev:
+                return prev
+            return {"label": label, "source": source, "bars": [], "note": "資料暫缺（來源未提供或抓取失敗）"}
+        last, prev = bars[-1], bars[-2] if len(bars) > 1 else None
+        chg = round(last["c"] - prev["c"], 4) if prev else None
+        return {"label": label, "source": source, "bars": bars, "note": note,
+                "last": last["c"], "date": last["d"], "chg": chg,
+                "pct": round(chg / prev["c"] * 100, 2) if prev and chg is not None else None}
+
+    items = {}
+    for key, label, sym, source in [
+        ("taiex", "加權指數", "%5ETWII", "Yahoo Finance ^TWII 日K（延遲）"),
+        ("dxy", "美元指數", "DX-Y.NYB", "Yahoo Finance DX-Y.NYB 日K（延遲）"),
+        ("usdtwd", "美元/台幣", "TWD%3DX", "Yahoo Finance TWD=X 日K（延遲）"),
+    ]:
+        try:
+            items[key] = item(key, label, source, yahoo(sym))
+        except Exception as ex:  # noqa: BLE001
+            print(f"  {label} 失敗，沿用上次：{ex}")
+            items[key] = item(key, label, source, [])
+
+    try:
+        bars = merge(hist, "tpex", tpex_month())
+    except Exception as ex:  # noqa: BLE001
+        print(f"  櫃買指數失敗，沿用累積：{ex}")
+        bars = merge(hist, "tpex", [])
+    items["tpex"] = item("tpex", "櫃買指數", "櫃買中心 OpenAPI tpex_index（官方，當月＋每日累積）",
+                         bars, note="官方只回當月，歷史每日累積中" if len(bars) < 60 else "")
+
+    try:
+        snap = ftse_snapshot()
+    except Exception as ex:  # noqa: BLE001
+        print(f"  富台指失敗，沿用累積：{ex}")
+        snap = None
+    bars = merge(hist, "ftse", [snap] if snap else [])
+    items["ftse"] = item("ftse", "富台指", "TradingView 延遲行情 SGX:TWN1!（新加坡富時台灣指數期貨，每日快照累積）",
+                         bars, note="無公開歷史，每日快照累積中" if len(bars) < 60 else "")
+
+    # 摩台指：往回補約 90 個交易日，cache 有的跳過
+    slot = hist.setdefault("msci", {})
+    want, d = [], now.date()
+    while len(slot) + len(want) < 90 and len(want) < 110:
+        d -= dt.timedelta(days=1)
+        if d.weekday() < 5 and d.isoformat() not in slot:
+            want.append(d)
+    if want:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            for bar in ex.map(lambda x: _safe_mtw(x), want):
+                if bar:
+                    slot[bar["d"]] = bar
+    try:
+        bar = mtw_day(now.date())
+        if bar:
+            slot[bar["d"]] = bar
+    except Exception:  # noqa: BLE001
+        pass
+    bars = merge(hist, "msci", [])
+    items["msci"] = item("msci", "摩台指", "港交所 MSCI 台灣(美元)指數期貨每日報告（日盤開高低＋結算價）", bars)
+
+    os.makedirs(a.cache, exist_ok=True)
+    with open(hist_fn, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False)
+    order = ["taiex", "ftse", "msci", "tpex", "dxy", "usdtwd"]
+    obj = {"updated": now.isoformat(timespec="seconds"),
+           "items": {k: items[k] for k in order}}
+    os.makedirs(a.out, exist_ok=True)
+    s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    old_s = open(out_fn, encoding="utf-8").read() if os.path.exists(out_fn) else ""
+    strip = lambda t: json.dumps({k: v for k, v in json.loads(t).items() if k != "updated"},
+                                 ensure_ascii=False, sort_keys=True) if t else ""
+    if strip(old_s) == strip(s):
+        print(f"  {out_fn} 沒變")
+        return
+    with open(out_fn, "w", encoding="utf-8") as f:
+        f.write(s)
+    print(f"  寫入 {out_fn}（{len(s) // 1024} KB）")
+    for k in order:
+        it = items[k]
+        print(f"  {it['label']} {len(it['bars'])} 根 最新 {it.get('date')} {it.get('last')}")
+
+
+if __name__ == "__main__":
+    main()
