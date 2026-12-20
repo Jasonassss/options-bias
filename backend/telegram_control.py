@@ -40,6 +40,12 @@ STATE_PATH = os.path.join(HERE, "data", "telegram_state.json")
 SERVER_PY = os.path.join(HERE, "server.py")
 LOG_PATH = os.path.join(HERE, "telegram_backend.log")
 PAUSE_PATH = os.path.join(HERE, ".watchdog_pause")
+VERSION = "2026-12-20-status-text"
+
+
+def log(msg):
+    """視窗狀態文字：每行帶時間，立刻 flush，不要一片黑。"""
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
 
 STATE_LABELS = {
     "subscribed": "群益已連線並訂閱行情",
@@ -434,6 +440,7 @@ class Bot:
         if not self.chat_id:
             self.chat_id = chat_id
             save_config_key(self.config_path, "telegram_chat_id", chat_id)
+            log("已綁定這支手機為控制者，之後只接受你的指令")
             self.api.send(chat_id, "✅ 已綁定這支手機為控制者，之後只接受你的指令。")
             return True
         return chat_id == self.chat_id
@@ -458,14 +465,16 @@ class Bot:
         if not chat.get("id"):
             return
         if not self._authorized(chat):
-            print(f"[telegram] 拒絕未授權 chat {chat.get('id')}")
+            log(f"拒絕未授權 chat {chat.get('id')}")
             return
         if action not in ("menu", "start", "stop", "restart", "status",
                           "diagnose"):
             self.api.send(self.chat_id, "看不懂這個指令，傳 /start 開選單。")
             return
+        log(f"收到指令：{action}")
         if action == "menu":
             self.api.send(self.chat_id, self.control.handle(action), menu=True)
+            log("已回覆選單，等待手機按按鈕")
             return
         # 立即回「查詢中…」讓使用者知道指令已收到（電腦開著、網路通），
         # 查完再把同一則訊息更新成結果，不另外洗版；編輯失敗才補發新訊息。
@@ -478,6 +487,7 @@ class Bot:
         except Exception:  # noqa: BLE001
             ack = None
         result = self.control.handle(action)
+        log(f"指令 {action} 結果：{result.splitlines()[0] if result else ''}")
         message_id = ack.get("message_id") if isinstance(ack, dict) else None
         if message_id:
             try:
@@ -489,7 +499,13 @@ class Bot:
 
     def run_forever(self):
         offset = None
-        print("[telegram] 控制程式啟動，等待手機指令（Ctrl+C 結束）")
+        log("=" * 56)
+        log(f"options-bias Telegram 後端控制  版本 {VERSION}")
+        log("綁定狀態：" + ("已綁定你的手機，只接受你的指令"
+                           if self.chat_id else
+                           "尚未綁定，手機對機器人傳 /start 自動綁定"))
+        log("等待手機指令中（啟動／停止／重開／狀態／診斷），不要關這個視窗")
+        log("=" * 56)
         while True:
             try:
                 payload = {"timeout": 30,
@@ -502,7 +518,7 @@ class Bot:
             except KeyboardInterrupt:
                 raise
             except Exception as e:  # noqa: BLE001
-                print(f"[telegram] 連線錯誤，5 秒後重試：{e}")
+                log(f"連線錯誤，5 秒後重試：{e}")
                 time.sleep(5)
 
 
@@ -520,7 +536,7 @@ def main():
     try:
         bot.run_forever()
     except KeyboardInterrupt:
-        print("[telegram] 結束")
+        log("Telegram 控制結束")
     return 0
 
 

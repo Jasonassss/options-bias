@@ -16,7 +16,7 @@
    "telegram_chat_id": ""
    ```
    `telegram_chat_id` 留空即可。
-3. 雙擊 `backend\run_telegram_control.bat`，黑色視窗不要關。
+3. 雙擊 `backend\run_telegram_control.bat`，視窗會印版本、綁定狀態與等待指令，收到指令也會印時間與結果，不要關。
 4. 手機打開你剛建的機器人，傳 `/start`。
    第一次傳訊會自動綁定你的 chat id 並寫回 config.json，
    之後只接受你的指令，其他人傳訊一律拒絕。
@@ -74,3 +74,9 @@
   2. 問 Muse 這台電腦是否在線：電腦在線但機器人沒反應＝控制程式沒跑
      或連不到 Telegram（回電腦雙擊 run_telegram_control.bat）；
      電腦不在線＝關機／休眠／斷網，需開機或恢復網路，手機無法遠端救。
+
+## 視窗狀態文字
+
+- Telegram 控制視窗：啟動印版本、綁定狀態、等待指令；收到指令印時間、指令與結果第一行。
+- 看門狗視窗：啟動印說明；狀態變化印時間與 OK／PAUSED／RESTARTING，每 5 分鐘一行 heartbeat，不洗版。
+- 更新後要重開兩個視窗才生效：關掉舊視窗，`watchdog.txt` 改名覆蓋 `watchdog.bat` 後雙擊；Telegram 控制關掉再雙擊 `run_telegram_control.bat`。

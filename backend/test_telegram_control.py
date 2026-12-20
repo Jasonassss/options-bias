@@ -282,3 +282,17 @@ class TestFastAckAndDiagnose(unittest.TestCase):
         import inspect
         self.assertLessEqual(
             inspect.signature(tc.fetch_health).parameters["timeout"].default, 1.5)
+
+    def test_window_status_text_printed(self):
+        import contextlib
+        import io
+        api, ctl, bot = self.make_bot()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            bot.handle_update({"message": {
+                "chat": {"id": 111, "type": "private"}, "text": "狀態"}})
+        out = buf.getvalue()
+        self.assertIn("收到指令：status", out)
+        self.assertIn("指令 status 結果：", out)
+        self.assertIn("後端執行中", out)
+        self.assertRegex(out, r"\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]")
