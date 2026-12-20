@@ -19,7 +19,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -43,6 +43,7 @@
     ['trendUp', '上升趨勢線'], ['trendDown', '下降趨勢線'],
     ['ma43d', '43MA 日生命線'], ['deduct', '扣抵倒數'], ['cbTemp', 'CB市場溫度'],
     ['marginQ', '融資四象限'], ['secondBuy', '第二買點標記'],
+    ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -938,6 +939,135 @@ ${h.needPct != null ? `光靠台積電把加權推到阻力共振區下緣，台
 <label>權重資料日期<input id="haiyiWeightDate" type="date" value="${esc(haiyiCfg.weightDate)}"></label>
 </div><div class="seg"><button type="submit" class="pri">套用權重</button>
 <span class="muted">期交所每月月底更新成分股市值比重，更新後改這裡；設定存在這台裝置。</span></div></form></section>`;
+  }
+
+
+  // ---------- 海伊 HTF Momentum Filter（自建代理版） ----------
+  // 概念來自海伊股倉：用大週期（週線）動能過濾日線方向。原參數未公開，
+  // 自建代理版定義寫死：週線 RSI(14, Wilder) 減其 5 週移動平均＝動能柱；
+  // 日線呈現時，本週 RSI 用當日收盤當暫定週收盤逐日更新（無未來函數）。
+  // 柱>0＝週動能強於其均線（大週期偏多），柱<0 偏空；柱擴張＝動能加速，
+  // 柱收縮＝動能減速。非海伊原版，不宣稱相同。回測見卡片與⑦準確度。
+  function htfSeries(bars) {
+    // 週分組（週一為週首，與 wkey 一致），週收盤＝該週最後一根日K收盤
+    const weeks = []; // {key, lastIdx, close}
+    bars.forEach((b, i) => {
+      const k = wkey(b.t);
+      if (weeks.length && weeks[weeks.length - 1].key === k) {
+        weeks[weeks.length - 1].lastIdx = i; weeks[weeks.length - 1].close = b.c;
+      } else weeks.push({ key: k, lastIdx: i, close: b.c });
+    });
+    const wc = weeks.map(w => w.close);
+    // Wilder RSI14 逐週狀態（avgGain/avgLoss/rsi）
+    const stW = new Array(wc.length).fill(null);
+    if (wc.length > 14) {
+      let ag = 0, al = 0;
+      for (let i = 1; i <= 14; i++) { const ch = wc[i] - wc[i - 1]; ag += Math.max(ch, 0); al += Math.max(-ch, 0); }
+      ag /= 14; al /= 14;
+      stW[14] = { ag, al, rsi: al === 0 ? 100 : 100 - 100 / (1 + ag / al) };
+      for (let i = 15; i < wc.length; i++) {
+        const ch = wc[i] - wc[i - 1];
+        ag = (ag * 13 + Math.max(ch, 0)) / 14; al = (al * 13 + Math.max(-ch, 0)) / 14;
+        stW[i] = { ag, al, rsi: al === 0 ? 100 : 100 - 100 / (1 + ag / al) };
+      }
+    }
+    // 每根日K：本週暫定 RSI（用當日收盤取代本週收盤，自上週狀態推一步）
+    const out = bars.map(() => null);
+    let wi = 0;
+    bars.forEach((b, i) => {
+      while (wi < weeks.length - 1 && i > weeks[wi].lastIdx) wi++;
+      if (wi < 19 || !stW[wi - 1]) return; // 需 RSI 本身＋5週均線（前4週已完成）
+      const prev = stW[wi - 1], ch = b.c - wc[wi - 1];
+      const ag = (prev.ag * 13 + Math.max(ch, 0)) / 14;
+      const al = (prev.al * 13 + Math.max(-ch, 0)) / 14;
+      const rsi = al === 0 ? 100 : 100 - 100 / (1 + ag / al);
+      let ma = rsi;
+      for (let k = 1; k <= 4; k++) ma += stW[wi - k].rsi;
+      ma /= 5;
+      out[i] = { rsi, ma, hist: rsi - ma };
+    });
+    return out;
+  }
+  function htfInfo(bars) {
+    if (!bars || bars.length < 300) return null;
+    const ser = htfSeries(bars), i = bars.length - 1;
+    if (!ser[i]) return null;
+    const cur = ser[i], prev = ser[i - 1], prev5 = ser[i - 5];
+    // 狀態：正/負 × 擴張/收縮（與昨日比絕對值）
+    const expanding = prev ? Math.abs(cur.hist) > Math.abs(prev.hist) : null;
+    const state = cur.hist > 0
+      ? (expanding ? '大週期動能偏多且加速' : '大週期動能偏多但減速')
+      : (expanding ? '大週期動能偏空且加速' : '大週期動能偏空但減速（空方力道收斂）');
+    // 最近翻正/翻負日
+    let lastFlip = null;
+    for (let j = i; j > 0; j--) {
+      if (ser[j] && ser[j - 1] && ((ser[j - 1].hist <= 0 && ser[j].hist > 0) || (ser[j - 1].hist >= 0 && ser[j].hist < 0))) {
+        lastFlip = { t: bars[j].t, dir: ser[j].hist > 0 ? '翻正' : '翻負', ago: i - j }; break;
+      }
+    }
+    // 即時重算回測：翻正/翻負/正柱開始收縮/負柱開始收縮 後 5/20 日
+    const stat = idxs => [5, 20].map(h => {
+      const rs = idxs.filter(j => j + h < bars.length).map(j => bars[j + h].c / bars[j].c - 1);
+      return rs.length ? { n: rs.length, win: rs.filter(r => r > 0).length / rs.length * 100,
+                           avg: rs.reduce((a, r) => a + r, 0) / rs.length * 100 } : null;
+    });
+    const idx = { flipPos: [], flipNeg: [], contract: [], negContract: [], base: [] };
+    for (let j = 2; j < bars.length; j++) {
+      if (!ser[j] || !ser[j - 1] || !ser[j - 2]) continue;
+      idx.base.push(j);
+      if (ser[j - 1].hist <= 0 && ser[j].hist > 0) idx.flipPos.push(j);
+      if (ser[j - 1].hist >= 0 && ser[j].hist < 0) idx.flipNeg.push(j);
+      if (ser[j].hist > 0 && ser[j].hist < ser[j - 1].hist && ser[j - 1].hist >= ser[j - 2].hist) idx.contract.push(j);
+      if (ser[j].hist < 0 && ser[j].hist > ser[j - 1].hist && ser[j - 1].hist <= ser[j - 2].hist) idx.negContract.push(j);
+    }
+    return { date: bars[i].t, close: bars[i].c, cur, prev, prev5, expanding, state, lastFlip,
+             ser, bars,
+             bt: { base: stat(idx.base), flipPos: stat(idx.flipPos), flipNeg: stat(idx.flipNeg),
+                   contract: stat(idx.contract), negContract: stat(idx.negContract) } };
+  }
+  function htfSection() {
+    const h = htfInfo(dailyBars());
+    if (!h) return '';
+    try {
+      const log = ld('txo.htflog', []).filter(x => x.d !== h.date);
+      log.push({ d: h.date, close: h.close, rsi: +h.cur.rsi.toFixed(2), ma: +h.cur.ma.toFixed(2),
+                 hist: +h.cur.hist.toFixed(2), state: h.state });
+      sv('txo.htflog', log.slice(-180));
+    } catch (e) {}
+    // 近60根日K動能柱 SVG（紅正綠負，擴張亮、收縮淡）
+    const N = 60, seg = h.ser.slice(-N), segBars = h.bars.slice(-N);
+    const mx = Math.max(1, ...seg.filter(Boolean).map(x => Math.abs(x.hist)));
+    const W = 720, H = 120, mid = H / 2, bw = W / N;
+    const rects = seg.map((x, j) => {
+      if (!x) return '';
+      const bh = Math.abs(x.hist) / mx * (mid - 6);
+      const p = j > 0 ? seg[j - 1] : null;
+      const exp = p ? Math.abs(x.hist) > Math.abs(p.hist) : true;
+      const col = x.hist > 0 ? COL.htfUp : COL.htfDown;
+      return `<rect x="${(j * bw + 0.5).toFixed(1)}" y="${(x.hist > 0 ? mid - bh : mid).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${Math.max(1, bh).toFixed(1)}" fill="${col}" opacity="${exp ? 1 : 0.45}"><title>${segBars[j].t} 柱 ${x.hist >= 0 ? '+' : ''}${x.hist.toFixed(2)}</title></rect>`;
+    }).join('');
+    const btRow = (label, a) => `<tr><td>${label}</td>${a.map(x => x
+      ? `<td>${x.n} 次，勝率 <b class="num">${n(x.win, 1)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b></td>` : '<td>—</td>').join('')}</tr>`;
+    return `<section class="sec" id="htf-ind"><h2>HTF 大週期動能濾網（海伊概念・自建代理版）</h2>
+<p>台指期 <b class="num">${n(h.close)}</b>（${h.date}）：週線 RSI(14) <b class="num">${n(h.cur.rsi, 1)}</b>，
+其 5 週均線 <b class="num">${n(h.cur.ma, 1)}</b>，動能柱 <b class="${cls(h.cur.hist)}">${s(h.cur.hist, 2)}</b>
+（昨日 ${s(h.prev?.hist, 2)}、一週前 ${s(h.prev5?.hist, 2)}）＝<b>${h.state}</b>。
+${h.lastFlip ? `最近一次${h.lastFlip.dir}在 ${h.lastFlip.t}（${h.lastFlip.ago} 個交易日前）。` : ''}
+柱 &gt; 0 代表週動能強於自己的均線，日線做多順大週期；柱 &lt; 0 反之。柱擴張＝動能加速、收縮＝減速。</p>
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="近60日HTF動能柱">
+<line x1="0" y1="${mid}" x2="${W}" y2="${mid}" stroke="#888" stroke-width="1"/>${rects}</svg>
+<p class="muted">近 60 根日 K 動能柱：<span style="color:${COL.htfUp}">紅＝正</span>、<span style="color:${COL.htfDown}">綠＝負</span>，亮＝擴張、淡＝收縮（顏色可在改色面板改）。
+本週 RSI 用當日收盤逐日更新，週五收盤才定版；週中翻正/翻負可能被週五收盤推翻，不要只看一天。</p>
+<table class="tbl"><thead><tr><th>台指回測（開頁即時重算）</th><th>後 5 日</th><th>後 20 日</th></tr></thead><tbody>
+${btRow('基準（全部日子）', h.bt.base)}
+${btRow('柱翻正', h.bt.flipPos)}
+${btRow('柱翻負', h.bt.flipNeg)}
+${btRow('正柱開始收縮', h.bt.contract)}
+${btRow('負柱開始收縮（往 0）', h.bt.negContract)}
+</tbody></table>
+<p class="muted">誠實判讀：翻正後表現只比基準略好、翻負後也不差，這是<b>大週期方向濾網</b>不是進場訊號；
+正柱收縮後 20 日不輸基準，<b>收縮不要當賣訊</b>。原參數未公開，本卡是自建代理版（週 RSI14 − 其 5 週均線），不是海伊原版。
+每日記錄存本機 txo.htflog，08:35 驗證翻正/收縮後 5/20 日，⑦準確度已分級。不改法人燈號。</p></section>`;
   }
 
   // ---------- 上升／下降通道（可動態調整） ----------
@@ -2088,6 +2218,7 @@ ${candleSection(ind)}
 ${bbSection(ind)}
 ${qqqSection(ind)}
 ${haiyiSection(ind)}
+${htfSection()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -2714,7 +2845,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
