@@ -1,5 +1,5 @@
 /* ② K 線：多週期（5／15／30／60 分、日、週、月）＋常用均線＋平均成本線
-   ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、可自訂關鍵價位與費氏時間窗） */
+   ＋台指期日 K 型態指標（50/200 日線、一目均衡雲帶、KD、布林通道、可自訂關鍵價位與費氏時間窗） */
 (() => {
   const TF = [['5', '5 分'], ['15', '15 分'], ['30', '30 分'], ['60', '60 分'], ['D', '日'], ['W', '週'], ['M', '月']];
   const MAS = [[5, '#f5c518'], [10, '#ff8a3d'], [20, '#6c9cff'], [60, '#c77dff'], [120, '#35c3d0'], [240, '#e6e6e6']];
@@ -14,6 +14,9 @@
   let chan = Object.assign({ on: true, edit: false, mode: 'auto', a: null, b: null, offset: null }, ld('txo.channel.v1', {}));
   const CHAN_COL = { up: '#ff8a3d', down: '#6c9cff', mid: '#9aa0a6' };
   const PAT_COL = { ma50: '#ff6b6b', ma200: '#4dd0e1', neck: '#f5c518', head: '#ff8a3d', left: '#c77dff', target: '#35d07f' };
+  // 布林通道：中軌＝N 日 SMA，上下軌＝中軌 ± 倍數 × N 日收盤標準差（母體標準差，看盤軟體慣例）
+  let bb = Object.assign({ on: true, period: 20, mult: 2 }, ld('txo.bollinger.v1', {}));
+  const BB_COL = '#e040fb';
   const cacheD = { d: null, m5: null, loading: {} };
 
   async function load(kind) {
@@ -95,7 +98,52 @@
       if (a > 0 && b <= 0) cross = { t: bars[i].t, type: '死亡交叉' };
       if (a < 0 && b >= 0) cross = { t: bars[i].t, type: '黃金交叉' };
     }
-    return { bars, ma50, ma200, kd, ten, kij, cloudA, cloudB, spanB, cross };
+    return { bars, ma50, ma200, kd, ten, kij, cloudA, cloudB, spanB, cross, bb: bollinger(bars) };
+  }
+  // 布林通道（只用當根與之前 period-1 根收盤，無未來函數）
+  function bollinger(bars) {
+    const p = Math.max(2, Math.min(240, Math.round(+bb.period) || 20));
+    const m = Math.max(0.1, Math.min(5, +bb.mult || 2));
+    return bars.map((b, i) => {
+      if (i < p - 1) return null;
+      const w = bars.slice(i - p + 1, i + 1).map(x => x.c);
+      const mid = w.reduce((s, x) => s + x, 0) / p;
+      const sd = Math.sqrt(w.reduce((s, x) => s + (x - mid) ** 2, 0) / p);   // 母體標準差
+      const upper = mid + m * sd, lower = mid - m * sd;
+      return { mid, sd, upper, lower, period: p, mult: m,
+               bandwidth: mid ? (upper - lower) / mid * 100 : null,
+               pctB: upper > lower ? (b.c - lower) / (upper - lower) : null };
+    });
+  }
+  function bbSection(ind) {
+    const bars = ind.bars, L = bars[bars.length - 1], i = bars.length - 1, v = ind.bb?.[i];
+    if (!L || !v) return '';
+    const state = L.c > v.upper ? '收盤已突破上軌' : L.c < v.lower ? '收盤已跌破下軌'
+      : v.pctB >= 0.8 ? '接近上軌' : v.pctB <= 0.2 ? '接近下軌' : '在通道內';
+    const squeeze = v.bandwidth < 5 ? '帶寬很窄（擠壓中），通常代表波動壓縮、之後容易出現大方向，但方向要等突破確認'
+      : v.bandwidth > 15 ? '帶寬很寬，代表近期波動劇烈，上下軌離現價很遠，參考性降低、追價風險高'
+      : '帶寬在中間範圍';
+    return `<section class="sec" id="bollinger-ind"><h2>布林通道（${v.period} 日 ±${v.mult}σ）</h2>
+<p>台指期日 K（${L.t} 收 <b>${n(L.c)}</b>）：<b>${state}</b>，%B <b>${v.pctB.toFixed(2)}</b>（0＝下軌、0.5＝中軌、1＝上軌）；
+${squeeze}。中軌就是 ${v.period} 日均線，價格在中軌${L.c >= v.mid ? '上方' : '下方'}（${s(L.c - v.mid)} 點）。這是狀態顯示，不是買賣訊號，也不改法人選擇權燈號。</p>
+<div class="kpis">
+${kpi('k-bb', '上軌', n(v.upper), `現價 ${s(L.c - v.upper)} 點`, cls(L.c - v.upper))}
+${kpi('k-bb', `中軌（${v.period} 日均線）`, n(v.mid), `現價 ${s(L.c - v.mid)} 點`, cls(L.c - v.mid))}
+${kpi('k-bb', '下軌', n(v.lower), `現價 ${s(L.c - v.lower)} 點`, cls(L.c - v.lower))}
+${kpi('k-bb', '帶寬', v.bandwidth.toFixed(2) + '%', `標準差 σ ${n(v.sd)} 點；越窄越擠壓`, '')}
+${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g' : '')}
+</div>
+<form class="form" id="bbForm"><div class="g3">
+<label>週期（日）<input id="bbPeriod" type="number" inputmode="numeric" min="2" max="240" step="1" value="${v.period}"></label>
+<label>倍數（σ）<input id="bbMult" type="number" inputmode="decimal" min="0.1" max="5" step="0.1" value="${v.mult}"></label>
+</div>
+<div class="seg"><button type="submit" class="pri">套用參數</button><button type="button" id="bbReset">回到 20 日 ±2σ</button><span class="muted">存在這台裝置；畫在日 K 圖上（切到「日」看），開關在上方。</span></div></form>
+<ul class="cmp-why">
+<li><b>怎麼算：</b>中軌＝${v.period} 日收盤平均，上下軌＝中軌 ± ${v.mult} 倍 ${v.period} 日收盤標準差（母體標準差）。</li>
+<li><b>%B：</b>價格在通道裡的位置，1＝碰到上軌、0＝碰到下軌、0.5＝中軌；超過 1 是突破上軌，小於 0 是跌破下軌。強趨勢裡價格可以沿著上軌走（walk the band），碰到上軌不代表要跌。</li>
+<li><b>帶寬：</b>（上軌 − 下軌）÷ 中軌。帶寬收窄到很低（擠壓）常是大行情前的壓縮，但方向要等突破；帶寬突然放大代表波動正在擴張。</li>
+<li><b>中軌：</b>就是 ${v.period} 日均線，常被當短線多空分界與回測支撐／壓力。</li>
+</ul></section>`;
   }
   const addWeekdays = (iso, cnt) => {
     const d = new Date(iso + 'T00:00:00Z'); let left = cnt;
@@ -267,6 +315,7 @@ ${on.map(p => kpi('k-ma2', `${p} ${unit()}均線`, n(lastMA(p)), L.c >= lastMA(p
 ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L.c - c20)} 點`, cls(L.c - c20)) : ''}
 </div>
 ${patternSection(ind)}
+${bbSection(ind)}
 ${channelSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
@@ -288,6 +337,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
 <button data-pat="cloud" class="${pat.cloud ? 'on' : ''}">一目均衡雲帶</button>
 <button data-pat="ma50200" class="${pat.ma50200 ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.ma50}">50/200 日線</button>
 <button data-pat="levels" class="${pat.levels ? 'on' : ''}" style="border-left:4px solid ${PAT_COL.neck}">關鍵價位</button>
+<button data-bb-on class="${bb.on ? 'on' : ''}" style="border-left:4px solid ${BB_COL}">布林通道</button>
 <button data-chan-on class="${chan.on ? 'on' : ''}" style="border-left:4px solid ${CHAN_COL.down}">上升／下降通道</button>
 <button data-x="k-pattern" aria-label="型態指標說明">？</button></div>`;
   }
@@ -307,6 +357,15 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
       sv('txo.pattern.v1', pat); render(el);
     };
     el.querySelector('#patClear')?.addEventListener('click', () => { pat.left = pat.head = pat.neck = pat.fibStart = ''; sv('txo.pattern.v1', pat); render(el) });
+    el.querySelector('[data-bb-on]')?.addEventListener('click', () => { bb.on = !bb.on; sv('txo.bollinger.v1', bb); render(el) });
+    const bf = el.querySelector('#bbForm');
+    if (bf) bf.onsubmit = e => {
+      e.preventDefault();
+      bb.period = Math.max(2, Math.min(240, Math.round(+el.querySelector('#bbPeriod').value) || 20));
+      bb.mult = Math.max(0.1, Math.min(5, +el.querySelector('#bbMult').value || 2));
+      bb.on = true; sv('txo.bollinger.v1', bb); render(el);
+    };
+    el.querySelector('#bbReset')?.addEventListener('click', () => { bb = { ...bb, on: true, period: 20, mult: 2 }; sv('txo.bollinger.v1', bb); render(el) });
     el.querySelector('[data-chan-on]')?.addEventListener('click', () => { chan.on = !chan.on; sv('txo.channel.v1', chan); render(el) });
     el.querySelectorAll('[data-chan-auto]').forEach(b => b.onclick = () => {
       const ac = autoChannel(dailyBars(), b.dataset.chanAuto);
@@ -344,6 +403,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     const lines = [...plans.flatMap(p => [p.entry, p.stop, p.target]).filter(Boolean), ...patLines.map(([v]) => v)];
     const shown = [...st.ma.map(p => seg(mas[p])), ...(st.cost ? [seg(cost)] : []),
       ...(showPat && pat.ma50200 ? [seg(ind.ma50), seg(ind.ma200)] : []),
+      ...(showPat && bb.on ? [seg(ind.bb.map(v => v?.upper ?? null)), seg(ind.bb.map(v => v?.lower ?? null))] : []),
       ...(showPat && pat.cloud ? [seg(ind.cloudA), seg(ind.cloudB)] : [])];
     const inView = shown.flat().filter(v => v != null);
     // 通道與雲帶往未來延伸 20 根（雲帶未來值今天就已知：先行帶往後移 26 根）
@@ -397,6 +457,24 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     for (const [p, c] of MAS) if (st.ma.includes(p)) g += path(seg(mas[p]), c);
     if (st.cost) g += path(seg(cost), COST_COL, 1.8, 'stroke-dasharray="6 3"');
     if (showPat && pat.ma50200) g += path(seg(ind.ma50), PAT_COL.ma50, 1.8) + path(seg(ind.ma200), PAT_COL.ma200, 1.8);
+    if (showPat && bb.on) {
+      const U = seg(ind.bb.map(v => v?.upper ?? null)), Md = seg(ind.bb.map(v => v?.mid ?? null)), Lw = seg(ind.bb.map(v => v?.lower ?? null));
+      let run = [];
+      const flushBb = () => {
+        if (run.length > 1) {
+          const pts = [...run.map(i => `${x(i).toFixed(1)},${y(U[i]).toFixed(1)}`),
+            ...run.slice().reverse().map(i => `${x(i).toFixed(1)},${y(Lw[i]).toFixed(1)}`)].join(' ');
+          g += `<polygon clip-path="url(#kclip)" points="${pts}" fill="${BB_COL}" opacity=".06"/>`;
+        }
+        run = [];
+      };
+      U.forEach((v, i) => { if (v == null || Lw[i] == null) flushBb(); else run.push(i) });
+      flushBb();
+      g += path(U, BB_COL, 1.4) + path(Lw, BB_COL, 1.4) + path(Md, BB_COL, 1.2, 'stroke-dasharray="5 4" opacity=".8"');
+      const lv2 = ind.bb[s0 + k.length - 1];
+      if (lv2) g += `<text x="${x(k.length - 1) - 4}" y="${y(lv2.upper) - 4}" class="ax" text-anchor="end" fill="${BB_COL}">布林上軌 ${n(lv2.upper)}</text>`
+        + `<text x="${x(k.length - 1) - 4}" y="${y(lv2.lower) + 13}" class="ax" text-anchor="end" fill="${BB_COL}">下軌 ${n(lv2.lower)}</text>`;
+    }
     for (const [v, col, t] of patLines) if (v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     for (const p of plans) for (const [v, col, t] of [[p.entry, '#f5c518', '進場'], [p.stop, '#9aa0a6', '停損'], [p.target, '#ff8a3d', '停利']]) if (v && v > lo && v < hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-dasharray="5 4"/><text x="4" y="${y(v) - 3}" class="ax" fill="${col}">${t} ${n(v)}</text>`;
     let handles = [];
@@ -446,6 +524,7 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
         ? `<br><span style="color:${PAT_COL.ma50}">50 日線 ${n(ind.ma50[gi])}</span>　<span style="color:${PAT_COL.ma200}">200 日線 ${n(ind.ma200[gi])}</span>`
           + (ind.cloudA[gi] != null ? `　雲帶 ${n(Math.min(ind.cloudA[gi], ind.cloudB[gi]))}–${n(Math.max(ind.cloudA[gi], ind.cloudB[gi]))}` : '')
           + (ind.kd[gi] ? `　KD K ${ind.kd[gi].k.toFixed(1)}／D ${ind.kd[gi].d.toFixed(1)}` : '')
+          + (bb.on && ind.bb[gi] ? `<br><span style="color:${BB_COL}">布林 上 ${n(ind.bb[gi].upper)}／中 ${n(ind.bb[gi].mid)}／下 ${n(ind.bb[gi].lower)}　%B ${ind.bb[gi].pctB.toFixed(2)}　帶寬 ${ind.bb[gi].bandwidth.toFixed(1)}%</span>` : '')
         : '';
       $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COST_COL}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
     };
@@ -505,11 +584,12 @@ ${needM ? `<button data-night class="${st.night ? 'on' : ''}">夜盤：${st.nigh
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, autoChannel, channelAt, fibInfo, bollinger };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
     'k-pattern': ['型態指標怎麼看', '<ul><li><b>50/200 日線</b>：50 日線下穿 200 日線是死亡交叉、上穿是黃金交叉；是落後指標，交叉時趨勢通常已走一段。</li><li><b>一目均衡雲帶</b>（轉換線 9、基準線 26、先行帶 52）：價格在雲帶上方偏強、下方偏弱、裡面盤整；雲帶常當支撐／壓力區。</li><li><b>KD(9,3,3)</b>：K 在 D 上方短線動能偏強；80 以上高檔、20 以下低檔，強趨勢會鈍化。</li><li><b>左肩／頭部／頸線</b>要自己判斷填入，系統不自動認定頭肩頂；填好會算距頸線、標準測量目標（頸線 −（頭部 − 頸線））與失效條件（突破站穩頭部）。</li><li><b>費氏時間窗</b>：從起算日往後數 21／34 個交易日，只當提醒，時間到不代表一定轉折。</li><li><b>上升／下降通道</b>：在圖下方「上升／下降通道」區自動抓或自己調整；開「拖曳調整」後拖圖上 A／B 圓點改斜率、拖「寬」圓點改通道寬度，即時重繪並延伸到未來 20 根。位置 % 是現價在上下軌之間的位置，突破上軌／跌破下軌不代表一定續漲續跌。</li><li>這些只顯示台指期狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）常是大行情前的壓縮，方向等突破確認；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；粉紅虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與可自訂的關鍵價位（左肩／頭部／頸線），在圖下方「型態指標」區看數值與填價位。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
