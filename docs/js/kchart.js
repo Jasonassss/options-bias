@@ -1048,7 +1048,10 @@ ${h.needPct != null ? `光靠台積電把加權推到阻力共振區下緣，台
     }).join('');
     const btRow = (label, a) => `<tr><td>${label}</td>${a.map(x => x
       ? `<td>${x.n} 次，勝率 <b class="num">${n(x.win, 1)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b></td>` : '<td>—</td>').join('')}</tr>`;
-    return `<section class="sec" id="htf-ind"><h2>HTF 大週期動能濾網（海伊概念・自建代理版）</h2>
+    return `<section class="sec" id="htf-ind"><h2>HTF 大週期動能濾網（週線等級・看約 1 到 3 個月大方向｜海伊概念・自建代理版）</h2>
+<p><b>先講清楚時間尺度：這是週線等級、看約 1 到 3 個月的大方向，不是日線短線訊號。</b>
+算法是週線 RSI(14週) 減它的 5 週平均；每天用當天收盤暫算、週五收盤才定版。
+柱在零上＝大方向偏多、零下＝偏空，只當方向濾網，不要單獨拿來進場。</p>
 <p>台指期 <b class="num">${n(h.close)}</b>（${h.date}）：週線 RSI(14) <b class="num">${n(h.cur.rsi, 1)}</b>，
 其 5 週均線 <b class="num">${n(h.cur.ma, 1)}</b>，動能柱 <b class="${cls(h.cur.hist)}">${s(h.cur.hist, 2)}</b>
 （昨日 ${s(h.prev?.hist, 2)}、一週前 ${s(h.prev5?.hist, 2)}）＝<b>${h.state}</b>。
