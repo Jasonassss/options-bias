@@ -10,8 +10,11 @@
   let disc = Object.assign({ maxTrades: 2, maxLoss: 20000, flatTime: '13:20', count: 0, date: '' }, ld('txo.discipline.v1', {}));
   if (disc.date !== todayISO()) { disc.count = 0; disc.date = todayISO(); sv('txo.discipline.v1', disc) }
   // 銀彈分級：總資金與 A/B/C 啟動價/比例/已用金額，存在這台裝置
-  let cap = Object.assign({ total: 1000000, aPx: 39300, aPct: 30, bPx: 37080, bPct: 30,
-    cPx: 34828, cPct: 40, usedA: 0, usedB: 0, usedC: 0 }, ld('txo.capital.v1', {}));
+  let cap = Object.assign({ total: 1000000, aPx: 0, aPct: 30, bPx: 0, bPct: 30,
+    cPx: 0, cPct: 40, usedA: 0, usedB: 0, usedC: 0, dyn: 1 }, ld('txo.capital.v1', {}));
+  // 舊寫死預設（39300/37080/34828 且未用過）視為未設定，改依現價動態產生
+  if (cap.aPx === 39300 && cap.bPx === 37080 && cap.cPx === 34828 && !cap.usedA && !cap.usedB && !cap.usedC)
+    cap = { ...cap, aPx: 0, bPx: 0, cPx: 0, dyn: 1 };
 
   async function loadDaily() {
     if (cacheD) return cacheD;
@@ -170,6 +173,10 @@
 <p><b>判讀：${c.verdict}。</b>與劇本看板同一組上下緣，突破/跌破看量價確認。</p></section>`;
   }
   function capitalCard(px) {
+    if (px && cap.dyn) { // 動態預設：A現價+1.4%/B-4.4%/C-10.1%（原39,300/37,080/34,828對38,757的比例）
+      const r50 = v => Math.round(v / 50) * 50;
+      cap.aPx = r50(px * 1.014); cap.bPx = r50(px * 0.956); cap.cPx = r50(px * 0.899); // 未手動儲存前每日依現價更新
+    }
     const tranches = [
       ['A', cap.aPx, cap.aPct, cap.usedA, '第一級：關鍵價位附近試單'],
       ['B', cap.bPx, cap.bPct, cap.usedB, '第二級：缺口/支撐區加碼'],
@@ -202,7 +209,7 @@
 </div><div class="g3">
 <label>C 已用（元）<input id="capUsedC" type="number" inputmode="numeric" min="0" step="1000" value="${cap.usedC}"></label>
 </div>
-<div class="seg"><button type="submit" class="pri">儲存銀彈分級</button><span class="muted">預設對照 39,300 關鍵價位／37,080 缺口下緣／34,828 波段低點，都可改；存在這台裝置。</span></div></form>
+<div class="seg"><button type="submit" class="pri">儲存銀彈分級</button><span class="muted">預設依現價動態產生（A現價+1.4%／B-4.4%／C-10.1%），改過就固定用你的數字；存在這台裝置。</span></div></form>
 <p class="muted">⚠️ <b>槓桿與質押風險：</b>分級加碼不是保證攤平成功；用融資/質押/期貨槓桿時，跌破 C 級防線可能被追繳或斷頭，損失會超過投入比例。
 先確認總資金是輸得起的錢、每一級都有停損或失效條件，不要把生活費與借款押進來。這是資金規劃工具，不是買賣建議。</p></section>`;
   }
@@ -909,7 +916,7 @@ ${capitalCard(livePx || L.c)}
       cap = { total: Math.max(0, gv('capTotal')), aPx: gv('capAPx'), aPct: gv('capAPct'),
               bPx: gv('capBPx'), bPct: gv('capBPct'), cPx: gv('capCPx'), cPct: gv('capCPct'),
               usedA: Math.max(0, gv('capUsedA')), usedB: Math.max(0, gv('capUsedB')), usedC: Math.max(0, gv('capUsedC')) };
-      sv('txo.capital.v1', cap); toast('銀彈分級已儲存'); render(el);
+      cap.dyn = 0; sv('txo.capital.v1', cap); toast('銀彈分級已儲存'); render(el);
     };
     disposition(el);
     opAt = Date.now(); opflow(el, useBars, temp);

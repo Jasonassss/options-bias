@@ -174,8 +174,10 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
 力道 ${f2(r.force[i])} ${chk[0] ? '✓' : '✗'}・量能潮 ${f2(r.tide[i])} ${chk[1] ? '✓' : '✗'}・收盤 ${n(b.c)} vs 關鍵價
 <input id="eyKey" type="number" value="${key}" style="width:110px;min-height:36px"> ${chk[2] ? '✓ 已站上' : '✗ 未站上'}
 → <b>${chk.every(Boolean) ? '三項全過＝轉強成立' : `只過 ${chk.filter(Boolean).length}/3，未轉強`}</b></p>
-<p><b>與他 12/18 主張對照：</b>「39,300 跌破飄下去、週指標未多方持續不抱多」。目前日收 ${n(b.c)} ${b.c < 39300 ? '在 39,300 下方（夜盤曾收 39,571 上方，但日K收盤未確認站回）' : '已站回 39,300 上方'}；
-週指標${wBullNow ? '已多方持續，與他當時主張不同調，待他新發言對照' : '仍未多方持續，與他主張一致：不抱多'}。主張逐日存 eylog，08:35 結算對錯。</p></section>
+<p><b>與他 12/18 主張對照（逐日結算）：</b>「39,300 跌破飄下去、週指標未多方持續不抱多」。最新日K ${b.t} 收 ${n(b.c)}，${b.c < key ? `在關鍵價 ${n(key)} 下方` : `已站上關鍵價 ${n(key)}`}；
+週指標${wBullNow ? '已多方持續，與他當時主張不同調，待他新發言對照' : '仍未多方持續，與他主張一致：不抱多'}。主張逐日存 eylog，08:35/08:42 結算對錯，新主張以他最新發言為準。</p>
+<p><b>置頂五圖定義（2026-04-19，已讀完）：</b>圖一力道▲線疊價格、力道高遠離K=乖離力竭不追多、力道低遠離=力竭、右側預告走勢；圖二量能潮非成交量、多空資金進出，紅柱主力白柱散戶柱長=強弱；圖三波峰轉下走空/波谷轉上走多；圖四盤向成本配合判讀；圖五藍盤向/白市場成本/紅多空點/黃布林壓撐，藍上紅多方、藍破紅空方、藍白交錯盤整。</p>
+<p><b>依五圖擬合（1,934根）：</b>D組合（力道高＋主力柱最長買）48次20日勝率<b class="num">87.5%</b>均<b class="r">+4.44%</b>最強；E散戶反向做空勝率28.8%、F買進低於基準、波峰走空反而續漲，代理版不成立（分流定義差距大，待每日標籤校準）。</p></section>
 
 <section class="sec"><h2>盤向 VS 市場成本（黃色布林軌）</h2>${lineChart(bars, r)}
 <p class="muted">上軌＝成本壓力、下軌＝支撐（他的判讀）；大漲大跌後 σ 變大、軌道自動變寬，不要把寬軌當精準價位。</p></section>
@@ -209,7 +211,7 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
       const rec = { date: b.t, close: b.c, cost: Math.round(r.cost[i]), slope: Math.round(r.slope[i]),
         tide: +r.tide[i].toFixed(3), force: +r.force[i].toFixed(3), main: +r.main[i].toFixed(3),
         sat: sat.total, chk: chk.map(x => x ? 1 : 0), key, weekBull: wBullNow, weekTide: +wr.tide[wj].toFixed(3),
-        claim39300: b.c < 39300 ? 'below' : 'above' };
+        claim39300: b.c < 39300 ? 'below' : 'above', claimKey: b.c < key ? 'below' : 'above' };
       const log = await Store.load('eylog');
       const old = log.findIndex(x => x.date === rec.date);
       if (old >= 0) log[old] = rec; else log.push(rec);
