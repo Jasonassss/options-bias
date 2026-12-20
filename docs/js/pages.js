@@ -33,6 +33,7 @@
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
     return `<section class="hero"><h1 class="${cls(ch)}">${head}</h1><p>${sub}</p></section>
+${typeof Global !== 'undefined' ? Global.ovBanner() : ''}
 ${typeof Turn !== 'undefined' ? Turn.ovCard() : ''}
 ${typeof Edge !== 'undefined' ? Edge.ovCard() : ''}
 <div class="kpis">
