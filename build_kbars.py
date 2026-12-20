@@ -130,11 +130,28 @@ def ticks_to_5m(raw, debug=False):
 def intraday(cache, today, keep_days):
     d5 = os.path.join(cache, "m5")
     os.makedirs(d5, exist_ok=True)
-    have = {f[:8] for f in os.listdir(d5)}
+    # 快取只有夜盤段（週末預抓下一交易日檔，裡面只有週五夜盤）視為未完成，
+    # 之後要重抓並合併，否則下一交易日的日盤段會被擋掉。
+    have = {}
+    for f in os.listdir(d5):
+        if f.endswith(".json"):
+            try:
+                cached = json.load(open(os.path.join(d5, f), encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                cached = []
+            have[f[:8]] = cached
+    complete = {k for k, bars in have.items() if any(b[6] == 0 for b in bars)}
     debug = True
-    for i in range(45, -1, -1):   # 期交所只留最近 30 個交易日
-        day = today - dt.timedelta(days=i)
-        if day.weekday() >= 5 or f"{day:%Y%m%d}" in have:
+    days = [today - dt.timedelta(days=i) for i in range(45, -1, -1)]
+    if today.weekday() >= 4:
+        # 週五夜盤的每筆成交在「下一交易日」的檔案裡，週末先預抓，
+        # 這樣週六就能看到週五夜盤，不用等週一。
+        nxt = today + dt.timedelta(days=1)
+        while nxt.weekday() >= 5:
+            nxt += dt.timedelta(days=1)
+        days.append(nxt)
+    for day in days:   # 期交所只留最近 30 個交易日
+        if day.weekday() >= 5 or f"{day:%Y%m%d}" in complete:
             continue
         if day == today and dt.datetime.now(TW).hour < 15:
             continue  # 今天日盤資料還沒公布
@@ -144,6 +161,9 @@ def intraday(cache, today, keep_days):
         bars = ticks_to_5m(raw, debug)
         debug = False
         if bars:
+            merged = {b[0]: b for b in have.get(f"{day:%Y%m%d}", [])}
+            merged.update({b[0]: b for b in bars})
+            bars = [merged[k] for k in sorted(merged)]
             with open(os.path.join(d5, f"{day:%Y%m%d}.json"), "w", encoding="utf-8") as f:
                 json.dump(bars, f, separators=(",", ":"))
             print(f"  {day} 5 分 K {len(bars)} 根")

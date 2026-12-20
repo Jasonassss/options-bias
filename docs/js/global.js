@@ -90,7 +90,7 @@ ${tx ? `<div class="lvgrid">
     <div class="lv-price ${cls(tx.day.chg)}">${n(tx.day.c)}</div>
     <div class="lv-dist ${cls(tx.day.chg)}">${s(tx.day.chg)} 點</div>
     <div class="lv-basis">高 ${n(tx.day.h)}・低 ${n(tx.day.l)}・成交 ${n(tx.day.v)} 口</div></div>
-  ${tx.night ? `<div class="lv ${tx.gap > 0 ? 'res' : 'sup'}"><div class="lv-name">夜盤收盤（15:00–次日 05:00）</div>
+  ${tx.night ? `<div class="lv ${tx.gap > 0 ? 'res' : 'sup'}"><div class="lv-name">夜盤收盤（${tx.night_date ? esc(tx.night_date) + ' ' : ''}15:00–次日 05:00）</div>
     <div class="lv-price ${cls(tx.gap)}">${n(tx.night.c)}</div>
     <div class="lv-dist ${cls(tx.gap)}">比日盤 ${s(tx.gap)} 點（${s(tx.gap_pct, 2)}%）</div>
     <div class="lv-basis">高 ${n(tx.night.h)}・低 ${n(tx.night.l)}・成交 ${n(tx.night.v)} 口</div></div>` : ''}

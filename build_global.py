@@ -96,6 +96,33 @@ def tx_sessions(cache="cache"):
         out["night"] = night
         out["gap"] = round(night["c"] - near["c"], 0)
         out["gap_pct"] = round((night["c"] / near["c"] - 1) * 100, 2)
+    # 每日行情的「盤後」列是前一晚夜盤（週五那列是週四夜盤）；
+    # 週五夜盤要等下一交易日的列才出現，但每筆成交（5 分 K）週六就有了。
+    # 若 5 分 K 最新夜盤段的開盤日 >= 日盤日期，代表是日盤之後的夜盤，用它覆蓋。
+    try:
+        sessions = {}
+        for fn in sorted(glob.glob(os.path.join(cache, "m5", "*.json")))[-3:]:
+            for b in json.load(open(fn, encoding="utf-8")):
+                if b[6] != 1:
+                    continue
+                t = dt.datetime.fromtimestamp(b[0] * 60, TW)
+                start = t.date() if t.hour >= 15 else t.date() - dt.timedelta(days=1)
+                sessions.setdefault(start.isoformat(), []).append(b)
+        if sessions:
+            start = max(sessions)
+            if start >= date:
+                bars = sorted(sessions[start])
+                nc = bars[-1][4]
+                out["night"] = {"o": bars[0][1], "h": max(b[2] for b in bars),
+                                "l": min(b[3] for b in bars), "c": nc,
+                                "v": sum(b[5] for b in bars),
+                                "chg": round(nc - near["c"], 0), "mo": near["mo"]}
+                out["night_date"] = start
+                out["night_source"] = "期交所每筆成交（5 分 K 合成）"
+                out["gap"] = round(nc - near["c"], 0)
+                out["gap_pct"] = round((nc / near["c"] - 1) * 100, 2)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  夜盤 5 分 K 覆蓋失敗，沿用每日行情盤後列：{ex}")
     return out
 
 
