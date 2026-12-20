@@ -395,6 +395,93 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     return ivs.length ? { k: row.k, iv: ivs.reduce((a, b) => a + b, 0) / ivs.length * 100 } : null;
   }
 
+  // BC/SC/BP/SP 四象限＋賣方牆：BC買Call(賭漲) SC賣Call(壓上方) BP買Put(賭跌/避險) SP賣Put(撐下方)
+  let bcspPrev = ld('txo.bcspPrev.v1', null);
+  function bcspQuadrant(d) {
+    if (d?.quadrant?.key && d.quadrant.key !== 'none') return d.quadrant;
+    const t = d?.totals; if (!t) return null;
+    const cn = t.BC.premium - t.SC.premium, pn = t.BP.premium - t.SP.premium;
+    const gross = ['BC','SC','BP','SP'].reduce((a,k)=>a+t[k].premium,0);
+    if (!gross) return null;
+    const key = cn>0&&pn<0?'bull':cn<0&&pn>0?'bear':cn>0&&pn>0?'buyer':'seller';
+    return { key, strength: Math.min(100, Math.round(Math.min(Math.abs(cn),Math.abs(pn))/gross*200)),
+             call_net: cn, put_net: pn };
+  }
+  function bcspWalls(d) {
+    if (d?.walls) return d.walls;
+    const agg = { SC:{}, SP:{} };
+    for (const [code,v] of Object.entries(d?.by_code||{})) {
+      const m = code.match(/(\d{4,6})/); if (!m) continue;
+      const k = +m[1], isPut = /[MNOPQRSTUVWX]\d$/.test(code);
+      const a = agg[isPut?'SP':'SC'][k] ||= { strike:k, contracts:0, premium:0 };
+      a.contracts += v.sell||0; a.premium += v.sell_premium||0;
+    }
+    for (const k in agg) agg[k] = Object.values(agg[k]).filter(r=>r.contracts>0)
+      .sort((a,b)=>(b.premium-a.premium)||(b.contracts-a.contracts)).slice(0,3);
+    return agg;
+  }
+  const BCSP = {
+    bull: ['BC＋SP 同向偏多','#ff4d4f','有人積極買Call賭漲、賣Put撐下方，兩邊同向看多；拉回守支撐牆偏多，追高看SC壓力牆'],
+    bear: ['SC＋BP 同向偏空','#35d07f','有人積極賣Call壓上方、買Put賭跌避險，兩邊同向看空；反彈撞SC牆易被壓回'],
+    buyer: ['BC＋BP 買方主導・波動放大','#ffb020','買Call又買Put，賭的是大波動不是方向（事件/結算前常見）；方向未定、部位放小、等一邊認輸'],
+    seller: ['SC＋SP 賣方主導・區間盤整','#6c9cff','賣Call壓上方、賣Put撐下方，賣方賭區間內收租；靠近牆邊緣反向機會大，突破牆才轉趨勢'] };
+  async function bcspLog(rec) {
+    try { const log = await Store.load('bcsplog');
+      if (log.some(r=>r.key===rec.key)) return;
+      log.push(rec); Store.save('bcsplog', log.slice(-500)); } catch(e) {}
+  }
+  function bcspCard(d, px) {
+    const on = ld('txo.bcspAlerts.v1', true);
+    const toggle = `<label style="display:inline-flex;gap:6px;align-items:center;margin-top:8px">
+<input type="checkbox" id="bcspAlertOn" ${on?'checked':''}> 翻象限／撞牆提醒（橫幅+聲音，同條件30分鐘不重複）</label>`;
+    const legend = `<p class="muted"><b style="color:#ff8a8a">BC 買Call＝賭漲</b>・<b style="color:#ff4d4f">SC 賣Call＝壓上方</b>・<b style="color:#7fe8a8">BP 買Put＝賭跌/避險</b>・<b style="color:#35d07f">SP 賣Put＝撐下方</b>。賣方量最大的履約價就是牆：SC牆在上方擋漲、SP牆在下方撐跌，價格接近牆容易被擋、突破牆代表賣方認輸回補。</p>`;
+    if (!d?.available) return `<div class="sig" style="margin-top:12px;border-top:4px solid #ffb020">
+<div><b style="color:#ffb020;font-size:17px">BC/SC/BP/SP 四象限＋賣方牆</b><span class="bd">待驗證</span></div>
+<p><b>接上群益 API 後啟用</b>（需重開後端到 build 2026-12-20-bcsp-walls-quadrant）。目前沒有盤中內外盤分類，不編造。</p>${legend}${toggle}</div>`;
+    const q = bcspQuadrant(d), walls = bcspWalls(d);
+    if (!q) return '';
+    const [label, col, desc] = BCSP[q.key];
+    const day = d.day || todayISO();
+    const hm = (d.last_at||'').slice(11,16) || new Date().toTimeString().slice(0,5);
+    // 翻象限提醒＋記錄（量太少不判，避免開盤噪音）
+    if (bcspPrev?.day === day && bcspPrev.key !== q.key && (d.classified_contracts||0) >= 200) {
+      const text = `🧭 OP四象限翻轉：${BCSP[bcspPrev.key][0]} → ${label}（強度 ${q.strength}）`;
+      bcspLog({ key:`bcsp-${day}-${hm}-${q.key}`, date:day, time:hm, type:'flip',
+                from:bcspPrev.key, to:q.key, strength:q.strength, px,
+                sc_walls:walls.SC, sp_walls:walls.SP, text });
+      if (on && !d.demo) IntradayAlerts.fire(`bcsp-flip-${day}-${q.key}-${hm.slice(0,2)}`, text, q.key==='bull');
+    }
+    if ((d.classified_contracts||0) >= 200) { bcspPrev = { day, key:q.key }; sv('txo.bcspPrev.v1', bcspPrev); }
+    const wallHtml = (rows, kind, color) => rows?.length ? rows.map((w,i)=>{
+      const dist = px ? w.strike - px : null;
+      const near = dist != null && Math.abs(dist) <= px*0.003;
+      const broken = dist != null && ((kind==='SC' && dist < 0) || (kind==='SP' && dist > 0));
+      if (near && on && !d.demo && (d.classified_contracts||0) >= 200)
+        IntradayAlerts.fire(`bcsp-wall-${day}-${kind}${w.strike}-${hm.slice(0,2)}`,
+          `🧱 現價 ${n(px)} 接近 ${n(w.strike)}${kind} ${kind==='SC'?'壓力':'支撐'}牆（賣方 ${n(w.contracts)} 口），小心被擋`, kind==='SP');
+      return `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;${near?'background:rgba(255,176,32,.18);outline:1px solid #ffb020':''}">
+<span>${i===0?'👑':''} <b style="color:${color};font-size:19px">${n(w.strike)}${kind}</b> 賣方累積 <b class="num">${n(w.contracts)} 口</b>／${wan(w.premium)}元</span>
+<span>${dist==null?'':broken?'<b style="color:#ffb020">⚠️ 已穿牆，賣方可能回補</b>':near?`<b style="color:#ffb020">⚠️ 接近牆（距 ${n(Math.abs(dist))} 點）</b>`:`距現價 ${n(Math.abs(dist))} 點（${(Math.abs(dist)/px*100).toFixed(2)}%）`}</span></div>`;
+    }).join('') : '<p class="muted">尚無賣方累積量。</p>';
+    const hist = (d.bcsp_history||[]).slice().reverse();
+    const histHtml = hist.length ? `<p class="muted">每日紀錄（隔日驗證牆有沒有擋住）：${hist.map(r=>
+      `${esc(r.date)} ${esc(r.quadrant_label||r.quadrant)}・強度${r.quadrant_strength}・SC牆 ${(r.sc_walls||[]).map(w=>n(w.strike)).join('/')||'–'}・SP牆 ${(r.sp_walls||[]).map(w=>n(w.strike)).join('/')||'–'}`).join('；')}</p>` : '';
+    const quadCell = k => `<div style="flex:1;min-width:140px;padding:8px;border-radius:10px;${k===q.key?`outline:2px solid ${BCSP[k][1]};background:rgba(255,255,255,.06)`:'opacity:.55'}">
+<b style="color:${BCSP[k][1]}">${BCSP[k][0]}</b>${k===q.key?' <span class="bd">目前</span>':''}</div>`;
+    return `<div class="sig" style="margin-top:12px;border-top:4px solid ${col}">
+<div><b style="color:${col};font-size:17px">BC/SC/BP/SP 四象限＋賣方牆${d.demo?'・示範模式':''}</b><span class="bd">待驗證</span></div>
+<p><b style="color:${col};font-size:24px">${label}</b>　強度 <b class="num" style="font-size:20px">${q.strength}</b>/100</p>
+<p>${desc}。</p>
+<div style="display:flex;gap:8px;flex-wrap:wrap">${['bull','bear','buyer','seller'].map(quadCell).join('')}</div>
+${legend}
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:8px">
+<div><b style="color:#ff4d4f">🧱 SC 壓力牆（賣Call最多前3）</b>${wallHtml(walls.SC,'SC','#ff4d4f')}</div>
+<div><b style="color:#35d07f">🧱 SP 支撐牆（賣Put最多前3）</b>${wallHtml(walls.SP,'SP','#35d07f')}</div></div>
+${histHtml}${toggle}
+<p class="muted">牆＝當日逐履約價賣方（內盤）累積權利金前3名，快照估算非逐筆、非未平倉；賣方也可能是避險/價差單，牆不是保證擋得住。每日象限與牆位置自動記錄，08:35排程隔日驗證價格是否被牆擋住/穿牆後走勢，累積20個交易日再評分級。不改燈號。</p></div>`;
+  }
+  window.__txoBcsp = { quadrant: bcspQuadrant, walls: bcspWalls, card: bcspCard };
+
   // 紫線 OP 籌碼突破（自家版）：靈感來自 Threads @annie_gemsilica 分享的「紫線」概念
   // （OP 買賣累積、上下動態門檻、突破做多/跌破做空、門檻間不動作、背離先反向），
   // 原作者公式保密，本站用自家後端 C-P 累積淨流（權利金）正規化，定義全寫明、不是同一條線。
@@ -507,7 +594,7 @@ ${chart}
     if (!d?.available) {
       box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
 <p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
-<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${purpleCard(d, px)}${histHtml}${gateHtml}`;
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${bcspCard(d, px)}${purpleCard(d, px)}${histHtml}${gateHtml}`;
       bindPurple(el, bars, temp); return;
     }
     const tl = d.tail || {}, tt = tl.totals || {};
@@ -541,11 +628,13 @@ ${chart}
 <div class="sig"><div><b>Put 淨流</b><span class="bd">BP−SP</span></div><p><b class="${cls(-d.put_net)}" style="font-size:24px">${wanS(d.put_net)}</b></p><p class="muted">買 Put（BP）${wan(t.BP.premium)} 元／${n(t.BP.contracts)} 口・賣 Put（SP）${wan(t.SP.premium)} 元／${n(t.SP.contracts)} 口；淨 ${s(d.put_net_contracts)} 口（Put 淨流為負＝賣 Put 較多，偏多）</p></div>
 <div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
 </div>
-<p><b>${verdict}</b>${align}。</p>${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
+<p><b>${verdict}</b>${align}。</p>${bcspCard(d, px)}${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
 <p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
     bindPurple(el, bars, temp);
   }
   function bindPurple(el, bars, temp) {
+    const bc = el.querySelector('#bcspAlertOn');
+    if (bc) bc.onchange = () => { sv('txo.bcspAlerts.v1', bc.checked); toast(bc.checked ? '翻象限/撞牆提醒已開啟' : '翻象限/撞牆提醒已關閉'); };
     const f = el.querySelector('#purpleForm'); if (!f) return;
     f.onsubmit = e => { e.preventDefault();
       purpleCfg = { win: Math.max(5, Math.min(120, +el.querySelector('#purpleWin').value || 30)),
@@ -829,5 +918,5 @@ ${capitalCard(livePx || L.c)}
     if (el.querySelector('#disp')) disposition(el);
     if (el._opBars && Date.now() - opAt > 10000) { opAt = Date.now(); opflow(el, el._opBars, el._opTemp) }
   } };
-  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li><b>週一劇本價位（2026-12-21專用）</b>：@ven50353的39,361/39,659/39,880/39,956/40,000五價位，現價自動對照落入哪個劇本，過期自動淡化，實際走勢記錄驗證。</li><li><b>紫線 OP 籌碼突破（自家版）</b>：紫線是本站 C−P 累積淨流正規化（預設1萬元=1紫點），淺綠門檻是開盤前30分鐘高低±100紫點；突破偏多、跌破偏空、門檻間不動作，背離跳警示。原作者公式保密，這是自家定義、待驗證。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
+  X['page-decision'] = ['每日決策怎麼看', '<ul><li><b>市場溫度</b>：把法人選擇權偏向、50/200 日線、雲帶、KD、通道位置、PCR 六個指標，依頁面上公開的權重加權成 0–100。分數高是偏多/擁擠，不是叫你追價。</li><li><b>熱力圖</b>：每個分項一張卡，顏色越紅越熱、越綠越冷，先看互相矛盾的分項（例如法人很熱但價格在雲帶下方）。</li><li><b>劇本看板</b>：地獄列車直下／W 底反彈／右肩成形再跌／ABC 攻目標帶四套劇本，每套有觸發價、失效價、目標與目前狀態（進行中／待觸發／已失效），依現價自動判定。劇本可以很多套、紀律只能一套；失效就切換、不硬凹。</li><li><b>量價確認/多週期</b>：上市成交金額量比與價量背離、W 底突破量能門檻；60 分 vs 日線 KD/MACD/布林/型態衝突判讀，短線與中線劇本分開看。</li><li><b>今日紀律</b>：自己設定單日交易次數、單筆虧損上限與檢視/平倉時間，下單後按「記一筆」，超限會跳提醒。</li><li><b>計畫與持倉處置</b>：彙整你在交易計畫與模擬單的部位，依現價提示觸停損、達停利或獲利了結。</li><li><b>盤中 OP 籌碼流（估算）</b>：接上群益 API 後，後端用快照成交量增量分內外盤，累積買/賣 Call/Put（BC/SC/BP/SP）淨流與 C−P 淨多空；是近似估算、不是逐筆，也不是付費指標。強關/弱關是近 20 日波段的費氏 0.618/0.382 自動計算。</li><li><b>週一劇本價位（2026-12-21專用）</b>：@ven50353的39,361/39,659/39,880/39,956/40,000五價位，現價自動對照落入哪個劇本，過期自動淡化，實際走勢記錄驗證。</li><li><b>BC/SC/BP/SP 四象限＋賣方牆</b>：BC買Call賭漲、SC賣Call壓上方、BP買Put賭跌、SP賣Put撐下方；BC+SP偏多、SC+BP偏空、BC+BP買方主導波動放大、SC+SP賣方主導區間盤整。逐履約價賣方量最大前3名是SC壓力牆/SP支撐牆，接近牆警示、翻象限提醒，每日記錄隔日驗證。</li><li><b>紫線 OP 籌碼突破（自家版）</b>：紫線是本站 C−P 累積淨流正規化（預設1萬元=1紫點），淺綠門檻是開盤前30分鐘高低±100紫點；突破偏多、跌破偏空、門檻間不動作，背離跳警示。原作者公式保密，這是自家定義、待驗證。</li><li>這頁只是把狀態與紀律放在一起，不改法人選擇權燈號，也不是買賣建議。</li></ul>'];
 })();

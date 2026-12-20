@@ -275,6 +275,30 @@ class TestOpFlow(unittest.TestCase):
             with open(hist, encoding="utf-8") as f:
                 self.assertEqual(len(_json.load(f)), 1)
 
+
+    def test_bcsp_quadrant_and_walls(self):
+        tz = dt.timezone(dt.timedelta(hours=8))
+        t0 = dt.datetime(2026, 12, 21, 10, 0, tzinfo=tz)
+        cm = {"TXO39000A7": {"side": "c", "strike": 39000},
+              "TXO40000A7": {"side": "c", "strike": 40000},
+              "TXO38000M7": {"side": "p", "strike": 38000}}
+        tr = OpFlowTracker(cm)
+        for code, price in (("TXO39000A7", 500), ("TXO40000A7", 200), ("TXO38000M7", 300)):
+            tr.observe(code, {"price": price, "bid": price - 1, "ask": price + 1, "vol": 0}, t0)
+        # 39000SC 大量、40000SC 次之、38000SP → SC+SP 賣方主導
+        tr.observe("TXO39000A7", {"price": 499, "bid": 499, "ask": 501, "vol": 100}, t0)
+        tr.observe("TXO40000A7", {"price": 199, "bid": 199, "ask": 201, "vol": 50}, t0)
+        tr.observe("TXO38000M7", {"price": 299, "bid": 299, "ask": 301, "vol": 80}, t0)
+        snap = tr.snapshot(t0)
+        self.assertEqual(snap["quadrant"]["key"], "seller")
+        self.assertGreater(snap["quadrant"]["strength"], 0)
+        self.assertEqual([w["strike"] for w in snap["walls"]["SC"]], [39000, 40000])
+        self.assertEqual(snap["walls"]["SP"][0]["strike"], 38000)
+        self.assertEqual(snap["walls"]["SC"][0]["contracts"], 100)
+        # 之後 BC+SP 壓過 → 翻偏多象限
+        tr.observe("TXO39000A7", {"price": 501, "bid": 499, "ask": 501, "vol": 400}, t0)
+        self.assertEqual(tr.snapshot(t0)["quadrant"]["key"], "bull")
+
     def test_tail_demo_simulated_no_history_write(self):
         import os as _os
         import tempfile
