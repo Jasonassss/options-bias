@@ -1370,6 +1370,71 @@ ${chart}
 ${body}
 <p class="muted">規則寫死：60 分 K 每 4 根合成 4 小時（日盤 08:45／夜盤 15:00 起算，殘根標根數）；波段點左右各 2 根確認；頭部須比雙肩${'高/低'} 1% 以上、雙肩差 &lt;6%、頸線兩點差 &lt;4%。回測誠實話：4 小時資料只有約 6 週（${info.b4.length} 根）、完整型態 0 次，無法驗證；日 K 同規則 2019–2026 只有 6 次突破，回測頸線守住 3 次後 20 日平均 -1.08%（反而比沒回測直接走的 +6.35% 差，樣本太小）。所以只當劇本框架、待驗證，不當訊號、不改燈號。每日狀態存本機供 08:35 驗證。</p></section>`;
   }
+
+  // 趨勢里昂轉折判斷：轉折不能只看一根K，須跌破5MA＋均線扣抵扭轉（5MA斜率轉下）；
+  // 不過高長上引線＝止漲警戒；測壓2次過轉強、3次不過轉空警戒。定義寫死如下。
+  function turnInfo(bars) {
+    const i = bars.length - 1, L = bars[i];
+    if (!L || bars.length < 30) return null;
+    const C = bars.map(b => b.c), ma5 = Calc.sma(C, 5);
+    const m5 = ma5[i], m5p = ma5[i - 1], slope = m5 - m5p;
+    // 未來5天依序扣抵的舊收盤；當天收盤>扣抵值，5MA才續往上（扣抵扭轉門檻）
+    const deduct = bars.slice(i - 4, i + 1).map(b => ({ t: b.t, c: b.c }));
+    const twistIn = deduct.findIndex(d => d.c > L.c); // 價格不動時第幾天扣抵高於現價、5MA轉下
+    const shadowOf = b => b.h - Math.max(b.o, b.c);
+    const longShadow = j => { const b = bars[j];
+      return shadowOf(b) >= Math.max(Math.abs(b.c - b.o), 0.004 * b.c)
+        && b.h <= Math.max(...bars.slice(j - 5, j).map(x => x.h)) };
+    let shadowRun = 0;
+    for (let j = i; j >= 5 && longShadow(j); j--) shadowRun++;
+    const shadow = shadowOf(L), body = Math.abs(L.c - L.o);
+    const prior5High = Math.max(...bars.slice(i - 5, i).map(x => x.h));
+    // 測壓：近10日最高價為壓力，高點碰到壓力0.5%內但收盤未站上＝測壓不過（相隔>2日算新一次）
+    const R = Math.max(...bars.slice(i - 9, i + 1).map(x => x.h));
+    const tests = []; let lastTest = -99;
+    bars.slice(i - 9, i + 1).forEach((b, k) => { const j = i - 9 + k;
+      if (b.h >= R * 0.995 && b.c < R && j - lastTest > 2) { tests.push({ t: b.t, h: b.h, c: b.c }); lastTest = j } });
+    const brokeR = L.c > R;
+    const below = L.c < m5, deductDown = slope < 0;
+    const state = below && deductDown ? '空方轉折確認'
+      : (below || deductDown || shadowRun >= 1 || tests.length >= 3) ? '轉折警戒' : '多方延續';
+    return { date: L.t, close: L.c, high: L.h, ma5: m5, slope, below, deductDown, deduct,
+             twistIn: twistIn < 0 ? null : twistIn + 1, shadow, body, prior5High,
+             shadowRun, R, tests, brokeR, state };
+  }
+  function turnSection(ind) {
+    const v = turnInfo(ind.bars);
+    if (!v) return '';
+    try {
+      const log = ld('txo.turnlog', []);
+      const rec = { day: v.date, close: v.close, ma5: Math.round(v.ma5), slope: Math.round(v.slope),
+                    state: v.state, shadowRun: v.shadowRun, tests: v.tests.length, R: v.R };
+      const j = log.findIndex(x => x.day === v.date);
+      if (j >= 0) log[j] = rec; else log.push(rec);
+      sv('txo.turnlog', log.slice(-90));
+    } catch (e) {}
+    const stateCls = v.state === '多方延續' ? 'r' : v.state === '轉折警戒' ? 'c-neck' : 'g';
+    const deductTxt = v.deduct.map((d, k) => `第${k + 1}天扣 <b class="num">${n(d.c)}</b>（${d.t.slice(5)}收）`).join('・');
+    return `<section class="sec" id="turn-ind"><h2>轉折判讀（趨勢里昂：5MA＋扣抵扭轉）</h2>
+<p>目前狀態：<b class="${stateCls}" style="font-size:20px">${v.state}</b>（${v.date} 收 <b class="num">${n(v.close)}</b>）。
+轉折不能只看一根K：要<b>跌破5MA</b>而且<b>5MA扣抵扭轉往下</b>，兩個同時成立才算空方轉折確認；只成立一個、或出現不過高長上引線、或測壓3次不過，先列轉折警戒。</p>
+<div class="kpis">
+${kpi('k-turn', '5MA（5日平均成本）', n(v.ma5), `現價 ${s(v.close - v.ma5)} 點（${v.below ? '已跌破' : '在上方'}）`, cls(v.close - v.ma5))}
+${kpi('k-turn', '5MA斜率（扣抵方向）', s(v.slope) + ' 點/日', v.deductDown ? '扣抵已扭轉往下' : '扣抵仍往上', cls(v.slope))}
+${kpi('k-turn', '明日扣抵門檻', n(v.deduct[0].c), `明日收盤高於它，5MA續往上；低於它，5MA轉下`, '')}
+${kpi('k-turn', '不過高長上引線', v.shadowRun + ' 根', `最新上引線 ${n(v.shadow)} 點／實體 ${n(v.body)} 點・前5日高 ${n(v.prior5High)}`, v.shadowRun ? 'g' : '')}
+${kpi('k-turn', '測壓次數（近10日）', v.tests.length + ' 次不過', `壓力 ${n(v.R)}${v.tests.length ? '・' + v.tests.map(t => t.t.slice(5)).join('、') : ''}`, v.tests.length >= 3 ? 'g' : '')}
+</div>
+<p><b>扣抵表（未來5天）：</b>${deductTxt}。${v.twistIn
+  ? `價格若不動，第 <b class="num">${v.twistIn}</b> 天扣抵值高於現價，5MA會開始轉下——那天前價格要先站上扣抵值，扣抵才不扭轉。`
+  : '未來5天扣抵值都低於現價，價格不動5MA也續往上，扣抵暫無扭轉壓力。'}</p>
+<p><b>下一根K怎麼判：</b>高點不過 <b class="num">${n(v.high)}</b>（最新高點）又留長上引線（上引線≥實體且≥0.4%）＝下降趨勢線下止漲、轉折警戒升級；
+收盤站上壓力 <b class="num">${n(v.R)}</b>＝測壓通過轉強；測壓累積到3次不過＝轉空警戒。最後確認仍看跌破5MA＋扣抵扭轉，不單看一根K。</p>
+<p class="muted">回測誠實話（台指期日K 2019–2026，1,934根）：跌破5MA＋扣抵扭轉120次，後5日均 <b class="r">+0.46%</b>、20日 <b class="r">+1.46%</b>（基準+0.41%/+1.61%），
+不過高長上引線76次20日均 <b class="r">+2.32%</b>，測壓3次不過63次20日均 <b class="r">+1.40%</b>——三條空方規則歷史上反而偏漲（跌深/均值回歸、多頭樣本），
+<b>只能當降部位警戒、不能當做空訊號</b>，已列⑦準確度✗不行。突破10日高（測壓通過）188次20日均 <b class="r">+2.15%</b>勝率68%，那邊才有區分。
+每日狀態存本機供08:35驗證主張對錯；不改燈號、不是買賣建議。</p></section>`;
+  }
   function mtfSection(ind) {
     const info = multiTfInfo(ind.bars, cacheD.m5?.bars);
     if (!info) return '';
@@ -1538,6 +1603,7 @@ ${elliottSection(ind)}
 ${volCfg.on || volCfg.macdOn ? volMacdSection(ind) : ''}
 ${volCfg.mtfOn ? mtfSection(ind) : ''}
 ${hs4Section(ind)}
+${turnSection(ind)}
 ${consolidationSection(ind)}
 <section class="sec"><h2>均線、成本線怎麼看</h2><ul class="cmp-why">
 <li><b>均線</b>＝最近 N 根 K 棒收盤價的平均。5、10 看短線，20、60 看波段（約一個月、一季），120、240 看長線（半年、一年，日 K 時又叫半年線、年線）。</li>
@@ -2126,7 +2192,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, turnInfo, turnSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
@@ -2135,6 +2201,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-turn': ['轉折判讀怎麼看', '<ul><li><b>5MA</b>＝最近5天收盤平均，短線成本線。</li><li><b>扣抵</b>＝明天5MA會扣掉哪一天的舊收盤；明日收盤高於扣抵值，5MA續往上，低於它就轉下（扣抵扭轉）。</li><li><b>空方轉折確認</b>要跌破5MA＋扣抵扭轉同時成立；只成立一個是警戒。</li><li><b>不過高長上引線</b>：高點沒過前5日高、上引線又長，代表上方賣壓；<b>測壓</b>是碰近10日高點壓力收不上去的次數，3次不過列警戒、收盤站上壓力轉強。</li><li>回測三條空方規則反而偏漲，只能降部位警戒、不能做空，見⑦準確度。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
