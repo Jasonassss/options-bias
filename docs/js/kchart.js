@@ -20,7 +20,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -45,6 +45,7 @@
     ['ma43d', '43MA 日生命線'], ['deduct', '扣抵倒數'], ['cbTemp', 'CB市場溫度'],
     ['marginQ', '融資四象限'], ['secondBuy', '第二買點標記'],
     ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
+    ['chen36', '飛鳥36MA'], ['chen60', '飛鳥60MA'], ['chen250', '飛鳥250MA年線'], ['chenGate', '飛鳥三關價'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -1072,6 +1073,84 @@ ${btRow('負柱開始收縮（往 0）', h.bt.negContract)}
 <p class="muted">誠實判讀：翻正後表現只比基準略好、翻負後也不差，這是<b>大週期方向濾網</b>不是進場訊號；
 正柱收縮後 20 日不輸基準，<b>收縮不要當賣訊</b>。原參數未公開，本卡是自建代理版（週 RSI14 − 其 5 週均線），不是海伊原版。
 每日記錄存本機 txo.htflog，08:35 驗證翻正/收縮後 5/20 日，⑦準確度已分級。不改法人燈號。</p></section>`;
+  }
+
+
+  // ---------- 陳飛鳥系統代理卡（來源 @chen806334，核心公式黑箱） ----------
+  // 作者主打獨創「飛鳥系統」預判高低轉折，打勾/紅點/紫色極區/vol/改良三關價
+  // 公式全未公開、靠私訊借用 TradingView 指標，無法複製原版。本卡只做公開可算
+  // 的代理：36/60/250MA 均線結構、年線(250MA)乖離、傳統三關價、乖離警示。
+  // 公開主張事前9條加權命中50%（2026-11-12~12-20），價位測幅較準、轉折喊話最差。
+  function chenSection() {
+    const bars = dailyBars();
+    if (!bars || bars.length < 300) return '';
+    const C = bars.map(b => b.c), i = bars.length - 1, L = bars[i];
+    const ma = p => Calc.sma(C, p);
+    const m36 = ma(36), m60 = ma(60), m250 = ma(250), m20 = ma(20);
+    const cur = { ma36: m36[i], ma60: m60[i], ma250: m250[i] };
+    if (cur.ma250 == null) return '';
+    const bias250 = (L.c / cur.ma250 - 1) * 100;
+    const bias20 = m20[i] ? (L.c / m20[i] - 1) * 100 : null;
+    const belowDays = arr => { let k = 0; for (let j = i; j >= 0 && arr[j] != null && C[j] < arr[j]; j--) k++; return k; };
+    const structure = L.c >= cur.ma36 && L.c >= cur.ma60 && L.c >= cur.ma250 ? '三線全在現價下方，多方結構'
+      : L.c < cur.ma36 && L.c < cur.ma60 && L.c < cur.ma250 ? '三線全在現價上方，空方結構'
+      : '三線交錯，結構未定';
+    // 傳統三關價（作者改良版公式未公開，只能傳統版代理）：以最新一根日K推算下一交易日
+    const rng = L.h - L.l;
+    const gate = { up: L.h + rng * 0.382, mid: (L.h + L.l) / 2, down: L.l - rng * 0.382 };
+    const gateState = L.c >= gate.up ? '收盤在上關之上' : L.c <= gate.down ? '收盤在下關之下' : L.c >= gate.mid ? '收盤在中關之上、上關之下' : '收盤在中關之下、下關之上';
+    // 乖離警示（寫死門檻）：年線乖離 -8% 極端弱反彈、-5% 警戒；20MA乖離±5% 無3日轉折力
+    const alerts = [];
+    if (bias250 <= -8) alerts.push('年線乖離已達 -8% 極端區：歷史弱反彈傾向（13次後20日均+2.08%），但回測年線多數不到，不要預設彈回年線');
+    else if (bias250 <= -5) alerts.push('年線乖離 -5% 以下警戒：歷史後20日約等於基準，反彈回測年線僅36%到達');
+    if (bias250 >= 8) alerts.push('年線乖離 +8% 以上過熱警戒：漲多乖離大，追價風險高');
+    if (bias20 != null && Math.abs(bias20) >= 5) alerts.push(`20MA乖離 ${s(bias20, 1)}% 達±5%：公開版回測無3日轉折預測力，不要單獨當轉折訊號`);
+    if (!alerts.length) alerts.push('乖離未達警示門檻（年線±5%／20MA±5%）');
+    // 即時重算回測（2020起，事件收盤進場）：跌破36MA/跌破250MA/年線乖離穿越-8%
+    const stat = idxs => [5, 20].map(hz => {
+      const rs = idxs.filter(j => j + hz < bars.length).map(j => C[j + hz] / C[j] - 1);
+      return rs.length ? { n: rs.length, win: rs.filter(r => r > 0).length / rs.length * 100,
+                           avg: rs.reduce((a, r) => a + r, 0) / rs.length * 100 } : null;
+    });
+    const idx = { base: [], cross36: [], cross250: [], bias8: [] };
+    for (let j = 250; j < bars.length; j++) {
+      idx.base.push(j);
+      if (m36[j - 1] != null && C[j - 1] >= m36[j - 1] && C[j] < m36[j]) idx.cross36.push(j);
+      if (m250[j - 1] != null && C[j - 1] >= m250[j - 1] && C[j] < m250[j]) idx.cross250.push(j);
+      const b0 = (C[j - 1] / m250[j - 1] - 1) * 100, b1 = (C[j] / m250[j] - 1) * 100;
+      if (b0 > -8 && b1 <= -8) idx.bias8.push(j);
+    }
+    try {
+      const log = ld('txo.chenlog', []).filter(x => x.d !== L.t);
+      log.push({ d: L.t, close: L.c, ma36: Math.round(cur.ma36), ma60: Math.round(cur.ma60),
+                 ma250: Math.round(cur.ma250), bias250: +bias250.toFixed(2),
+                 gateUp: Math.round(gate.up), gateMid: Math.round(gate.mid), gateDown: Math.round(gate.down),
+                 structure });
+      sv('txo.chenlog', log.slice(-180));
+    } catch (e) {}
+    const row = (label, val, days, col) => `<tr><td><span style="color:${col}">●</span> ${label}</td><td><b class="num">${n(val)}</b></td><td>${L.c >= val ? '<b class="c-sup">現價在上方</b>' : '<b class="c-res">現價在下方</b>'}（${s(L.c - val)} 點${days ? `，已連續 ${days} 天在下方` : ''}）</td></tr>`;
+    const btRow = (label, a) => `<tr><td>${label}</td>${a.map(x => x
+      ? `<td>${x.n} 次，勝率 <b class="num">${n(x.win, 1)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b></td>` : '<td>—</td>').join('')}</tr>`;
+    return `<section class="sec" id="chen-ind"><h2>陳飛鳥系統代理卡（來源 @chen806334｜核心公式黑箱・公開代理版）</h2>
+<p><b>先講清楚：飛鳥系統核心訊號（打勾、紅點、紫色極區、vol、改良三關價）公式全未公開，本卡不是原版，只是公開可算的代理。</b>
+作者公開主張事前 9 條加權命中約 <b class="num">50%</b>（2026-11-12～12-20）：價位測幅較準、轉折方向喊話最差，不值得跟單，概念可學、訊號持續驗證。</p>
+<p>台指期 <b class="num">${n(L.c)}</b>（${L.t}）：<b>${structure}</b>。年線乖離 <b class="${cls(bias250)}">${s(bias250, 2)}%</b>（現價距 250MA ${s(L.c - cur.ma250)} 點）。</p>
+<table class="tbl"><thead><tr><th>均線結構</th><th>數值</th><th>現價位置</th></tr></thead><tbody>
+${row('36MA（作者稱空方啟動線）', cur.ma36, belowDays(m36), COL.chen36)}
+${row('60MA（季線）', cur.ma60, belowDays(m60), COL.chen60)}
+${row('250MA（年線）', cur.ma250, belowDays(m250), COL.chen250)}
+</tbody></table>
+<p>傳統三關價（以 ${L.t} 高低推算下一交易日，改良版公式未公開）：上關 <b style="color:${COL.chenGate}">${n(gate.up)}</b>、中關 <b class="num">${n(gate.mid)}</b>、下關 <b style="color:${COL.chenGate}">${n(gate.down)}</b>；${gateState}。
+回測突破上關後 3 日與基準幾乎相同，三關價只是當日強弱描述、<b>沒有預測力</b>，不要當突破追價訊號。</p>
+<p><b>乖離警示：</b>${alerts.join('；')}。</p>
+<table class="tbl"><thead><tr><th>台指回測（開頁即時重算，2020起）</th><th>後 5 日</th><th>後 20 日</th></tr></thead><tbody>
+${btRow('基準（全部日子）', stat(idx.base))}
+${btRow('跌破 36MA（作者稱啟動空方）', stat(idx.cross36))}
+${btRow('跌破 250MA 年線', stat(idx.cross250))}
+${btRow('年線乖離穿越 -8%（極端）', stat(idx.bias8))}
+</tbody></table>
+<p class="muted">誠實判讀：跌破 36MA 後反而偏漲，做空不合格（跌破時多已跌深）；36MA 領先 60MA 中位僅 6 天、非宣稱 24 天。
+跌破年線後 20 日偏空延續較明確；年線乖離 -8% 有弱反彈但樣本小。每日記錄存本機 txo.chenlog，08:35 驗證事件後 5/20 日與作者新主張，⑦準確度已分級。不改法人燈號。</p></section>`;
   }
 
   // ---------- 上升／下降通道（可動態調整） ----------
@@ -2230,6 +2309,7 @@ ${bbSection(ind)}
 ${qqqSection(ind)}
 ${haiyiSection(ind)}
 ${htfSection()}
+${chenSection()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
