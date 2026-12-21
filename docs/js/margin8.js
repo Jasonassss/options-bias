@@ -4,20 +4,21 @@
    融資口徑：證交所 MI_MARGN（上市，ALL 含 ETF）＋櫃買中心（上櫃）。
    八大行庫口徑：八家公股券商上市＋上櫃含 ETF（CubeLV 日報彙整），與玩股網口徑不同、不混用。 */
 const Margin8 = (() => {
-  let D = null, loading = false;
+  let D = null, loading = false, loadedAt = 0;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const f2 = v => v == null ? '–' : (v > 0 ? '+' : '') + v.toFixed(2);
   const fi = v => v == null ? '–' : (v > 0 ? '+' : '') + Math.round(v).toLocaleString('en-US');
-  const cls = v => v > 0 ? 'up' : v < 0 ? 'dn' : '';
+  const cls = v => v > 0 ? 'r' : v < 0 ? 'g' : ''; // 全站紅漲綠跌 class 是 r/g；up/dn 只有 .bd.up 有定義，單用會全白
   const arrow = v => v > 0 ? '▲' : v < 0 ? '▼' : '■';
 
   function load() {
-    if (D || loading) return;
+    if (loading) return;
+    if (D && Date.now() - loadedAt < 600000) return; // 長開頁面每 10 分鐘重抓，不永遠停在開頁那份
     loading = true;
-    fetch('data/margin8.json?v=' + Math.floor(Date.now() / 3600000))
+    fetch('data/margin8.json?v=' + Math.floor(Date.now() / 60000))
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
-      .then(j => { D = j; })
-      .catch(() => { D = { history: {} }; })
+      .then(j => { D = j; loadedAt = Date.now(); })
+      .catch(() => { if (!D) D = { history: {} }; loadedAt = Date.now() - 540000; }) // 失敗 60 秒後再試
       .finally(() => { loading = false; });
   }
 
@@ -32,9 +33,12 @@ const Margin8 = (() => {
     const tot = L.margin_total_change_yi;
     const last5 = rs.slice(-5), sum5 = last5.reduce((a, r) => a + (r.margin_total_change_yi || 0), 0);
     const lotsCh = (tw.lots_change || 0) + (tp.lots_change || 0);
-    const inc = (L.margin_twse_top_inc || []).map(x => x[1]).join('、');
-    const dec = (L.margin_twse_top_dec || []).map(x => x[1]).join('、');
-    const bearETF = /反1/.test(inc), bullETF = /正2/.test(inc), bullOut = /正2/.test(dec);
+    // 反1/正2 要看增減排行「合計淨額」：同一天可能一檔反1增加、另一檔反1減少更多，
+    // 只看增加榜有沒有反1會把淨方向講反（2026-12-21：富邦反1 +4,010、國泰反1 -8,559，淨減）。
+    const rankAll = [...(L.margin_twse_top_inc || []), ...(L.margin_twse_top_dec || [])];
+    const netOf = re => rankAll.filter(x => re.test(x[1])).reduce((a, x) => a + (x[2] || 0), 0);
+    const hasBear = rankAll.some(x => /反1/.test(x[1])), hasBull = rankAll.some(x => /正2/.test(x[1]));
+    const bearNet = netOf(/反1/), bullNet = netOf(/正2/);
     let stance, why;
     if (tot >= 60 && lotsCh > 20000) { stance = '偏熱・追價槓桿升溫'; why = '金額與張數同步大增，散戶全面借錢追價，短線回檔時融資賣壓會放大跌幅，追高風險升高'; }
     else if (tot <= -60 && lotsCh < -20000) { stance = '清洗中・槓桿快速退場'; why = '金額與張數同步大減，散戶被迫或主動降槓桿，跌勢中是斷頭賣壓、跌勢尾聲則是籌碼變乾淨，要配合指數是否止跌看'; }
@@ -42,9 +46,11 @@ const Margin8 = (() => {
     else if (tot > 0) { stance = '中性偏熱'; why = '融資溫和增加，散戶有進場意願但還不到全面追價，回檔支撐與賣壓同時存在'; }
     else if (tot < 0) { stance = '中性偏冷'; why = '融資溫和減少，散戶偏保守，少了追價燃料、也少了斷頭賣壓'; }
     else { stance = '中性'; why = '融資幾乎沒變，散戶槓桿沒有方向'; }
-    const etf = bearETF && bullOut ? '排行裡反1融資增加、正2融資減少，散戶押跌／避險的比押漲的多；這種一面倒押跌若指數續漲，容易被軋空推升。'
-      : bullETF ? '排行裡正2融資增加，散戶借錢押漲槓桿，漲勢順風但回檔殺傷力也大。'
-      : bearETF ? '排行裡反1融資增加，有散戶借錢押跌／避險，留意軋空燃料。' : '';
+    const etf = hasBear && hasBull && bearNet > 0 && bullNet < 0 ? `排行內反1融資合計淨增 ${fi(bearNet)} 張、正2合計淨減 ${fi(bullNet)} 張（僅排行內檔數），散戶押跌／避險的比押漲的多；這種一面倒押跌若指數續漲，容易被軋空推升。`
+      : hasBear && hasBull && bearNet < 0 && bullNet < 0 ? `排行內反1融資合計淨減 ${fi(bearNet)} 張、正2合計淨減 ${fi(bullNet)} 張（僅排行內檔數），是兩邊槓桿都在退場、${Math.abs(bullNet) > Math.abs(bearNet) ? '正2退得更多，押漲槓桿先撤' : '反1退得更多，押跌先回補'}，不是押跌增加、不要解讀成軋空燃料變多。`
+      : hasBull && bullNet > 0 ? `排行內正2融資合計淨增 ${fi(bullNet)} 張（僅排行內檔數），散戶借錢押漲槓桿，漲勢順風但回檔殺傷力也大。`
+      : hasBear && bearNet > 0 ? `排行內反1融資合計淨增 ${fi(bearNet)} 張（僅排行內檔數），有散戶借錢押跌／避險，留意軋空燃料。`
+      : hasBear && bearNet < 0 ? `排行內反1融資合計淨減 ${fi(bearNet)} 張（僅排行內檔數），押跌／避險在退場回補，軋空燃料減少。` : '';
     return `<p><b>對行情判斷（${stance}，看日頻、約 1～5 日）：</b>${L.d.slice(5)} 上市＋上櫃融資合計 ${arrow(tot)}${f2(tot)} 億、近 ${last5.length} 日累計 ${f2(sum5)} 億。${why}。${etf}</p>
 <p><b>什麼情況改變判斷：</b>融資連續大增（單日合計 +60 億以上且張數同步大增）轉「追價過熱、不追高」；連續大減且指數止跌轉「清洗近尾聲、分批留意」；反1／正2 排行方向翻邊，代表散戶押注方向翻轉，要重新評估軋空／殺多燃料。單日數字不改大方向，要看連續性。</p>`;
   }

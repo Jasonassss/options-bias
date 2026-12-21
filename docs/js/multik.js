@@ -65,7 +65,19 @@
 .multik-zoom input[type=range]{flex:1;min-width:140px;height:42px;accent-color:#f5c518}
 .multik-zoom .mz-lab{font-size:13px;font-weight:800;color:var(--yel,#f5c518);white-space:nowrap}
 .multik-zoom .mz-val{font-size:13px;font-weight:700;white-space:nowrap}
-.multik-zoom button{min-height:42px;padding:4px 12px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}`;
+.multik-zoom button{min-height:42px;padding:4px 12px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}
+/* 稽核修復：index 固定高度+nowrap 截字（body 前綴同權重、後載入勝出）、手機橫向溢出 */
+body .multik-ta{grid-template-columns:repeat(3,minmax(0,1fr))}
+body .multik-ta button{height:auto;min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding:6px 4px;max-width:100%}
+body .multik-ta input{min-width:0!important;max-width:100%;width:100%}
+body .multik-detail-btn,body .multik-back-btn{height:auto;min-height:42px;white-space:normal;overflow-wrap:anywhere;line-height:1.35;padding:8px 10px;max-width:100%}
+body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.multik-chart,.multik-zoom,#multik-detail,#multik-nav{max-width:100%;overflow-x:clip}
+.multik-chart svg{max-width:100%}
+.multik-note,.multik-legend{overflow-wrap:anywhere}
+.multik-zoom input[type=range]{flex:1 1 120px;min-width:0}
+.multik-zoom .mz-val{white-space:normal;overflow-wrap:anywhere}
+@media(max-width:560px){body .multik-ta{grid-template-columns:repeat(2,minmax(0,1fr))}.multik-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}`;
   document.head.appendChild(style);
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
@@ -462,7 +474,7 @@
           : last < tLo ? `在隧道下方（距隧道底 ${pct((last / tLo - 1) * 100)}，格局未翻多、反彈先看隧道壓不壓）`
           : '在隧道裡面（多空拉扯、方向未定）';
         notes.push(`維加斯隧道（做什麼用：用EMA144/169兩條慢線框出中期格局、EMA12當快慢濾線；看多久：${tfMeaning}；目前${tfName}隧道 ${F(tLo)}~${F(tHi)}、EMA12 ${F(e12[N - 1])}，價格 ${F(last)} ${pos}；對後續影響：隧道上方順勢優先、隧道下方不重倉做多，EMA12${e12[N - 1] > tHi ? '已在隧道上方、短線動能配合' : e12[N - 1] < tLo ? '在隧道下方、短線動能未配合' : '在隧道內、動能未確認'}。回測分級△普通：台指日K隧道上方20日僅小幅贏基準、與87MA一致89.7%，只當格局濾網；✗不行用法：站上/跌破隧道首日追價兩段回測皆虧，不要穿越當天追、等回踩守住）。`); } }
-    if (c.on.fibo) { if (!on('fibo')) notes.push(`斐波回撤：${lackTxt(avail(key, 'fibo'))}。`);
+    if (c.on.fibo || c.on.fibozone === true) { if (!avail(key, 'fibo').ok) notes.push(`斐波${c.on.fibo ? '回撤' : '空間色帶'}：${lackTxt(avail(key, 'fibo'))}。`); // 色帶單獨開也要算，不能用 on('fibo')（線關閉時恆 false）
       else { let hiP, loP, upSeg, segTxt;
         if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; upSeg = true; segTxt = '手動波段'; }
         else { // 自動近波段（與回測腳本同法）：近60根（不含最近4根）高點、其前180根低點；下跌鏡像
@@ -480,7 +492,7 @@
         const rg = hiP - loP, lv = [];
         for (const r of [0.236, 0.382, 0.5, 0.618, 0.786]) lv.push([r, upSeg ? hiP - r * rg : loP + r * rg]);
         for (const r of [1.272, 1.618]) lv.push([r, upSeg ? loP + r * rg : hiP - r * rg]);
-        lv.forEach(([r, p]) => hlines.push({ p, col: r > 1 ? '#ff4081' : '#ffd740', label: '斐波' + r }));
+        if (c.on.fibo) lv.forEach(([r, p]) => hlines.push({ p, col: r > 1 ? '#ff4081' : '#ffd740', label: '斐波' + r }));
         // 斐波「空間」色帶（使用者2026-12-22要求：不能只有線，要畫出各比例之間的空間；與斐波均線13/34/55/89不同）
         // 回撤1與擴展1不同價（上漲段：回撤1=波段低、擴展1=波段高；下跌段鏡像），分開算才不重疊
         const retr = r => upSeg ? hiP - r * rg : loP + r * rg;
@@ -501,7 +513,7 @@
           : '現價在斐波空間之外（波段外）';
         const above = lv.filter(([, p]) => p > last).sort((a, b) => a[1] - b[1])[0];
         const below = lv.filter(([, p]) => p < last).sort((a, b) => b[1] - a[1])[0];
-        notes.push(`斐波回撤/擴展空間（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：${tfName}波段、約數週到數月；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級？待驗證：台指觸及守住事件太少且分段翻號，證明不了支撐力；✗不行用法：單獨拿斐波位當買點/停損，選段不同價位全不同，可在設定區手動覆寫波段高低）。`); } }
+        notes.push(`${c.on.fibo ? '斐波回撤/擴展空間' : '斐波空間色帶（單獨開、未畫斐波線）'}（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：${tfName}波段、約數週到數月；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級？待驗證：台指觸及守住事件太少且分段翻號，證明不了支撐力；✗不行用法：單獨拿斐波位當買點/停損，選段不同價位全不同，可在設定區手動覆寫波段高低）。`); } }
     if (c.on.pa) { if (!on('pa')) notes.push(`PA結構：${lackTxt(avail(key, 'pa'))}。`);
       else { const psw = swing(bars, 3), lastH = {}, labs = [];
         for (const s of psw) { const prev = lastH[s.type];
@@ -671,13 +683,13 @@
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
 <div class="multik-group"><span class="multik-gname">維加斯+斐波+PA 一鍵組合（觀察・不進燈號）／斐波波段手動覆寫</span>
-<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA 一起${c.on.vegas && c.on.fibo && c.on.pa ? '關' : '開'}</button>
-<input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:110px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
-<input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:110px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
+<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA 一起${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '關' : '開'}</button>
+<input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
+<input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>
 <p class="multik-sub">三項預設關閉、每個指數各自保存；切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用自動近波段，填高低價按儲存就覆寫。</p></div>
 <div class="multik-group"><span class="multik-gname">手動關鍵價位（逗號分隔，存本機；留空用自動支撐壓力）</span>
-<div class="multik-ta"><input type="text" inputmode="decimal" data-mk-levels="${key}" value="${String(c.levels || '').replace(/"/g, '')}" placeholder="例如 39300, 38500" style="min-height:42px;flex:1;min-width:160px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)"><button type="button" data-mk-levels-save="${key}">儲存關鍵價位</button></div></div>
+<div class="multik-ta"><input type="text" inputmode="decimal" data-mk-levels="${key}" value="${String(c.levels || '').replace(/"/g, '')}" placeholder="例如 39300, 38500" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)"><button type="button" data-mk-levels-save="${key}">儲存關鍵價位</button></div></div>
 <p class="multik-sub">每個商品的開關各自存這台裝置。按鈕下方小字＝資料不足（需幾根／目前幾根），累積夠了會自動能算，不硬算。燈號邏輯不變、不用重開後端。</p></div>`;
   }
 
@@ -724,8 +736,8 @@ ${groups}
     return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回指數清單（共 8 項）</button>`
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
+      + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div><div data-mk-zoombar="${key}">${zoomBar(key)}</div>`
       + taBar(key)
-      + `<div class="multik-chart">${chart(key, it.bars || [], true)}${zoomBar(key)}</div>`
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
       + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
       + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
@@ -760,6 +772,35 @@ ${groups}
     document.getElementById('multik-nav')?.scrollIntoView({ block: 'start' });
   }
 
+  // 詳情重繪：圖與拉條分開容器，拖曳中只換圖、不重建拉條 DOM（重建會中斷拖曳）
+  let mkDragging = false, mkPendingDetail = false;
+  function setDetailChart(detail, key, rebuildZoom = false) {
+    const ch = detail.querySelector('.multik-chart');
+    if (ch) ch.innerHTML = chart(key, data.items[key].bars || [], true);
+    if (rebuildZoom) { const zb = detail.querySelector('[data-mk-zoombar]');
+      if (zb) zb.innerHTML = zoomBar(key); }
+  }
+  function refreshDetail(key) {
+    const detail = document.getElementById('multik-detail-card');
+    if (!detail || detailKey !== key || !data?.items[key]) return;
+    detail.querySelector('.multik-settings')?.remove();
+    const zb = detail.querySelector('[data-mk-zoombar]') || detail.querySelector('.multik-chart');
+    zb.insertAdjacentHTML('afterend', taBar(key)); // 開關在圖+拉條下方
+    setDetailChart(detail, key, true);
+    const rd = detail.querySelector('.multik-read');
+    if (rd) rd.innerHTML = reading(key, data.items[key].bars || [], true);
+  }
+  // vegaspa/combo 改完 localStorage 後通知重讀，免整頁 reload 跳頂
+  window.addEventListener('txo-multik-cfg-reload', e => {
+    try { ta = JSON.parse(localStorage.getItem(KEY) || '{}') || {} } catch (err) { ta = {} }
+    if (e.detail) e.detail.ack = true;
+    if (detailKey && data?.items[detailKey] && !mkDragging) {
+      const m = document.querySelector('main'), y = m ? m.scrollTop : null;
+      refreshDetail(detailKey);
+      if (m && y != null) m.scrollTop = y;
+    }
+  });
+
   // 開關點擊：只重畫該張圖，不動台指期主圖
   document.addEventListener('click', e => {
     if (e.target.closest?.('[data-mk-back]')) { closeDetail(); return; }
@@ -777,12 +818,6 @@ ${groups}
       }
       return;
     }
-    const refreshDetail = key => { const detail = document.getElementById('multik-detail-card');
-      if (detail && detailKey === key) { detail.querySelector('.multik-settings')?.remove();
-        detail.querySelector('.multik-chart').insertAdjacentHTML('beforebegin', taBar(key));
-        detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
-        const rd = detail.querySelector('.multik-read'); if (rd) rd.innerHTML = reading(key, data.items[key].bars || [], true); }
-      };
     if (e.target.closest?.('[data-mk-nomin]')) return; // 無分K：按鈕小字已說明，不跳頁不假算
     if (e.target.closest?.('[data-mk-txmain]')) { closeDetail();
       setTimeout(() => document.getElementById('k-settings')?.scrollIntoView({ block: 'start' }), 50); return; }
@@ -794,8 +829,8 @@ ${groups}
       save(); refreshDetail(key); return; }
     const vpAll = e.target.closest?.('[data-mk-vpall]');
     if (vpAll && data) { const key = vpAll.dataset.mkVpall, c = cfg(key);
-      const allOn = c.on.vegas && c.on.fibo && c.on.pa;
-      c.on.vegas = c.on.fibo = c.on.pa = !allOn; if (!allOn) c.on.fibozone = true; save(); refreshDetail(key); return; }
+      const allOn = c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true;
+      c.on.vegas = c.on.fibo = c.on.pa = c.on.fibozone = !allOn; save(); refreshDetail(key); return; }
     const vpSave = e.target.closest?.('[data-mk-vpsave]');
     if (vpSave && data) { const key = vpSave.dataset.mkVpsave, c = cfg(key);
       c.vpHi = parseFloat(document.querySelector(`[data-mk-vphi="${key}"]`)?.value) || '';
@@ -830,34 +865,59 @@ ${groups}
     refreshDetail(key);
   });
 
-  // 拉條即時重畫圖（不重建設定區，拖曳不中斷）；rAF 合併連續 input
+  // 拉條即時重畫圖：拖曳中只換圖的 innerHTML，拉條節點本身不重建（重建會丟失拖曳/焦點）；
+  // 放開（change）才重建拉條區，同步往前看拉條的 max 與「回到最新」按鈕有無。rAF 合併連續 input
   let zoomQueued = false;
+  document.addEventListener('pointerdown', e => {
+    if (e.target.closest?.('[data-mk-zoom],[data-mk-off]')) mkDragging = true;
+  }, true);
+  const endDrag = () => { if (!mkDragging) return; mkDragging = false;
+    if (mkPendingDetail && detailKey && data?.items[detailKey]) {
+      mkPendingDetail = false;
+      const box = document.getElementById('multik-detail');
+      const m = document.querySelector('main'), y = m ? m.scrollTop : null;
+      if (box && !box.hidden) box.innerHTML = detailHtml(detailKey);
+      if (m && y != null) m.scrollTop = y;
+    } };
+  addEventListener('pointerup', endDrag, true);
+  addEventListener('pointercancel', endDrag, true);
+  document.addEventListener('change', e => {
+    const el = e.target.closest?.('[data-mk-zoom],[data-mk-off]');
+    if (!el || !data) return;
+    const key = el.dataset.mkZoom || el.dataset.mkOff;
+    const wasFocused = document.activeElement === el;
+    const detail = document.getElementById('multik-detail-card');
+    if (detail && detailKey === key) setDetailChart(detail, key, true);
+    endDrag();
+    if (wasFocused) document.querySelector(el.dataset.mkZoom ? `[data-mk-zoom="${key}"]` : `[data-mk-off="${key}"]`)?.focus({ preventScroll: true });
+  });
   document.addEventListener('input', e => {
     const z = e.target.closest?.('[data-mk-zoom]'), o = e.target.closest?.('[data-mk-off]');
     if ((!z && !o) || !data) return;
+    mkDragging = true; // 鍵盤調整也算拖曳中，直到 change
     const key = (z || o).dataset.mkZoom || (z || o).dataset.mkOff, c = cfg(key);
     const total = barsForTf(key, c.tf).length;
     if (z) { c.n = +z.value >= total ? 0 : +z.value;
       const val = document.querySelector(`[data-mk-zoom-val="${key}"]`);
-      if (val) val.textContent = `顯示 ${Math.min(+z.value, total)}／${total} 根`; }
+      if (val) val.textContent = `顯示 ${Math.min(+z.value, total)}／${total} 根`;
+      const offEl = document.querySelector(`[data-mk-off="${key}"]`);
+      if (offEl) { const maxOff = Math.max(0, total - Math.min(+z.value, total));
+        c.off = Math.min(c.off || 0, maxOff);
+        offEl.max = maxOff; offEl.value = maxOff - c.off; } }
     if (o) c.off = +o.max - +o.value;
     save();
     if (zoomQueued) return; zoomQueued = true;
     requestAnimationFrame(() => { zoomQueued = false;
       const detail = document.getElementById('multik-detail-card');
-      if (detail && detailKey === key) {
-        const keepZ = document.activeElement?.dataset?.mkZoom ? 'zoom' : document.activeElement?.dataset?.mkOff ? 'off' : null;
-        detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
-        if (keepZ) detail.querySelector(`[data-mk-${keepZ}="${key}"]`)?.focus({ preventScroll: true });
-      } });
+      if (detail && detailKey === key) setDetailChart(detail, key, false);
+    });
   });
   document.addEventListener('click', e => {
     const last = e.target.closest?.('[data-mk-last]');
     if (!last || !data) return;
     const key = last.dataset.mkLast; cfg(key).off = 0; save();
     const detail = document.getElementById('multik-detail-card');
-    if (detail && detailKey === key)
-      detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
+    if (detail && detailKey === key) setDetailChart(detail, key, true);
   });
 
   function inject() {
@@ -951,8 +1011,9 @@ ${groups}
       backendK = j;
       const after = JSON.stringify(Object.fromEntries(Object.entries(j.items || {}).map(([k, v]) => [k, [v.minute?.bars?.length, v.daily?.bars?.length, v.minute?.error]])));
       if (before !== after && detailKey && data?.items[detailKey]) {
-        const box = document.getElementById('multik-detail');
-        if (box && !box.hidden) box.innerHTML = detailHtml(detailKey); }
+        if (mkDragging) mkPendingDetail = true; // 拖曳中不重建，拖完補上
+        else { const box = document.getElementById('multik-detail');
+          if (box && !box.hidden) box.innerHTML = detailHtml(detailKey); } }
     } catch (e) {}
   }
   async function pollLive() {

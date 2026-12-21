@@ -5,6 +5,7 @@ const S = {
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
   cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
+  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0,
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
@@ -39,6 +40,10 @@ const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
 const apiBase = () => String(S.cfg.api || '').trim().replace(/\/$/, '');
+// 後端是否該打：有設定後端網址，或已證實同源後端（頁面由後端供出、/api 成功過）。
+// 無後端盤後模式（GitHub Pages）只低頻探測同源，失敗不算管線失敗、不每分鐘/每2秒打不存在的 API。
+const backendWanted = () => !!apiBase() || S.beOk;
+const backendProbeDue = () => backendWanted() || Date.now() - S.beProbeAt > 600000;
 const authH = () => S.cfg.token ? { Authorization: 'Bearer ' + S.cfg.token } : {};
 async function getJSON(url, ms = 4000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
@@ -110,18 +115,28 @@ function liveBar() {
 }
 
 async function loadMarket() {
-  try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true; pipeOk('後端market') }
-  catch (e) { pipeFail('後端market', e);
+  S.lastMarketAt = Date.now();
+  let gotLive = false;
+  if (backendProbeDue()) {
+    S.beProbeAt = Date.now();
+    try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true; S.beOk = true; S.noBackend = false; pipeOk('後端market'); gotLive = true }
+    catch (e) {
+      if (backendWanted()) pipeFail('後端market', e); // 有設定/曾連上後端卻失敗才是真故障
+      else { S.noBackend = true; pipeOk('後端market') } // 無後端盤後模式：正常退回，不誤報
+    }
+  }
+  if (!gotLive) {
     // GitHub Pages：每天由 GitHub Actions 從期交所更新的盤後資料
-    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); S.market.live = false; S.market.eod = true; pipeOk('盤後market') }
+    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 60000), 8000); S.market.live = false; S.market.eod = true; pipeOk('盤後market') }
     catch (e1) { pipeFail('盤後market', e1); try { S.market = await getJSON('sample_market.json'); S.market.live = false; pipeFail('market', '改用示範資料') } catch (e2) { pipeFail('示範market', e2) } }
   }
   // 台指 VIX：後端有裝 extras 就用即時累積的資料，沒有就用快照
   if (S.market?.live) {
-    try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex'; pipeOk('VIX') } else pipeFail('VIX', '後端無資料') } catch (e) { pipeFail('VIX', e) }
-    if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix } catch (e) {} }
+    try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex'; pipeOk('VIX') } } catch (e) {}
+    if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix; if (S.market.vix?.length) pipeOk('VIX') } catch (e) {} }
+    if (!S.market.vix?.length) pipeFail('VIX', '後端與快照都無資料'); else pipeOk('VIX')
     // CB均價/櫃買相對強弱/融資計時器是每日盤後自動資料，後端即時 market 沒有這些欄，要從盤後 market.json 補上，不然CB頁空白
-    if (!S.market.cb || !S.market.otc_rs || !S.market.margin?.timer) { try { const eod = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000);
+    if (!S.market.cb || !S.market.otc_rs || !S.market.margin?.timer) { try { const eod = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 60000), 8000);
       if (eod?.cb && !S.market.cb) { S.market.cb = eod.cb; (S.market.flags ||= {}).cb = eod.flags?.cb || 'tpex+yahoo' }
       if (eod?.otc_rs && !S.market.otc_rs) { S.market.otc_rs = eod.otc_rs; (S.market.flags ||= {}).otc_rs = eod.flags?.otc_rs || 'yahoo-proxy' }
       if (eod?.margin?.timer && !S.market.margin?.timer) S.market.margin = eod.margin;
@@ -129,8 +144,9 @@ async function loadMarket() {
   }
 }
 async function loadAccount() {
-  try { S.account = await getJSON(apiBase() + '/api/account') }
-  catch (e) {
+  let got = false;
+  if (backendWanted()) { try { S.account = await getJSON(apiBase() + '/api/account'); got = true } catch (e) {} }
+  if (!got) {
     // 後端未連上：盤後 market.json 沒有帳戶欄位，改用示範帳戶並明標示範，不要整頁空白
     if (S.market?.account) S.account = { ...S.market.account, demo: true, source: '示範資料（後端未連上）' };
     else {
@@ -160,15 +176,15 @@ ${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th>
 async function connect() {
   try {
     const c = norm(await getJSON(apiBase() + '/api/chain', 8000));
-    S.chain = c; S.err = 0; pipeOk('後端chain'); seedTrends(S.chain);
+    S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; pipeOk('後端chain'); if (c.demo) seedTrends(S.chain); // 本盤走勢只准示範資料用隨機線；即時/盤後不編造歷史
     // 後端有回應但群益即時報價還沒連上（live:false）→ 顯示盤後，不要假裝即時
     if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
   }
-  catch (e) { pipeFail('後端chain', e);
+  catch (e) { if (backendWanted()) pipeFail('後端chain', e); else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
     // 後端離線（或沒設定）：退回期交所盤後資料，不要跳示範資料
     let eod = null;
-    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 600000), 8000)); pipeOk('盤後chain') } catch (e1) { pipeFail('盤後chain', e1) }
-    if (eod) { S.chain = eod; S.src = 'eod' }
+    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 60000), 8000)); pipeOk('盤後chain') } catch (e1) { pipeFail('盤後chain', e1) }
+    if (eod) { S.chain = eod; S.src = 'eod'; S.eodAt = Date.now() }
     else if (S.src !== 'demo') {
       try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
       catch (e2) { $('pg').innerHTML = '<p class="empty">讀不到資料，請用後端網址開啟此頁。</p>'; return }
@@ -186,23 +202,30 @@ function loop() {
       if (S.src === 'demo' && !S.cfg.api) simTick();
       else if (S.src === 'eod') {
         // 有設後端但目前盤後：每 15 秒試一次後端，群益連上就自動切即時
-        if (S.cfg.api && Date.now() - (S.beAt ||= 0) > 15000) {
+        if ((S.cfg.api || S.beOk) && Date.now() - (S.beAt || 0) > 15000) {
           S.beAt = Date.now();
           try {
-            const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain');
-            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; seedTrends(c); loadMarket() }
+            const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain'); S.beOk = true;
+            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; if (c.demo) seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
-        } else if (Date.now() - (S.eodAt ||= Date.now()) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); await loadMarket() } catch (e) {} }
+        }
+        // 長開頁面：盤後 chain 每 10 分鐘重抓（有後端時由上面 15 秒探測更新，不重複抓檔）
+        if (!S.beOk && Date.now() - (S.eodAt || 0) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); pipeOk('盤後chain') } catch (e) { pipeFail('盤後chain', e) } }
+      }
+      else if (S.err > 0 && Date.now() - (S.beAt || 0) < 10000) {
+        if (S.src === 'demo') simTick(); // 後端剛失敗：10 秒後再試，不每 1.5~2 秒打不存在的 API
       }
       else {
+        S.beAt = Date.now();
         try {
-          const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain');
+          const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain'); S.beOk = true;
           if (S.src === 'live') for (const r of c.rows) for (const sd of ['c', 'p']) {
             const old = S.chain.rows.find(x => x.k === r.k)?.[sd];
-            if (!r[sd].trend && old?.trend) { r[sd].trend = old.trend.slice(-39); if (r[sd].px != null) r[sd].trend.push(r[sd].px) }
+            // 本盤走勢只累積真的收到的即時價（不種隨機假線）；第一筆起累積，滿2筆才畫
+            if (!r[sd].trend) { r[sd].trend = old?.trend ? old.trend.slice(-39) : []; if (r[sd].px != null) r[sd].trend.push(r[sd].px) }
           }
-          if (S.src !== 'live') { S.prev = {}; seedTrends(c); loadMarket() }
+          if (S.src !== 'live') { S.prev = {}; if (c.demo) seedTrends(c); loadMarket() }
           S.chain = c; S.src = S.mode = 'live'; S.err = 0;
         } catch (e) { S.err++; if (S.err > 2 || S.src === 'demo') S.mode = 'err'; if (S.src === 'demo') simTick() }
       }
@@ -523,7 +546,7 @@ function renderAll(full, force) {
 }
 // 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
 let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true) }, 250) });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) { if (Date.now() - S.lastMarketAt > 60000) loadMarket(); renderAll() } });
 // 自我更新檢查：PWA/主畫面可能長期停在舊 index，每 10 分鐘比對版號，有新版且使用者沒在操作就重載一次
 setInterval(async () => {
   if (document.hidden || (window.__userInteracting && window.__userInteracting())) return;

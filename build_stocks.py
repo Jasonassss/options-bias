@@ -211,7 +211,25 @@ def snapshot_watch_hist(obj, cache="cache"):
             hist = json.load(open(fn, encoding="utf-8"))
         except Exception:  # noqa: BLE001
             hist = {}
-    hist[obj["date"]] = {r[0]: [r[4], r[5], r[7], r[6]] for r in obj.get("watch", [])}
+    # 假歷史防污染：相鄰兩天重疊代碼收盤/漲跌/量/金額全同＝同一份資料標了兩個日期
+    # （2026-12-18 與 12-21 四檔相同），先清掉既有重複日、且不寫入新的重複日。
+    cleaned = {}
+    for d in sorted(hist):
+        cur = hist[d]
+        prev = cleaned[max(cleaned)] if cleaned else None
+        overlap = [c for c in cur if prev and c in prev]
+        if overlap and all(prev[c] == cur[c] for c in overlap):
+            print(f"  watch_hist {d} 與前一筆重疊代碼全同，判定假歷史不保留")
+            continue
+        cleaned[d] = cur
+    hist = cleaned
+    today = {r[0]: [r[4], r[5], r[7], r[6]] for r in obj.get("watch", [])}
+    prev = hist[max(hist)] if hist and max(hist) != obj["date"] else None
+    overlap = [c for c in today if prev and c in prev]
+    if overlap and all(prev[c] == today[c] for c in overlap):
+        print(f"  watch_hist {obj['date']} 與前一筆 {max(hist)} 全同，疑似來源未更新，不寫入假歷史")
+    else:
+        hist[obj["date"]] = today
     hist = dict(sorted(hist.items())[-250:])
     os.makedirs(cache, exist_ok=True)
     with open(fn, "w", encoding="utf-8") as f:
@@ -229,6 +247,11 @@ def main():
     print(f"上市普通股 {len(listed)} 檔，日期 {d1}")
     otc, d2 = fetch_otc()
     print(f"上櫃普通股 {len(otc)} 檔，日期 {d2}")
+    if d1 and d2 and d1 != d2:
+        # 上市/櫃買資料日不一致＝其中一邊還沒更新；硬用 max 日期會把舊資料標成新日期（假歷史來源），
+        # 本次不覆蓋、等兩邊都更新後下一輪再寫。
+        print(f"上市日期 {d1} 與上櫃日期 {d2} 不一致，來源未同步更新，本次不覆蓋舊檔")
+        return
     stocks = listed + otc
     if len(stocks) < 500:
         print("資料太少，不覆蓋舊檔")

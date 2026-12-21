@@ -1,6 +1,7 @@
 /* CB可轉債專頁：均價/破百/ABC水位＋CB溫度2.0分布＋櫃買相對強弱四格＋融資清洗120天＋賣回/到期180天清單＋鄭詩翰結合判讀。資料 market.json cb/otc_rs/margin（每日盤後自動）。 */
 (() => {
   const ld = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch (e) { return d } };
+  let lastKey = '';
   function render(el) {
     const cb = S.market?.cb;
     let cfg = Object.assign({ avg: '', below: '', date: '' }, ld('txo.cbTemp.v1', {}));
@@ -150,9 +151,9 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
 <p style="font-size:17px"><b>結合判讀：</b>${plan ? plan[2] : '無CB資料不判讀'}。距A門檻：均價${avg == null ? '–' : (avg > 105 ? '已過105' : '還差' + (105 - avg).toFixed(1))}、破百${below == null ? '–' : (below < 40 ? '已低於40%' : '還差降' + (below - 40).toFixed(1) + '個百分點到40%以下')}；距C警戒：均價跌破100或破百升破45%就轉保守。</p>
 <p><b>鄭詩翰其他條件一起看：</b>${life}。CB是風險偏好溫度、43MA是價格位置，兩個都偏多才積極；CB中性＋43MA下方＝不加碼等站回。2027勞動節倒數 ${daysMay} 天（社團主張勞動節後空手、逃命波，待驗證只當日曆）。</p>
 <ul class="cmp-why">
-<li><b>A積極：</b>均價&gt;105且破百&lt;40%（可提高水位）</li>
-<li><b>B中性：</b>均價100–105或破百40–45%（照劇本）← 目前</li>
-<li><b>C保守：</b>均價&lt;100或破百&gt;45%（降水位保命）</li>
+<li><b>A積極：</b>均價&gt;105且破百&lt;40%（可提高水位）${plan?.[0].startsWith('A') ? ' ← 目前' : ''}</li>
+<li><b>B中性：</b>均價100–105或破百40–45%（照劇本）${plan?.[0].startsWith('B') ? ' ← 目前' : ''}</li>
+<li><b>C保守：</b>均價&lt;100或破百&gt;45%（降水位保命）${plan?.[0].startsWith('C') ? ' ← 目前' : ''}</li>
 <li>算法：櫃買中心轉(交)換債發行清單上櫃中 ${cb?.total ?? '—'} 檔，逐檔抓最近收盤（3個月內最後一筆）平均，覆蓋 ${cb ? cb.n + '/' + cb.total : '—'} 檔；每日盤後自動更新、非盤中即時，沒成交用舊收盤。門檻本站整理、非作者公式，歷史每日累積滿1年回測（⑦準確度同步）。不改法人燈號。</li>
 </ul>
 ${vixHtml}
@@ -171,6 +172,11 @@ ${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="s
       cfg = { avg: el.querySelector('#cbAvg2').value.trim(), below: el.querySelector('#cbBelow2').value.trim(), date: el.querySelector('#cbDate2').value };
       save('txo.cbTemp.v1', JSON.stringify(cfg)); render(el); };
   }
-  P.cb = { render };
+  P.cb = { render, tick: el => { // 長開頁面：market 每分鐘重抓，CB/43MA 資料變了就重畫（打字中不洗掉輸入）
+    if (el.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName)) return;
+    const bars2 = (S.market?.kline || []).filter(b => b.c > 0);
+    const key = [S.market?.cb?.d, S.market?.cb?.avg, S.market?.cb?.below_pct, bars2[bars2.length - 1]?.d, bars2[bars2.length - 1]?.c].join('|');
+    if (key !== lastKey) { lastKey = key; render(el); }
+  } };
   X['page-cb'] = ['CB可轉債怎麼看', '<ul><li>CB均價越高＝市場越願意給溢價、風險偏好高；但均價會被高價尾巴拉高，要連PR75與低於110占比一起看。</li><li>破百占比越高＝越多CB被當債券賣、偏保守。</li><li>櫃買相對強弱四格看中小型股有沒有跟上；背離首日不是賣訊，狀態拖久才降風險。</li><li>融資清洗120天只是日曆，配合43MA/87MA站回才算數。</li><li>A/B/C水位結合鄭詩翰43MA一起看，不要單獨下單。</li></ul>'];
 })();

@@ -9,6 +9,7 @@
   };
   function flashCls(k, sd, px) { const key = k + sd, old = S.prev[key]; S.prev[key] = px; if (old == null || px == null || old === px) return ''; return px > old ? ' fu' : ' fd' }
   let headCompact = null;
+  const beBase = () => (apiBase() || S.beOk) ? apiBase() : null; // 無後端不打 /api/*（apiBase='' 不是 null，舊判斷永遠成立）
   function head() {
     const ce = S.compact ? 2 : 7;
     const C = [['trend', '本盤走勢', 'f'], ['oi', '未平倉', 'f o'], ['vol', '總量', 'f'], ['cum', '累積淨', 'f'], ['net', '本盤淨', 'f'], ['chg', '漲跌', 'ch'], ['px', '成交', '']];
@@ -22,13 +23,14 @@
     t += p.px != null ? `　賣權 ${n(p.px, 1)} 點（約 ${money(p.px)} 元），今天 ${s(p.chg, 1)} 點；${pITM ? '已在價內' : '價外，到期要跌破 ' + n(r.k - p.px) + ' 才回本'}。` : `　賣權今天沒成交，掛單 ${n(p.bid, 1)}／${n(p.ask, 1)}。`;
     return t;
   }
+  const trendCell = (o, up, dim) => S.src === 'eod' ? '<span class="muted" title="盤後資料沒有本盤走勢，不畫隨機假線">–</span>' : spark(o.trend, up, dim);
   function row(r, c, maxOI) {
     const U = c.underlying.price, atm = c.atm, cd = r.k < U ? ' dim' : '', pd = r.k > U ? ' dim' : '';
     const edge = Math.abs(r.k - atm) === 500, C = r.c, Pp = r.p;
     const px = (o, sd, d) => `<td class="px ${sd}${d}${flashCls(r.k, sd, o.px)}"><b>${o.px == null ? '–' : n(o.px, 1)}</b><i>${n(o.bid, 1)} / ${n(o.ask, 1)}${o.bid != null && o.ask != null ? ' · 差 ' + n(o.ask - o.bid, 1) : ''}</i><em class="cc ${cls(o.chg)}">${o.chg == null ? '掛 ' + n(o.bid, 1) + '/' + n(o.ask, 1) : s(o.chg, 1) + (o.pct != null ? ' ' + s(o.pct, 0) + '%' : '')}</em></td>`;
     const chg = (o, d) => `<td class="ch${d}"><span class="chg ${cls(o.chg)}">${s(o.chg, 1)}${o.pct != null ? `<em>${s(o.pct, 1)}%</em>` : ''}</span></td>`;
     return `<tr class="${r.k === atm ? 'atm' : ''}${edge ? ' edge' : ''}" data-k="${r.k}" tabindex="0">
-<td class="f${cd}">${spark(C.trend, true, cd)}</td>
+<td class="f${cd}">${trendCell(C, true, cd)}</td>
 <td class="f o${cd}${C.oi != null && C.oi === maxOI ? ' box' : ''}">${n(C.oi)}</td>
 <td class="f${cd}">${n(C.vol)}</td>
 <td class="f${cd} ${cls(C.cum)}${bg(C.cum)}">${s(C.cum)}</td>
@@ -40,7 +42,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 <td class="f${pd} ${cls(Pp.cum)}${bg(Pp.cum)}">${s(Pp.cum)}</td>
 <td class="f${pd}">${n(Pp.vol)}</td>
 <td class="f o${pd}">${n(Pp.oi)}</td>
-<td class="f${pd}">${spark(Pp.trend, false, pd)}</td>
+<td class="f${pd}">${trendCell(Pp, false, pd)}</td>
 </tr><tr class="note"${S.expanded ? '' : ' hidden'}><td colspan="15">${oneLine(r, U)}</td></tr>`;
   }
   function rowExplain(r) {
@@ -61,7 +63,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     return h;
   }
   const H = {
-    trend: ['本盤走勢', '這一格是這個履約價「這一盤」的成交價小走勢圖。<ul><li>左邊（買權）紅線往上＝買權越來越貴。</li><li>右邊（賣權）綠線往下＝賣權越來越便宜。</li><li>灰色的是價內那一側，被畫面刻意淡化。</li></ul>'],
+    trend: ['本盤走勢', '這一格是這個履約價「這一盤」的成交價小走勢圖（只畫真的收到的即時價累積；盤後資料沒有這一盤的走勢，顯示「–」，不畫隨機假線）。<ul><li>左邊（買權）紅線往上＝買權越來越貴。</li><li>右邊（賣權）綠線往下＝賣權越來越便宜。</li><li>灰色的是價內那一側，被畫面刻意淡化。</li></ul>'],
     oi: ['未平倉', '還沒結清、仍留在市場上的合約口數。每一口都有一個買方和一個賣方。<ul><li>數字大＝很多人在這個價位押注或防守，常被拿來當「壓力」或「支撐」的參考。</li><li>橘框是目前畫面上買權未平倉最大的履約價。</li><li>未平倉是期交所盤後公布，盤中顯示的是前一個交易日的數字。</li></ul>'],
     vol: ['總量', '今天這個履約價總共成交了多少口。<ul><li>量大＝很多人在交易，進出比較容易。</li><li>量很小的價位，買賣價差通常也很大。</li></ul>'],
     cum: ['累積淨', '用「主動買進的口數 − 主動賣出的口數」估算誰比較積極，「累積」是把之前的盤一起加總。<ul><li>紅色正數＝主動買的人比較多。</li><li>綠色負數＝主動賣的人比較多。</li><li>底色越深代表數字越大。</li><li>各家算法不一定一樣，把它當「力道參考」就好。</li></ul>'],
@@ -90,11 +92,11 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
   function saveChipSettings(st, sync) {
     localStorage.setItem('txo.chipAlertSettings', JSON.stringify(st));
     localStorage.setItem('txo.chipAlerts', st.enabled ? '1' : '0');
-    if (sync !== false) { const b = apiBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(st) }).catch(() => {}) }
+    if (sync !== false) { const b = beBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(st) }).catch(() => {}) }
   }
   function syncChipSettingsFromBackend() {
     if (chipSettingsSynced) return; chipSettingsSynced = true;
-    const b = apiBase(); if (b == null) return;
+    const b = beBase(); if (b == null) { chipSettingsSynced = false; return; } // 後端之後連上還能再同步
     getJSON(b + '/api/chip-alerts').then(d => { if (d?.settings) saveChipSettings({ ...chipSettings(), ...d.settings }, false) }).catch(() => {});
   }
   function chipVerdict(c, rows, totC, totP) {
@@ -171,7 +173,7 @@ ${verdict}
     const upd = () => { const st = chipSettings(); const on = $('chipAlertOn'), so = $('chipAlertSound'); if (on) st.enabled = on.checked; if (so) st.sound = so.checked; document.querySelectorAll('.chipAlertType').forEach(x => st.types[x.dataset.t] = x.checked); saveChipSettings(st) };
     ['chipAlertOn', 'chipAlertSound'].forEach(id => { const x = $(id); if (x) x.onchange = upd });
     document.querySelectorAll('.chipAlertType').forEach(x => x.onchange = upd);
-    const tb = $('chipAlertTest'); if (tb) tb.onclick = () => { const b = apiBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true }) }).catch(() => {}) };
+    const tb = $('chipAlertTest'); if (tb) tb.onclick = () => { const b = beBase(); if (b != null) fetch(b + '/api/chip-alerts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ test: true }) }).catch(() => {}); else toast('後端未連上，測試通知要接後端才會跳') };
   }
   let spreadAt = 0, spreadAlerted = {};
   async function spreadCard() {
@@ -179,7 +181,7 @@ ${verdict}
     if (el.contains(document.activeElement)) return; // 正在改門檻，不要重建洗掉輸入
     spreadAt = Date.now();
     const warn = +(localStorage.getItem('txo.spreadWarn') || 30), strong = +(localStorage.getItem('txo.spreadStrong') || 50);
-    let d = null; const base = apiBase();
+    let d = null; const base = beBase();
     if (base != null) { try { d = await getJSON(base + '/api/spread-putcheck') } catch (e) {} }
     if (!d) { el.innerHTML = '<h2>大小微台價差警示＋跌停價以下 Put 檢查</h2><p class="muted">後端未連上，無法取得小台／微台即時價。啟動群益後端後自動顯示。</p>'; return }
     const f = d.spread.futures, pc = d.putcheck;
@@ -216,7 +218,7 @@ ${verdict}
       const tblEl = $('tqscroll') || $('tbl'), keepL = tblEl ? tblEl.scrollLeft : 0, keepT = tblEl ? tblEl.scrollTop : 0;
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
-      $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
+      $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API；「本盤走勢」盤後無資料顯示「–」，不畫隨機假線。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
       chipCard(c); spreadCard();
       if (first && !S.tqEntered) { S.tqEntered = true; setTimeout(toATM, 50) }
       if (S.openK != null && $('sh').classList.contains('on') && !(window.__userInteracting && window.__userInteracting())) { const r = c.rows.find(x => x.k === S.openK); if (r && $('sbody')) $('sbody').innerHTML = rowExplain(r) }
