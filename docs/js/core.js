@@ -390,6 +390,7 @@ addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
 
 function renderBar() {
+  if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
   b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
@@ -425,7 +426,17 @@ addEventListener('pointercancel', () => { pointerDown = false; markScroll() }, {
 // 正在輸入（打字/拉桿/選單）：不重建，焦點與未存的值才不會消失
 const editing = () => { const a = document.activeElement;
   return a && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'button'; };
-window.__userScrolling = () => touching || pointerDown || editing() || Date.now() < scrollBusyUntil;
+// 選字守衛：手機長按選字後手指已放開，舊守衛只擋0.9秒，之後整頁innerHTML重繪把選取洗掉（複製選單跳掉）。
+// 只要畫面上還有選取文字就凍結重繪；取消選取後把排隊的更新補上。
+function hasTextSelection() {
+  try { const sel = window.getSelection(); return !!(sel && !sel.isCollapsed && sel.toString().trim()); }
+  catch (e) { return false; }
+}
+window.__hasTextSelection = hasTextSelection;
+document.addEventListener('selectionchange', () => {
+  if (!hasTextSelection() && pendingRender !== null) queueRender(pendingRender);
+});
+window.__userScrolling = () => touching || pointerDown || editing() || hasTextSelection() || Date.now() < scrollBusyUntil;
 window.__userInteracting = window.__userScrolling;
 function queueRender(full) {
   pendingRender = pendingRender || full ? true : pendingRender;

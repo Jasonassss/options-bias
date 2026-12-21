@@ -848,6 +848,7 @@ ${groups}
     } catch (e) { return; }
     if (kPollN++ % 15 === 0) pollKlines(api);
     if (!data) return;
+    if (window.__hasTextSelection && window.__hasTextSelection()) return; // 選字複製中不換價格文字，免得選取跳掉
     for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd']) {
       const bh = badge(key);
       document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => { if (el.innerHTML !== bh) el.innerHTML = bh });

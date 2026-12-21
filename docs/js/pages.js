@@ -32,7 +32,7 @@
     const dayLbl = S.mode === 'live' || !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/');
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
     const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`;
-    const sub = `${sigs.length} 個訊號裡 ${bull} 個偏多、${bear} 個偏空。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
+    const sub = `訊號共 ${sigs.length} 個（${sigs.length - 2} 條規則＋選擇權主動買賣＋最大痛點拉力）：${bull} 個偏多、${bear} 個偏空、${sigs.length - bull - bear} 個觀望。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const volTxt = c.underlying.vol > 0 ? `成交量 ${n(c.underlying.vol)} 口（即時累計）。` : kv ? `成交量 ${n(kv.v)} 口（${kv.d.slice(5)} 盤後）。` : '成交量暫無資料。';
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
@@ -60,7 +60,7 @@ ${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + 
 ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <section class="sec"><h2>訊號：${bull > bear ? '偏多的比較多' : bear > bull ? '偏空的比較多' : '多空互見'}</h2>
 <div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${dirTxt(x.v)}</div><p>${x.why}</p></div>`).join('')}</div>
-<p class="muted">每個訊號怎麼算、過去準不準，在「④ 訊號驗證」可以看。</p></section>
+<p class="muted">白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡（${sigs.map(x => x.name).join('、')}），每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。目前偏空的是：${sigs.filter(x => x.v < 0).map(x => x.name).join('、') || '無'}；偏多的是：${sigs.filter(x => x.v > 0).map(x => x.name).join('、') || '無'}；其餘觀望。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p></section>
 <div class="cols">
 <section class="sec"><h2>量能：買權成交 ${sum.cV > sum.pV ? '多於' : '少於'}賣權</h2>
 ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣權總量', v: sum.pV, cls: 'neg' }, { label: '台指期成交' + (kv ? `（${kv.d.slice(5)}）` : ''), v: kv?.v || 0, cls: 'mid' }], { fmt: v => n(v) + ' 口', plain: true })}
