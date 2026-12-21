@@ -42,6 +42,14 @@
     const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`;
     const sigDir = v => v > 0 ? '偏多' : v < 0 ? '偏空' : '觀望';
     const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x.v)}`).join('；');
+    // 最後統整一句白話總結（使用者要求）：講整體偏哪邊、誰在反方、現在該怎麼看
+    const watch = sigs.length - bull - bear;
+    const namesOf = v => sigs.filter(x => Math.sign(x.v) === v).map(x => x.name).join('、') || '無';
+    const sigSummary = bull > bear
+      ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，整體偏多（偏多的是 ${namesOf(1)}${bear ? `；反方是 ${namesOf(-1)}` : ''}）。白話就是多方票比較多，可以順著偏多看，但還不是 ${sigs.length} 個一起同方向，不要只看這一句就追高。`
+      : bear > bull
+        ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，整體偏空（偏空的是 ${namesOf(-1)}${bull ? `；反方是 ${namesOf(1)}` : ''}）。白話就是空方票比較多，先保守看，不要只因為盤中反彈就追。`
+        : `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，多空打平（偏多的是 ${namesOf(1)}；偏空的是 ${namesOf(-1)}）。白話就是兩邊拉扯、方向還沒出來，先等票數拉開再說。`;
     const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${sigs.length - bull - bear} 個觀望。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const volTxt = c.underlying.vol > 0 ? `成交量 ${n(c.underlying.vol)} 口（即時累計）。` : kv ? `成交量 ${n(kv.v)} 口（${kv.d.slice(5)} 盤後）。` : '成交量暫無資料。';
@@ -70,7 +78,8 @@ ${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + 
 ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <section class="sec"><h2>訊號：${bull > bear ? '偏多的比較多' : bear > bull ? '偏空的比較多' : '多空互見'}</h2>
 <div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${dirTxt(x.v)}</div><p><b>判斷週期：${x.period}</b></p><p>${x.why}</p></div>`).join('')}</div>
-<p>白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡，目前方向分別是 ${sigList}。每張看的週期長度不一樣（短的看今天、長的看約一個月），票數不能當同一個週期的共識。每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p></section>
+<p>白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡，目前方向分別是 ${sigList}。每張看的週期長度不一樣（短的看今天、長的看約一個月），票數不能當同一個週期的共識。每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p>
+<p><b>${sigSummary}</b></p></section>
 <div class="cols">
 <section class="sec"><h2>量能：買權成交 ${sum.cV > sum.pV ? '多於' : '少於'}賣權</h2>
 ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣權總量', v: sum.pV, cls: 'neg' }, { label: '台指期成交' + (kv ? `（${kv.d.slice(5)}）` : ''), v: kv?.v || 0, cls: 'mid' }], { fmt: v => n(v) + ' 口', plain: true })}
