@@ -26,6 +26,15 @@ const tickOf = p => p < 10 ? 0.1 : p < 50 ? 0.5 : p < 500 ? 1 : p < 1000 ? 5 : 1
 const roundT = p => { const t = tickOf(p); return +(Math.round(p / t) * t).toFixed(1) };
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
+// 台指期時段（台北時間）：早盤 08:45–13:45、夜盤 15:00–次日05:00；空檔標上一盤已收盤
+const txSession = (when) => {
+  const d = when ? new Date(when) : new Date();
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
+  const mins = (+parts.find(x => x.type === 'hour').value % 24) * 60 + +parts.find(x => x.type === 'minute').value;
+  if (mins >= 525 && mins < 825) return '早盤';
+  if (mins >= 900 || mins < 300) return '夜盤';
+  return mins < 525 ? '夜盤已收盤' : '早盤已收盤';
+};
 const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
@@ -382,7 +391,7 @@ function renderBar() {
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
   b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
-  $('uname').textContent = c.underlying.name || '台指期';
+  $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
   uc.textContent = c.underlying.change != null ? s(c.underlying.change) + (upct != null ? ` (${s(upct, 2)}%)` : '') + (c.underlying.vol > 0 ? `・量 ${n(c.underlying.vol)} 口` : '') : ''; uc.className = cls(c.underlying.change);
