@@ -555,8 +555,11 @@ ${groups}
   // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
   const liveOf = key => liveQ?.items?.[key]?.live ? liveQ.items[key] : null;
   const badge = key => { const q = liveOf(key);
-    return q ? `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`
-             : `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`; };
+    if (!q) return `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`;
+    const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
+    // 報價停滯（後端事件凍結）不要還標即時：2026-12-21 國內停在 11:01 卻顯示即時
+    if (q.stale || age > 90) return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${(q.updated || '').slice(11, 19)} 未更新</span>`;
+    return `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`; };
   const priceHtml = (key, it) => { const dec = decOf(key), q = liveOf(key);
     const last = q ? q.price : it.last, pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
     const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
