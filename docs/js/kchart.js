@@ -1968,19 +1968,18 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
       : idxChg < 0 && mgChg < 0 ? ['清洗進行/完成觀察', '指數跌、融資跟著減：槓桿在退場，清洗後浮額較少（要連續幾天才算完成）']
       : ['接刀風險', '指數跌、融資還在增加：有人用槓桿接刀，斷頭賣壓還沒出清，最危險的一格'];
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
-    return `<section class="sec" id="cheng-deep"><h2>鄭詩翰社團深挖：43MA生命線・扣抵倒數・第二買點・CB溫度・融資四象限・安全期日曆</h2>
+    return `<section class="sec" id="cheng-deep"><h2>鄭詩翰社團深挖：43MA生命線・扣抵倒數・第二買點・融資四象限・安全期日曆</h2>
 <p>台指期日K（${v.date} 收 <b class="num">${n(v.close)}</b>；加權口徑12/18收38,437、43MA約41,251、87MA約44,137、284MA約38,387，與台指期數值略有差、方向對照為主）。不改法人選擇權燈號。</p>
 <div class="kpis">
 ${kpi('k-cheng', '43MA日生命線', n(v.ma43d), `現價距它 ${v.dist43d.toFixed(1)}%・${v.above ? '站上' : '跌破'}第 ${v.streak} 天${v.lastCrossUp ? `・最近站上 ${v.lastCrossUp.t}` : ''}`, cls(v.close - v.ma43d))}
 ${kpi('k-cheng', '回測第二買點', v.in87 ? '回測87中' : v.in284 ? '回測284中' : '不在帶內', '87>284時回測87±2%／284±2%（△普通）', v.in87 || v.in284 ? 'r' : '')}
-${kpi('k-cheng', 'CB市場溫度', cbAvg == null ? '資料不足' : cbAvg.toFixed(1), cbPlan ? cbPlan[0] + (cbAuto ? `（自動 ${cbAuto.d}・${cbAuto.n}/${cbAuto.total}檔）` : '（手動輸入）') : '自動抓取失敗時可手動輸入', '')}
 ${kpi('k-cheng', '融資四象限', quad ? quad[0] : '資料不足', mgAmt == null ? '無自動資料也未手動輸入' : `融資餘額 ${n(mgAmt)} 億・日變化 ${mgChg >= 0 ? '+' : ''}${mgChg.toFixed(1)} 億（${mg ? '證交所自動' : '手動'}）`, '')}
 ${kpi('k-cheng', '2027勞動節倒數', v.daysToMay > 0 ? v.daysToMay + ' 天' : '已到/已過', '社團主張：2027勞動節後空手（待驗證）', '')}
 </div>
 <p><b style="color:${COL.ma43d}">43MA日生命線（△普通）：</b>${life}。圖上<span style="color:${COL.ma43d}">亮綠線</span>就是43MA（顏色可在改色面板改）。</p>
 <div class="sigs">${dedCard(v.ded87, COL.ma87)}${dedCard(v.ded284, COL.ma284)}</div>
 <p><b style="color:${COL.secondBuy}">回測284第二買點／乖離修正（△普通）：</b>${second}。回測（加權20年）：87&gt;284架構下回測87±2%共85次、後20日均+0.88%勝率64.7%；回測284共28次、均+0.75%勝率75%（次數少）。圖上<span style="color:${COL.secondBuy}">紫圈</span>標進帶首日。這是「回檔到成本附近」的位置參考、不是必買點，跌破帶下緣就失效。</p>
-<p><b style="color:${COL.cbTemp}">CB市場溫度：</b>已統一移到 <a href="#cb"><b>⑨ CB可轉債專頁</b></a>（均價/破百/ABC水位/歷史/手動備援都在那頁）。目前 ${cbAvg == null ? '資料不足' : cbAvg.toFixed(1)}，${cbPlan ? cbPlan[0] : ''}。</p>
+<p>CB相關（均價/破百/ABC水位/歷史）統一放 <a href="#cb"><b>⑨ CB可轉債專頁</b></a>，這頁不重複顯示。</p>
 <p><b style="color:${COL.marginQ}">融資四象限（？待驗證）：</b>${quad ? `<b>${quad[0]}</b>：${quad[1]}。（融資餘額 <b class="num">${n(mgAmt)}</b> 億、日變化 <b class="${cls(mgChg)}">${mgChg >= 0 ? '+' : ''}${mgChg.toFixed(1)} 億</b>，${mg ? `證交所MI_MARGN自動抓取 ${mg.d}` : '手動輸入'}；指數日變化 ${s(idxChg)} 點）` : '融資資料不足，不編造判讀。'}融資是散戶槓桿溫度，四象限是本站整理定義、尚未回測，不要單獨下單。</p>
 <form id="marginForm"><div class="seg">
 <label>融資餘額(億) <input id="mgAmt" type="text" inputmode="decimal" value="${esc(marginCfg.amt)}" placeholder="自動抓取時免填" ${inp}></label>

@@ -744,6 +744,11 @@ ${groups}
   });
 
   function inject() {
+    // 指數清單只放②K線頁（使用者2026-12-21要求）：其他頁一律移除清單/詳情，不注入
+    if (document.body.dataset.route !== 'kline') {
+      document.querySelectorAll('#multik-nav, #multik-detail, #multik-grid').forEach(el => el.remove());
+      return;
+    }
     // 舊版殘留的下方重複卡片一律清掉（滑動中/詳情開啟中也清，避免快取舊 DOM 還在）
     document.querySelectorAll('#multik-grid, section.multik-card[id^="multik-"]:not(#multik-detail-card)').forEach(el => el.remove());
     if (window.__userScrolling && window.__userScrolling()) return; // 滑動中不插入/搬移節點，避免畫面跳動，停手後 interval 補上
@@ -798,7 +803,7 @@ ${groups}
     }
     // 清單下方接判讀卡與設定區，不再重複各指數卡片與台指期主圖
     const navEl = document.getElementById('multik-nav');
-    if (navEl && !(navEl.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) navEl.after(main);
+    if (navEl && main.id !== 'pg' && !main.contains(navEl) && !(navEl.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) navEl.after(main);
     if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
   }
 
