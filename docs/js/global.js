@@ -1,24 +1,64 @@
 /* 外圍指標：富台指、摩台指、台股 VIX、美國 VIX 與 VIX 期貨、台指期日盤/夜盤
-   ＋ VIX 頂部/底部訊號警示（資料 data/global.json，產生器 build_global.py） */
+   ＋ VIX 頂部/底部訊號警示（資料 data/global.json，產生器 build_global.py）
+   盤中更新（2026-12-21）：每 60 秒重抓 global.json（分鐘快取桶）；
+   美國 VIX 前端直抓 TradingView 延遲行情 CBOE:VIX 覆蓋顯示；
+   台股 VIX 抓後端 /api/indices tw_vix（群益即時或 TXO 價平 IV 自算近似明標）。
+   百分位/訊號仍用官方日線歷史算，不拿盤中近似假裝。 */
 const Global = (() => {
-  let D = null, loading = false;
-  async function load() {
-    if (D || loading) return;
+  let D = null, loading = false, timer = null;
+  const live = { tw: null, us: null };  // {value, chg, chg_pct, at, source, approx}
+  const hhmmss = () => new Date().toLocaleTimeString('zh-TW', { hour12: false });
+  async function loadGlobal() {
+    try { D = await getJSON('data/global.json?t=' + Math.floor(Date.now() / 60000), 8000) }
+    catch (e) { if (!D) D = { err: true } }
+  }
+  async function loadUsVix() {
+    try {
+      const r = await fetch('https://scanner.tradingview.com/global/scan', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ symbols: { tickers: ['CBOE:VIX'], query: { types: [] } },
+          columns: ['name', 'close', 'change', 'change_abs'] }) });
+      const row = (await r.json())?.data?.[0]?.d;
+      if (row && row[1] > 0) live.us = { value: row[1], chg_pct: row[2], chg: row[3],
+        at: hhmmss(), source: 'TradingView 延遲行情', approx: false };
+    } catch (e) { /* 抓不到保留官方收盤並標日期，不假裝 */ }
+  }
+  async function loadTwVix() {
+    const base = typeof apiBase === 'function' ? apiBase() : '';
+    if (!base && S.src !== 'live') return;
+    try {
+      const j = await getJSON(base + '/api/indices', 6000);
+      const it = j?.items?.tw_vix;
+      if (it?.live && it.price > 0) live.tw = { value: it.price,
+        chg: it.ref ? it.price - it.ref : null,
+        chg_pct: it.ref ? (it.price - it.ref) / it.ref * 100 : null,
+        at: (it.updated || '').slice(11, 19) || hhmmss(),
+        source: it.source || '群益即時', approx: !!it.approx, stale: !!it.stale };
+    } catch (e) { /* 後端未連上保留官方收盤 */ }
+  }
+  async function refresh() {
+    if (loading) return;
     loading = true;
-    try { D = await getJSON('data/global.json?t=' + Math.floor(Date.now() / 600000), 8000) }
-    catch (e) { D = { err: true } }
+    await Promise.allSettled([loadGlobal(), loadUsVix(), loadTwVix()]);
     loading = false;
     if (['overview', 'ext', 'vix'].includes(S.route)) renderAll(true);
+  }
+  function load() {
+    if (!timer) { timer = setInterval(refresh, 60000); refresh(); }
   }
   const pctTxt = v => v == null ? '–' : s(v, 2) + '%';
   const sigCls = k => k === 'bottom' ? 'sig-bottom' : k === 'top' ? 'sig-top'
     : k === 'bottom_watch' ? 'sig-bwatch' : 'sig-twatch';
 
   // VIX 訊號橫幅（總覽與 VIX 頁共用）：有訊號醒目警示，沒訊號顯示目前位置
-  function vixBanner(label, v) {
-    if (!v?.ok) return '';
-    const head = `${label} <b>${n(v.value, 2)}</b>（${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
-      + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
+  function vixBanner(label, v, lv) {
+    if (!v?.ok && !lv) return '';
+    const head = lv
+      ? `${label} <b>${n(lv.value, 2)}</b>（${lv.approx ? '自算近似・TXO 價平 IV，非官方 VIX' : esc(lv.source)} ${esc(lv.at)}${lv.stale ? '・⚠ 已停滯' : ''}`
+        + `${lv.chg != null ? `，${s(lv.chg, 2)}／${s(lv.chg_pct, 1)}%` : ''}；官方收盤 ${esc(v?.date || '')} ${n(v?.value, 2)}）`
+        + (v?.ok ? `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位（官方日線）` : '')
+      : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
+        + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
     if (v.signal) {
       return `<div class="vixalert ${sigCls(v.signal.kind)}" role="alert">
         <b>${v.signal.kind.startsWith('bottom') ? '🟢' : '🔴'} ${esc(v.signal.name)}：${head}</b>
@@ -32,7 +72,7 @@ const Global = (() => {
   function ovBanner() {
     load();
     if (!D || D.err) return '';
-    return vixBanner('台股 VIX', D.tw_vix) + vixBanner('美國 VIX', D.us_vix);
+    return vixBanner('台股 VIX', D.tw_vix, live.tw) + vixBanner('美國 VIX', D.us_vix, live.us);
   }
 
   const fwdTxt = (v, kind) => {
@@ -42,11 +82,11 @@ const Global = (() => {
     return `過去訊號觸發 ${f.n} 次，${f.days} 個交易日後${esc(v.fwd_index || '指數')}中位數 ${s(f.median, 2)}%、`
       + `平均 ${s(f.avg, 2)}%、上漲機率 ${n(f.win, 0)}%、最差 ${s(f.worst, 2)}%、最好 ${s(f.best, 2)}%。`;
   };
-  function vixCard(label, v, plain) {
+  function vixCard(label, v, plain, lv) {
     if (!v?.ok) return `<section class="sec"><h2>${label}</h2><p class="muted">資料暫缺（來源未提供或抓取失敗），不顯示假數字。</p></section>`;
-    return `<section class="sec"><h2>${label} <span class="${v.chg > 0 ? 'warn' : 'g'}">${n(v.value, 2)}</span>
-      <small class="muted">${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）</small></h2>
-${vixBanner(label, v)}
+    return `<section class="sec"><h2>${label} <span class="${(lv?.chg ?? v.chg) > 0 ? 'warn' : 'g'}">${n(lv?.value ?? v.value, 2)}</span>
+      <small class="muted">${lv ? `${lv.approx ? '自算近似（TXO 價平 IV，非官方）' : esc(lv.source)} ${esc(lv.at)}${lv.chg != null ? `・${s(lv.chg, 2)}（${s(lv.chg_pct, 1)}%）` : ''}；官方收盤 ${esc(v.date)} ${n(v.value, 2)}` : `官方收盤 ${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）`}</small></h2>
+${vixBanner(label, v, lv)}
 <div class="lvgrid">
   <div class="lv ${v.signal?.kind?.startsWith('bottom') ? 'sup' : v.signal ? 'res' : 'neck'}">
     <div class="lv-name">目前位置</div><div class="lv-price">${n(v.pctile, 0)}<small style="font-size:15px"> 百分位</small></div>
@@ -115,9 +155,9 @@ ${quoteCard('費半（費城半導體指數 SOX）', D.sox, '美國半導體股�
 <p class="muted">台指期、富台期、摩台期、VIX 期貨在上方各區。看盤順序建議：先看那斯達克/S&P 期貨方向，再看費半與富台/摩台，最後對照台指期夜盤價差與法人燈號；方向一致時跳空較可信，互相矛盾時開盤容易拉扯。</p></section>
 
 ${vixCard('台股 VIX（臺指選擇權波動率指數）', D.tw_vix,
-      '台股 VIX 是用台指選擇權價格算出的恐慌程度：越高代表大家越怕、權利金越貴。衝到歷史高百分位常對應股市底部區（恐慌極端後賣壓衰竭），壓到低百分位常是高檔過度樂觀。跟 options-bias 燈號對照：燈號偏多但 VIX 在頂部訊號區，要小心追高；燈號偏空但 VIX 進底部訊號區，可能是最後一段恐慌。')}
+      '台股 VIX 是用台指選擇權價格算出的恐慌程度：越高代表大家越怕、權利金越貴。衝到歷史高百分位常對應股市底部區（恐慌極端後賣壓衰竭），壓到低百分位常是高檔過度樂觀。跟 options-bias 燈號對照：燈號偏多但 VIX 在頂部訊號區，要小心追高；燈號偏空但 VIX 進底部訊號區，可能是最後一段恐慌。', live.tw)}
 ${vixCard('美國 VIX（CBOE，標明為美國指標）', D.us_vix,
-      '美國 VIX 看美股恐慌，會傳染到台股：美國 VIX 急升的隔天，台股常開低。百分位用近 5 年算（全歷史含 2008、2020 極端值會失真，卡片有附全歷史百分位）。')}
+      '美國 VIX 看美股恐慌，會傳染到台股：美國 VIX 急升的隔天，台股常開低。百分位用近 5 年算（全歷史含 2008、2020 極端值會失真，卡片有附全歷史百分位）。', live.us)}
 <section class="sec"><h2>美國 VIX 期貨（CBOE VX 近月）</h2>
 <div class="lvgrid">${quoteCard('VIX 期貨近月', vx, '期貨價格代表市場預期未來一個月的恐慌程度。')}</div>
 ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.premium, 2)}</b> 點（${s(vx.signal.premium_pct, 1)}%）。${esc(vx.signal.note)}</p>` : ''}
@@ -131,9 +171,9 @@ ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.pr
 <li>台股 VIX 歷史由期交所每日收盤累積（期交所只保留最近幾個月，百分位區間會隨累積變長，卡片有寫筆數）；美國 VIX 用近 5 年。</li>
 <li><b>重要</b>：訊號是參考、不是買賣建議。VIX 高不代表立刻反彈，恐慌可以維持很久；VIX 低也不代表馬上跌。請跟法人燈號、價格型態一起看。</li>
 </ul></section>
-<p class="muted">更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}。盤後/延遲資料，非即時報價。</p>`;
+<p class="muted">日線資料更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}；VIX 盤中每 60 秒更新（美國 VIX 為 TradingView 延遲行情、台股 VIX 為群益即時或自算近似，橫幅有標來源與時間），百分位/訊號用官方日線。</p>`;
   }
   X['page-ext'] = ['富台・摩台・VIX・夜盤怎麼看', '<ul><li>夜盤價差：台指期夜盤比日盤高/低多少，隔天開盤大概往那邊跳。</li><li>富台、摩台：外資在海外交易的台股期貨，台股休市時先看它們的方向。</li><li>VIX：恐慌指數，衝到歷史高百分位常是底部區、壓到低百分位常是頂部風險，訊號會在總覽跳警示。</li><li>美國 VIX 與 VIX 期貨是美國指標，標明區隔，用來看全球恐慌會不會傳染台股。</li></ul>'];
   P.ext = { render: page };
-  return { load, ovBanner, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix) : '' } };
+  return { load, ovBanner, twLive: () => live.tw, usLive: () => live.us, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix, live.tw) : '' } };
 })();

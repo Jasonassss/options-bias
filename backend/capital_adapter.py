@@ -32,6 +32,10 @@ TW = dt.timezone(dt.timedelta(hours=8))
 # 七項指數即時：國內 SKQuoteLib（加權 TSEA／櫃買 OTCA，群益官方 FAQ 代碼；
 # 屬證券行情，未簽證券 API 同意書可能驗不過→invalid_codes，前端標延遲不假裝）
 DOMESTIC_INDEX_CODES = ["TSEA", "OTCA"]
+# 台股 VIX（臺指選擇權波動率指數）群益代碼未公開確認：逐一試訂，
+# 驗不過自動排除（invalid_codes），訂到且數值合理才用；訂不到後端
+# 用 TXO 價平 IV 自算近似並明標，不假裝官方 VIX。
+DOMESTIC_VIX_CANDIDATES = ["VIX", "TXVIX", "VIXA", "TWVIX", "TXOVIX"]
 
 def in_domestic_session(now=None):
     """國內行情時段（台北）：日盤 08:40–13:50、夜盤 15:00–05:10。

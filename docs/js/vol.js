@@ -43,7 +43,8 @@ const Vol = (() => {
   /* ---------- 總覽小卡 ---------- */
   function ovCard() {
     const st = stats(), dte = Math.max(0, Calc.yearsTo(S.chain.expiry_date) * 365), end = dte < 1;
-    const v = st ? `<a class="vmini ${st.z[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(st.last.v, 1)}</b><small>${st.z[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點</small></a>` : '';
+    const lv = typeof Global !== 'undefined' ? Global.twLive?.() : null;
+    const v = st ? `<a class="vmini ${st.z[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(lv?.value ?? st.last.v, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${st.z[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點</small></a>` : '';
     const e = `<a class="vmini ${end ? 'z3' : ''}" href="#endday"><span>${end ? '今天是末日（結算日）' : '下一次結算'}</span><b>${end ? n(dte * 24, 1) + ' 小時' : n(dte, 1) + ' 天'}</b><small>${esc(S.chain.expiry || '')}・${end ? '價外權利金會快速歸零' : '看末日玩法與風險'}</small></a>`;
     return `<div class="vminis">${v}${e}</div>${biasCard()}`;
   }
@@ -55,7 +56,7 @@ const Vol = (() => {
     const [adT, adB] = ADVICE[st.z[3]], ratio = st.hv ? st.last.v / st.hv : null;
     const rng = (lbl, m, sub) => m == null ? '' : `<div class="mv"><span>${lbl}<small>${sub}</small></span><div class="mvb"><i style="left:${50 - Math.min(48, m / st.u * 100 * 6)}%;right:${50 - Math.min(48, m / st.u * 100 * 6)}%"></i><em></em></div><b>±${n(m)} 點<small>${n(st.u - m)} – ${n(st.u + m)}</small></b></div>`;
     el.innerHTML = `<section class="hero"><h1>台指 VIX ${n(st.last.v, 1)}：${st.z[2]}區${trendTxt(st) ? '，' + trendTxt(st) : ''}</h1>
-<p>VIX 是用台指選擇權價格算出的「市場預期未來 30 天會動多大」（年化 %），越高代表大家越緊張、權利金越貴。最新收盤 ${esc(st.last.d)}。</p></section>
+<p>VIX 是用台指選擇權價格算出的「市場預期未來 30 天會動多大」（年化 %），越高代表大家越緊張、權利金越貴。官方最新收盤 ${esc(st.last.d)}；盤中近似/即時值看下方橫幅（有標來源與時間）。</p></section>
 ${typeof Global !== 'undefined' ? Global.vixBanner() : ''}
 <section class="sec vix ${st.z[3]}"><div class="vt"><h2>現在權利金貴不貴？</h2><b>${adT}</b></div>
 ${gauge(st.last.v)}

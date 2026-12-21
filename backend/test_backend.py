@@ -720,3 +720,36 @@ class TestKlines(unittest.TestCase):
         for key in ("taiex", "tx", "ftse", "msci", "tpex", "dxy", "usdtwd"):
             self.assertGreater(len(snap[key]["minute"]["bars"]), 1000)
             self.assertGreater(len(snap[key]["daily"]["bars"]), 300)
+
+
+class TestVixLive(unittest.TestCase):
+    def test_tw_vix_candidate_live(self):
+        be = srv.Backend(srv.load_config(None))
+        be.store.put("TXVIX", {"price": 36.5, "ref": 37.52})
+        item = be.indices()["items"]["tw_vix"]
+        self.assertTrue(item["live"]); self.assertFalse(item["approx"])
+        self.assertEqual(item["price"], 36.5)
+        self.assertIn("TXVIX", be.live_codes())
+
+    def test_tw_vix_atm_iv_approx(self):
+        # 無群益 VIX 代碼時，用即時 TXO 價平 IV 自算近似並明標
+        be = srv.Backend(srv.load_config(None))
+        # 灌即時報價讓 chain live：台指期＋價平附近履約價
+        be.store.put("TX00", {"price": 39500, "ref": 38757})
+        from capital_adapter import chain_root, option_code
+        ch = be.eod_chain(); root = chain_root(ch["code"])
+        for r in ch["rows"]:
+            if abs(r["k"] - 39500) <= 200:
+                for side in ("c", "p"):
+                    px = (r[side].get("px") or 300)
+                    be.store.put(option_code(root, r["k"], ch["expiry_date"], side,
+                                             be.template), {"price": px, "ref": px})
+        item = be.indices()["items"]["tw_vix"]
+        self.assertTrue(item["live"]); self.assertTrue(item["approx"])
+        self.assertIn("自算近似", item["source"])
+        self.assertTrue(5 < item["price"] < 150)
+
+    def test_tw_vix_no_live_no_fake(self):
+        be = srv.Backend(srv.load_config(None))
+        item = be.indices()["items"]["tw_vix"]
+        self.assertFalse(item["live"]); self.assertIsNone(item["price"])

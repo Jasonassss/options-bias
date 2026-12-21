@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-stale-fix"
+BACKEND_BUILD = "2026-12-21-vix-live"
 import json
 import os
 import re
@@ -31,7 +31,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from capital_adapter import (DOMESTIC_INDEX_CODES, CapitalAdapter, MockAdapter,  # noqa: E402
+from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
+                             CapitalAdapter, MockAdapter,  # noqa: E402
                              QuoteStore, chain_root, merge_live_chain, option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
@@ -158,7 +159,89 @@ class Backend:
                for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
-                self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES + list(opt)
+                self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES \
+            + DOMESTIC_VIX_CANDIDATES + list(opt)
+
+
+    def atm_iv_approx(self):
+        """台股 VIX 自算近似：TXO 價平附近 IV 中位數（Black-76）。
+        官方 VIX 是 30 天方差互換公式、期交所盤中每 15 秒揭示但無公開
+        盤中來源；價平 IV 與官方值同方向但水準可差數點，只當盤中近似
+        明標，不取代官方收盤。chain 非即時（盤後結算價）時回 None。"""
+        import math
+        ch = self.chain()
+        if not ch.get("live"):
+            return None
+        F = (ch.get("underlying") or {}).get("price")
+        exp = ch.get("expiry_date") or ""
+        if not F or not exp:
+            return None
+        try:
+            y, m, d = (int(x) for x in exp.split("-"))
+            end = dt.datetime(y, m, d, 13, 30, tzinfo=TW)
+        except ValueError:
+            return None
+        T = max(0.5 / 365, (end - dt.datetime.now(TW)).total_seconds() / 86400 / 365)
+        def ncdf(x):
+            return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+        def b76(K, v, cp):
+            sq = v * math.sqrt(T)
+            d1 = (math.log(F / K) + v * v * T / 2) / sq
+            d2 = d1 - sq
+            return F * ncdf(d1) - K * ncdf(d2) if cp == "C" else K * ncdf(-d2) - F * ncdf(-d1)
+        def iv(K, px, cp):
+            if not px or px <= max(0, F - K if cp == "C" else K - F) + 0.05:
+                return None
+            lo, hi = 0.01, 3.0
+            for _ in range(60):
+                mid = (lo + hi) / 2
+                if b76(K, mid, cp) > px:
+                    hi = mid
+                else:
+                    lo = mid
+            return (lo + hi) / 2
+        rows = sorted(ch.get("rows", []), key=lambda r: abs(r["k"] - F))[:5]
+        vals = []
+        for r in rows:
+            for side, cp in (("c", "C"), ("p", "P")):
+                o = r.get(side) or {}
+                px = o.get("px")
+                if px is None and o.get("bid") is not None and o.get("ask") is not None:
+                    px = (o["bid"] + o["ask"]) / 2
+                v = iv(r["k"], px, cp)
+                if v and 0.03 < v < 2:
+                    vals.append(v * 100)
+        if len(vals) < 3:
+            return None
+        vals.sort()
+        return round(vals[len(vals) // 2], 2)
+
+    def tw_vix_item(self):
+        """台股 VIX 盤中：群益候選代碼訂到用即時，否則價平 IV 自算近似。"""
+        for code in DOMESTIC_VIX_CANDIDATES:
+            q = self.store.get(code) or {}
+            price = q.get("price")
+            if price is not None and 5 <= price <= 150:
+                age = quote_age_sec(q.get("updated"))
+                return {"label": "台股 VIX", "code": code, "live": True,
+                        "price": price, "ref": q.get("ref"),
+                        "updated": q.get("updated"), "approx": False,
+                        "stale": age is not None and age > 90,
+                        "age_sec": int(age) if age is not None else None,
+                        "source": "群益即時"}
+        approx = self.atm_iv_approx()
+        if approx is not None:
+            return {"label": "台股 VIX", "code": "ATM-IV", "live": True,
+                    "price": approx, "ref": None, "approx": True,
+                    "updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                    "stale": False, "age_sec": 0,
+                    "source": "自算近似（TXO 價平 IV，非官方 VIX）",
+                    "note": "群益無台股 VIX 代碼訂到，用即時 TXO 價平 IV 近似；"
+                            "官方 VIX 收盤看總覽橫幅日期"}
+        return {"label": "台股 VIX", "code": None, "live": False, "price": None,
+                "approx": False, "updated": None, "stale": False,
+                "age_sec": None, "source": "延遲",
+                "note": "群益未訂到台股 VIX 且 TXO 即時報價未連上，顯示官方收盤"}
 
     def indices(self):
         """七項指數即時價：有群益報價標 live，拿不到 live=False 前端標延遲。"""
@@ -193,6 +276,7 @@ class Backend:
             elif price is None and diag.get("overseas_error") and code.startswith("OS:"):
                 item["note"] = "海外連線未就緒，顯示延遲"
             items[key] = item
+        items["tw_vix"] = self.tw_vix_item()
         return {"items": items, "demo": self.cfg.get("mode") == "mock",
                 "backend_status": dict(self.store.status),
                 "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
