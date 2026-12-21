@@ -2649,7 +2649,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
 
   function draw(box, k, s0, mas, cost, plans, ind) {
     if (!box) return;
-    const W = Chart.W(box), H = W < 500 ? 280 : 360, VH = 56, padR = 58, padT = 10;
+    const W = Math.max(150, box.clientWidth || 320), H = W < 300 ? 210 : W < 500 ? 280 : 360, VH = 56, padR = W < 300 ? 44 : 58, padT = 10; // 頂部右欄半寬也要畫得下（2026-12-21 加權左/台指右）
     const seg = a => a.slice(s0, s0 + k.length);
     // 型態指標只畫在日 K（數值以台指期日 K 計算，其他週期不硬套）
     const showPat = st.tf === 'D' && ind;
