@@ -34,6 +34,8 @@
 .vp-card{line-height:1.8}
 .vp-card input{min-width:0;max-width:100%;min-height:48px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9);width:130px;max-width:42vw;margin:4px 6px 4px 0}
 .vp-card .vp-row{margin:8px 0;overflow-wrap:anywhere}
+.vp-card,.vp-bar{overflow-anchor:none;font-variant-numeric:tabular-nums}
+.vp-band{height:34px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:420px){.vp-bar button,.vp-card button{width:100%;margin-right:0}}`;
   document.head.appendChild(style);
 
@@ -83,31 +85,68 @@
       localStorage.setItem(LOGKEY, JSON.stringify(arr.slice(-240))); } catch (e) {}
   }
 
-  function html() {
+  // 版面跳動修復：骨架只建一次，之後原地更新文字/樣式，不重建整卡。
+  // 舊版每4秒 innerHTML 重建整卡，會洗掉 guide.js 插入的白話導引框（導引再插回），
+  // 卡片高度一縮一脹＝使用者看到的「一直跳來跳去」；輸入框/按鈕也被反覆重建。
+  const setTxt = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+  const setHtml = (el, h) => { if (el && el.innerHTML !== h) el.innerHTML = h; };
+  function buildBar(bar) {
+    bar.innerHTML = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
+      + `<button type="button" data-vp-all="1"></button>`
+      + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波？待驗證、PA BOS△；穿越追價與掃高做空✗不行。</span>`;
+  }
+  function buildCard(card) {
+    const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" style="border-color:${col}">${label}：關</button>`;
+    card.innerHTML = `<h2>Abby 維加斯+斐波+PA 觀察卡（預設關・不進燈號）</h2>`
+      + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波/PA數天到數月。</div>`
+      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" style="border-color:#ff9100">斐波空間色帶：關</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
+      + `<div class="vp-row" data-vp-reading>日K資料載入中…</div>`
+      + `<div class="vp-row"><span data-vp-fibo></span>手動覆寫：<input type="text" inputmode="decimal" data-vp-hi placeholder="波段高" aria-label="斐波波段高"><input type="text" inputmode="decimal" data-vp-lo placeholder="波段低" aria-label="斐波波段低"><button type="button" data-vp-save="1">儲存波段</button><button type="button" data-vp-clear="1">回自動波段</button></div>`
+      + `<div class="vp-row"><span data-vp-bandhead></span>`
+      + Array.from({ length: 8 }, () => `<div class="vp-band"></div>`).join('') + `</div>`
+      + `<div class="vp-row" data-vp-pa></div>`
+      + `<div class="vp-row" data-vp-judge></div>`
+      + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波回撤？待驗證（事件太少、分段翻號，單獨不當買點）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日記錄存 txo.vegaslog 供08:35驗證。</div>`;
+  }
+  function update(bar, card) {
     const [, c] = txCfg(), r = compute();
     const allOn = c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true;
-    const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" class="${c.on[id] ? 'on' : ''}" style="border-color:${col}">${label}：${c.on[id] ? '開' : '關'}</button>`;
-    const bar = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
-      + `<button type="button" data-vp-all="1" class="${allOn ? 'on' : ''}">維加斯+斐波+PA 一起${allOn ? '關' : '開'}</button>`
-      + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波？待驗證、PA BOS△；穿越追價與掃高做空✗不行。</span>`;
-    if (!r) return { bar, card: '<h2>Abby 維加斯+斐波+PA 觀察卡</h2><p>日K資料載入中…</p>' };
+    const allBtn = bar.querySelector('[data-vp-all]');
+    setTxt(allBtn, `維加斯+斐波+PA 一起${allOn ? '關' : '開'}`);
+    allBtn.classList.toggle('on', !!allOn);
+    const labels = { vegas: '維加斯隧道', fibo: '斐波線', fibozone: '斐波空間色帶', pa: 'PA結構' };
+    card.querySelectorAll('[data-vp-toggle]').forEach(b => {
+      const id = b.dataset.vpToggle, on = id === 'fibozone' ? c.on.fibozone === true : !!c.on[id];
+      setTxt(b, `${labels[id]}：${on ? '開' : '關'}`); b.classList.toggle('on', on);
+    });
+    // 輸入框只在非輸入中同步手動波段值，節點不重建、打字不被洗掉
+    for (const [sel, v] of [['[data-vp-hi]', c.vpHi || ''], ['[data-vp-lo]', c.vpLo || '']]) {
+      const inp = card.querySelector(sel);
+      if (inp && document.activeElement !== inp && inp.value !== String(v)) inp.value = v;
+    }
+    if (!r) return;
     logDaily(r);
     const pos = r.price > r.tHi ? `在日K隧道上方（距隧道頂 ${pct((r.price / r.tHi - 1) * 100)}）`
       : r.price < r.tLo ? `在日K隧道下方（距隧道底 ${pct((r.price / r.tLo - 1) * 100)}），格局未翻多`
       : '在日K隧道裡面（多空拉扯）';
-    const card = `<h2>Abby 維加斯+斐波+PA 觀察卡（預設關・不進燈號）</h2>`
-      + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波/PA數天到數月。</div>`
-      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" class="${c.on.fibozone === true ? 'on' : ''}" style="border-color:#ff9100">斐波空間色帶：${c.on.fibozone === true ? '開' : '關'}</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
-      + `<div class="vp-row"><b>目前讀數（${r.date}收 ${F(r.lastClose)}，現價 ${F(r.price)}）：</b>日K隧道 ${F(r.tLo)}~${F(r.tHi)}、EMA12 ${F(r.e12)}，價格${pos}；${r.mTxt}。</div>`
-      + `<div class="vp-row"><b>斐波（${r.segTxt}）：</b>${r.lv.map(([k, p]) => k + '=' + F(p)).join('、')}${r.touch.length ? `；現價正觸及 ${r.touch.join('、')}（±0.5%內）` : ''}。手動覆寫：<input type="text" inputmode="decimal" data-vp-hi value="${c.vpHi || ''}" placeholder="波段高" aria-label="斐波波段高"><input type="text" inputmode="decimal" data-vp-lo value="${c.vpLo || ''}" placeholder="波段低" aria-label="斐波波段低"><button type="button" data-vp-save="1">儲存波段</button><button type="button" data-vp-clear="1">回自動波段</button></div>`
-      + `<div class="vp-row"><b>斐波空間（色帶，不是斐波均線）：</b>${r.curBand ? `現價 ${F(r.price)} 落在 <b>${r.curBand.r1}–${r.curBand.r2} 空間</b>（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}）${r.curBand.r1 >= 0.5 && r.curBand.r2 <= 1 ? '，回檔已過半、還沒到0.618深回檔' : ''}` : '現價在波段空間之外'}`
-      + r.bands.map((b, i) => { const cols = ['#ff80ab','#ff4081','#ff5252','#ff9100','#ffd740','#69f0ae','#40c4ff','#b388ff'];
-          const cur = r.curBand && b.r1 === r.curBand.r1;
-          return `<div style="background:${cols[i]}${cur ? '55' : '22'};border:${cur ? '2.5px' : '1px'} solid ${cols[i]};border-radius:6px;padding:3px 8px;margin:2px 0;font-size:14.5px">${b.r1}–${b.r2} 空間　${F(b.zlo)} ~ ${F(b.zhi)}${cur ? '　◀ 現價在這' : ''}</div>`; }).join('') + `</div>`
-      + `<div class="vp-row"><b>PA：</b>前20日高 ${F(r.priorH)}、前20日低 ${F(r.priorL)}，${r.bos}${r.sweepHi ? '；今日掃高回收（假突破警示、不要做空）' : ''}${r.sweepLo ? '；今日掃低回收（不殺低警示）' : ''}。HH/HL/LH/LL標記在詳情圖上。</div>`
-      + `<div class="vp-row"><b>對行情判斷【${r.price > r.tHi ? '偏多格局' : r.price < r.tLo ? '格局未翻多・反彈看待' : '中性拉扯'}】</b>（日K看約7個月格局、60分看約6天）：${r.price > r.tHi ? `價格在日K隧道上方，順勢優先、拉回守隧道頂 ${F(r.tHi)} 不破格局不變；收盤跌回隧道內轉中性、跌破隧道底 ${F(r.tLo)} 格局翻空。` : r.price < r.tLo ? `價格在日K隧道下方，反彈先看隧道底 ${F(r.tLo)}~頂 ${F(r.tHi)} 與斐波0.5（${F(r.lv.find(([k]) => k === 0.5)?.[1])}）壓不壓，收盤站回隧道上方才算格局翻多；60分偏多只代表短波段、跟日K打架時縮小部位。` : `價格在隧道裡多空拉扯，站上隧道頂 ${F(r.tHi)} 偏多、跌破隧道底 ${F(r.tLo)} 偏空，沒出去之前不預設立場。`}${r.curBand ? `斐波空間在 ${r.curBand.r1}–${r.curBand.r2}（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}），守住下緣 ${F(r.curBand.zlo)} 看上一空間、跌破往下一空間看。` : ''}PA ${r.bos}：破前20日高 ${F(r.priorH)} 是順勢確認不是追價理由，跌破前20日低 ${F(r.priorL)} 結構轉弱。</div>`
-      + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波回撤？待驗證（事件太少、分段翻號，單獨不當買點）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日記錄存 txo.vegaslog 供08:35驗證。</div>`;
-    return { bar, card };
+    setHtml(card.querySelector('[data-vp-reading]'),
+      `<b>目前讀數（${r.date}收 ${F(r.lastClose)}，現價 ${F(r.price)}）：</b>日K隧道 ${F(r.tLo)}~${F(r.tHi)}、EMA12 ${F(r.e12)}，價格${pos}；${r.mTxt}。`);
+    setHtml(card.querySelector('[data-vp-fibo]'),
+      `<b>斐波（${r.segTxt}）：</b>${r.lv.map(([k, p]) => k + '=' + F(p)).join('、')}${r.touch.length ? `；現價正觸及 ${r.touch.join('、')}（±0.5%內）` : ''}。`);
+    setHtml(card.querySelector('[data-vp-bandhead]'),
+      `<b>斐波空間（色帶，不是斐波均線）：</b>${r.curBand ? `現價 ${F(r.price)} 落在 <b>${r.curBand.r1}–${r.curBand.r2} 空間</b>（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}）${r.curBand.r1 >= 0.5 && r.curBand.r2 <= 1 ? '，回檔已過半、還沒到0.618深回檔' : ''}` : '現價在波段空間之外'}`);
+    const cols = ['#ff80ab','#ff4081','#ff5252','#ff9100','#ffd740','#69f0ae','#40c4ff','#b388ff'];
+    card.querySelectorAll('.vp-band').forEach((el, i) => {
+      const b = r.bands[i]; if (!b) return;
+      const cur = r.curBand && b.r1 === r.curBand.r1;
+      setTxt(el, `${b.r1}–${b.r2} 空間　${F(b.zlo)} ~ ${F(b.zhi)}${cur ? '　◀ 現價在這' : ''}`);
+      const st = `background:${cols[i]}${cur ? '55' : '22'};border:${cur ? '2.5px' : '1px'} solid ${cols[i]};border-radius:6px;padding:3px 8px;margin:2px 0;font-size:14.5px`;
+      if (el.getAttribute('style') !== st) el.setAttribute('style', st);
+    });
+    setHtml(card.querySelector('[data-vp-pa]'),
+      `<b>PA：</b>前20日高 ${F(r.priorH)}、前20日低 ${F(r.priorL)}，${r.bos}${r.sweepHi ? '；今日掃高回收（假突破警示、不要做空）' : ''}${r.sweepLo ? '；今日掃低回收（不殺低警示）' : ''}。HH/HL/LH/LL標記在詳情圖上。`);
+    setHtml(card.querySelector('[data-vp-judge]'),
+      `<b>對行情判斷【${r.price > r.tHi ? '偏多格局' : r.price < r.tLo ? '格局未翻多・反彈看待' : '中性拉扯'}】</b>（日K看約7個月格局、60分看約6天）：${r.price > r.tHi ? `價格在日K隧道上方，順勢優先、拉回守隧道頂 ${F(r.tHi)} 不破格局不變；收盤跌回隧道內轉中性、跌破隧道底 ${F(r.tLo)} 格局翻空。` : r.price < r.tLo ? `價格在日K隧道下方，反彈先看隧道底 ${F(r.tLo)}~頂 ${F(r.tHi)} 與斐波0.5（${F(r.lv.find(([k]) => k === 0.5)?.[1])}）壓不壓，收盤站回隧道上方才算格局翻多；60分偏多只代表短波段、跟日K打架時縮小部位。` : `價格在隧道裡多空拉扯，站上隧道頂 ${F(r.tHi)} 偏多、跌破隧道底 ${F(r.tLo)} 偏空，沒出去之前不預設立場。`}${r.curBand ? `斐波空間在 ${r.curBand.r1}–${r.curBand.r2}（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}），守住下緣 ${F(r.curBand.zlo)} 看上一空間、跌破往下一空間看。` : ''}PA ${r.bos}：破前20日高 ${F(r.priorH)} 是順勢確認不是追價理由，跌破前20日低 ${F(r.priorL)} 結構轉弱。`);
   }
 
   function mount(force) {
@@ -127,15 +166,13 @@
           else { cur.h = Math.max(cur.h, b[2]); cur.l = Math.min(cur.l, b[3]); cur.c = b[4]; } }
         m60 = [...buckets.values()]; mount(); }).catch(() => {});
     }
-    if (!force && card && card.contains(document.activeElement)) return; // 輸入中不重建、不洗掉打字（按鈕點擊主動更新用 force）
+    if (!force && window.__userScrolling && window.__userScrolling()) return; // 滑動/按住中不更新，停手後下一輪補上，畫面不跟手指打架
     if (window.getSelection && String(window.getSelection())) return; // 選字複製中凍結
-    const { bar: barHtml, card: cardHtml } = html();
     if (!bar) { bar = document.createElement('div'); bar.id = 'vegaspa-bar'; bar.className = 'vp-bar';
-      nav ? nav.before(bar) : settings.before(bar); }
-    if (bar.innerHTML !== barHtml) bar.innerHTML = barHtml;
+      buildBar(bar); nav ? nav.before(bar) : settings.before(bar); }
     if (!card) { card = document.createElement('section'); card.id = 'vegaspa-ind'; card.className = 'sec vp-card';
-      nav ? nav.after(card) : settings.before(card); }
-    if (card.innerHTML !== cardHtml) card.innerHTML = cardHtml;
+      buildCard(card); nav ? nav.after(card) : settings.before(card); }
+    update(bar, card);
   }
 
   document.addEventListener('click', e => {

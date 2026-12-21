@@ -69,7 +69,7 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const style = document.createElement('style');
-  style.textContent = `.ind-guide{background:#2a2118;border:1px solid #8a6d1f;border-radius:10px;padding:10px 12px;margin:8px 0 10px;font-size:14.5px;line-height:1.75;color:#f7ead2}
+  style.textContent = `.ind-guide{overflow-anchor:none;font-variant-numeric:tabular-nums;background:#2a2118;border:1px solid #8a6d1f;border-radius:10px;padding:10px 12px;margin:8px 0 10px;font-size:14.5px;line-height:1.75;color:#f7ead2}
 .ind-guide b{color:var(--yel,#ffd54f)}
 .ind-guide .ig-now{color:#fff}
 .multik-note .ig-purpose{color:#e8c87a}`;
