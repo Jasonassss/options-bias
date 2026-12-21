@@ -22,10 +22,18 @@
     const dl = daysLeft();
     const flowBias = sum.cN - sum.pN;
     const mpBias = mp.k == null ? 0 : u > mp.k + 150 ? -1 : u < mp.k - 150 ? 1 : 0;
+    const pp = params(), wk = d => `約${Math.round(d / 5 * 10) / 10}週`;
+    // 每個訊號看的週期長度不一樣，必須逐個講清楚（使用者要求），不能只寫總票數
+    const sigMeta = {
+      ma: { period: `看最近${pp.ma2}個交易日（${wk(pp.ma2)}）`, how: `算法：最近${pp.ma1}日收盤平均和最近${pp.ma2}日收盤平均比，短的在上面偏多、下面偏空。盤中先拿現在價格當今天收盤暫算，收盤後才定版。` },
+      brk: { period: `看最近${pp.brk}個交易日（${wk(pp.brk)}）`, how: `算法：收盤高過前${pp.brk}日最高價偏多、低過前${pp.brk}日最低價偏空；之後反向跌破前${pp.ext}日最低價（或站上前${pp.ext}日最高價）就改觀望。盤中先拿現在價格當今天收盤暫算。` },
+      fx: { period: `看最近${pp.fdays}個交易日的變化（${wk(pp.fdays)}）`, how: `算法：最新盤後公布的外資台指期淨部位，和${pp.fdays}個交易日前比，增加偏多、減少偏空。盤後才公布，盤中看到的是上一個交易日的數字。` },
+      pcr: { period: '看最新一個交易日的盤後值（不是幾天平均）', how: `算法：全市場賣權未平倉÷買權未平倉×100%，≥${pp.pcrHi}%偏多、≤${pp.pcrLo}%偏空、中間觀望。未平倉是還沒結清的部位，盤後更新。` },
+    };
     const sigs = [
-      ...ruleNow().map(({ r, now }) => ({ name: r.name, v: now, why: r.plain })),
-      { name: '選擇權主動買賣', v: Math.sign(flowBias), why: `買權累積淨 ${s(sum.cN)}、賣權累積淨 ${s(sum.pN)}：${flowBias > 0 ? '主動買買權的人比較多，市場偏向追漲' : flowBias < 0 ? '主動買賣權的人比較多，市場偏向避險或看跌' : '雙方差不多'}。` },
-      { name: '最大痛點拉力', v: mpBias, why: mp.k == null ? '沒有未平倉資料，算不出來。' : `指數 ${n(u)}，最大痛點 ${n(mp.k)}，相差 ${s(u - mp.k)} 點。有一種說法是結算前價格容易被拉向最大痛點，僅供參考。` },
+      ...ruleNow().map(({ r, now }) => ({ name: r.name, v: now, period: sigMeta[r.id]?.period || '', why: sigMeta[r.id]?.how || r.plain })),
+      { name: '選擇權主動買賣', v: Math.sign(flowBias), period: '看今天到現在（當日累積）', why: `買權累積淨 ${s(sum.cN)}、賣權累積淨 ${s(sum.pN)}：${flowBias > 0 ? '主動買買權的人比較多，市場偏向追漲' : flowBias < 0 ? '主動買賣權的人比較多，市場偏向避險或看跌' : '雙方差不多'}。算法：把今天後端累積到的主動買賣淨口數，買權總和和賣權總和比，買權那邊大偏多、賣權那邊大偏空；後端沒開的那段累積不到。` },
+      { name: '最大痛點拉力', v: mpBias, period: `看到這組選擇權結算為止（還剩${dl < 1 ? n(dl * 24, 0) + '小時' : n(dl, 1) + '天'}）`, why: mp.k == null ? '沒有未平倉資料，算不出來。' : `指數 ${n(u)}，最大痛點 ${n(mp.k)}，相差 ${s(u - mp.k)} 點。算法：用目前這組各履約價未平倉算出最大痛點（結算在哪買方拿回最少），指數高過它150點以上投偏空、低過它150點以上投偏多、相差150點內觀望。有一種說法是結算前價格容易被拉向最大痛點，僅供參考。` },
     ];
     const bull = sigs.filter(x => x.v > 0).length, bear = sigs.filter(x => x.v < 0).length;
     // 盤後資料不是今天時不要寫「今天漲/跌」，標明資料日期（週末看週五資料最容易誤會）
@@ -33,7 +41,7 @@
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
     const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`;
     const sigDir = v => v > 0 ? '偏多' : v < 0 ? '偏空' : '觀望';
-    const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}：${sigDir(x.v)}`).join('；');
+    const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x.v)}`).join('；');
     const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${sigs.length - bull - bear} 個觀望。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const volTxt = c.underlying.vol > 0 ? `成交量 ${n(c.underlying.vol)} 口（即時累計）。` : kv ? `成交量 ${n(kv.v)} 口（${kv.d.slice(5)} 盤後）。` : '成交量暫無資料。';
@@ -61,8 +69,8 @@ ${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + 
 </div>
 ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <section class="sec"><h2>訊號：${bull > bear ? '偏多的比較多' : bear > bull ? '偏空的比較多' : '多空互見'}</h2>
-<div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${dirTxt(x.v)}</div><p>${x.why}</p></div>`).join('')}</div>
-<p>白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡，目前方向分別是 ${sigList}。每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p></section>
+<div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${dirTxt(x.v)}</div><p><b>判斷週期：${x.period}</b></p><p>${x.why}</p></div>`).join('')}</div>
+<p>白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡，目前方向分別是 ${sigList}。每張看的週期長度不一樣（短的看今天、長的看約一個月），票數不能當同一個週期的共識。每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p></section>
 <div class="cols">
 <section class="sec"><h2>量能：買權成交 ${sum.cV > sum.pV ? '多於' : '少於'}賣權</h2>
 ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣權總量', v: sum.pV, cls: 'neg' }, { label: '台指期成交' + (kv ? `（${kv.d.slice(5)}）` : ''), v: kv?.v || 0, cls: 'mid' }], { fmt: v => n(v) + ' 口', plain: true })}
