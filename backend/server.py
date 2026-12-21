@@ -22,7 +22,9 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-watch-divergence"
+BACKEND_BUILD = "2026-12-22-bind-retry"
+BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
+BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 # 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
 # heatmap() 強制併入這些代碼抓即時價，掉出族群 top20 也不消失。
 WATCH_CODES = ("2330", "2317", "2454", "2308", "2412")
@@ -150,6 +152,8 @@ class Backend:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     ks = self.store.kline_snapshot()
                     payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
+                               "bound_hosts": list(BOUND_HOSTS),
+                               "bind_errors": dict(BIND_ERRORS),
                                "indices": self.indices(),
                                "twvix_mis_status": self.twvix_mis_status,
                                "twvix_minute_bars": len(self.twvix_minute.get("bars", [])),
@@ -611,6 +615,8 @@ def make_handler(backend):
                     except ValueError:
                         pass
                 return self._json({"ok": True, "build": BACKEND_BUILD, "pid": os.getpid(),
+                                   "bound_hosts": list(BOUND_HOSTS),
+                                   "bind_errors": dict(BIND_ERRORS),
                                    "mode": backend.cfg.get("mode"),
                                    "server_time": dt.datetime.now(TW).isoformat(timespec="seconds"),
                                    "capital": st})
@@ -800,9 +806,32 @@ def main():
         print(f"[錯誤] 連接埠 {cfg['port']} 開不了（{errors[0][1]}）。"
               "舊後端還在跑（health 會是舊版）；請關掉所有後端黑色視窗再雙擊一次。")
         return 1
+    BOUND_HOSTS[:] = [srv.server_address[0] for srv in servers]
     for host, e in errors:
+        BIND_ERRORS[host] = str(e)
         print(f"[警告] {host}:{cfg['port']} 綁不了（{e}），先跳過；"
-              "若是 Tailscale IP，確認 Tailscale 已連上後重開後端。")
+              "背景每30秒自動重試，Tailscale 連上後會自己補綁，不用重開。")
+    if errors:
+        import threading as _th
+        import time as _tm
+        def _rebind():
+            pending = [h for h, _ in errors]
+            while pending:
+                _tm.sleep(30)
+                for host in list(pending):
+                    try:
+                        srv = ThreadingHTTPServer((host, cfg["port"]),
+                                                  make_handler(backend))
+                    except OSError as e:
+                        BIND_ERRORS[host] = str(e)
+                        continue
+                    servers.append(srv)
+                    BOUND_HOSTS.append(host)
+                    BIND_ERRORS.pop(host, None)
+                    pending.remove(host)
+                    _th.Thread(target=srv.serve_forever, daemon=True).start()
+                    print(f"[補綁成功] http://{host}:{cfg['port']} 已開始服務")
+        _th.Thread(target=_rebind, daemon=True).start()
     backend.start_adapter()
     urls = [f"http://{srv.server_address[0]}:{cfg['port']}" for srv in servers]
     print(f"後端啟動：{'、'.join(urls)}  mode={cfg['mode']} "
