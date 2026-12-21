@@ -6,7 +6,7 @@
    百分位/訊號仍用官方日線歷史算，不拿盤中近似假裝。 */
 const Global = (() => {
   let D = null, loading = false, timer = null;
-  const live = { tw: null, us: null };  // {value, chg, chg_pct, at, source, approx}
+  const live = { tw: null, us: null, taiex: null };  // {value, chg, chg_pct, at, source, approx}
   const hhmmss = () => new Date().toLocaleTimeString('zh-TW', { hour12: false });
   async function loadGlobal() {
     try { D = await getJSON('data/global.json?t=' + Math.floor(Date.now() / 60000), 8000) }
@@ -28,6 +28,9 @@ const Global = (() => {
     if (!base && S.src !== 'live') return;
     try {
       const j = await getJSON(base + '/api/indices', 6000);
+      const tx2 = j?.items?.taiex;
+      if (tx2?.live && tx2.price > 0) live.taiex = { price: tx2.price, chg: tx2.chg, pct: tx2.pct,
+        vol: tx2.vol, updated: tx2.updated, stale: !!tx2.stale, source: tx2.source || '群益即時' };
       const it = j?.items?.tw_vix;
       if (it?.live && it.price > 0) live.tw = { value: it.price,
         chg: it.ref ? it.price - it.ref : null,
@@ -176,5 +179,5 @@ ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.pr
   }
   X['page-ext'] = ['富台・摩台・VIX・夜盤怎麼看', '<ul><li>夜盤價差：台指期夜盤比日盤高/低多少，隔天開盤大概往那邊跳。</li><li>富台、摩台：外資在海外交易的台股期貨，台股休市時先看它們的方向。</li><li>VIX：恐慌指數，衝到歷史高百分位常是底部區、壓到低百分位常是頂部風險，訊號會在總覽跳警示。</li><li>美國 VIX 與 VIX 期貨是美國指標，標明區隔，用來看全球恐慌會不會傳染台股。</li></ul>'];
   P.ext = { render: page };
-  return { load, ovBanner, twLive: () => live.tw, usLive: () => live.us, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix, live.tw) : '' } };
+  return { load, ovBanner, twLive: () => live.tw, taiexLive: () => { load(); return live.taiex }, usLive: () => live.us, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix, live.tw) : '' } };
 })();
