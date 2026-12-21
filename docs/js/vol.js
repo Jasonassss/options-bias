@@ -45,9 +45,63 @@ const Vol = (() => {
     const st = stats(), dte = Math.max(0, Calc.yearsTo(S.chain.expiry_date) * 365), end = dte < 1;
     const lv = typeof Global !== 'undefined' ? Global.twLive?.() : null;
     const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;
-    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點</small></a>` : '';
+    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點・30天約 ±${n(st.m30)} 點</small></a>` : '';
     const e = `<a class="vmini ${end ? 'z3' : ''}" href="#endday"><span>${end ? '今天是末日（結算日）' : '下一次結算'}</span><b>${end ? n(dte * 24, 1) + ' 小時' : n(dte, 1) + ' 天'}</b><small>${esc(S.chain.expiry || '')}・${end ? '價外權利金會快速歸零' : '看末日玩法與風險'}</small></a>`;
     return `<div class="vminis">${v}${e}</div>${biasCard()}`;
+  }
+
+
+  /* ---------- 預期波動觀察卡（OP投資理財學院 @opop.tw 12/20 手法，2026-12-22） ----------
+     做什麼用：把台股VIX（30天價平隱含波動率的官方版）換算成「未來30天市場預期動多大」。
+     不是方向訊號：只量波動大小與權利金貴不貴。期限結構需多月份鏈，本站只有最近一期，明標做不到。 */
+  function skewInfo() {
+    try {
+      if (S.src === 'demo' || !S.chain?.rows?.length) return null;
+      const F = U(); if (!F) return null;
+      const T = Calc.yearsTo(S.chain.expiry_date); if (!(T > 0)) return null;
+      const pick = target => S.chain.rows.reduce((m, r) => Math.abs(r.k - target) < Math.abs(m.k - target) ? r : m).k;
+      const ivAt = (k, cp) => { const r = S.chain.rows.find(x => x.k === k); if (!r) return null;
+        const px = Calc.mid(cp === 'C' ? r.c : r.p); const v = px ? Calc.iv(F, k, T, px, cp) : null;
+        return v && v > 0.01 && v < 3 ? v * 100 : null };
+      const kp = pick(F * 0.95), kc = pick(F * 1.05), ka = pick(F);
+      const vp = ivAt(kp, 'P'), vc = ivAt(kc, 'C'), va = ivAt(ka, ka >= F ? 'C' : 'P');
+      if (vp == null || vc == null) return null;
+      return { kp, kc, ka, vp, vc, va, diff: vp - vc, expiry: S.chain.expiry || '', dte: T * 365 };
+    } catch (e) { return null }
+  }
+  function expVolCard(st) {
+    const L = st.L, last = st.last, prev = L.at(-2);
+    const lv = typeof Global !== 'undefined' ? Global.twLive?.() : null;
+    const curV = lv?.value ?? last.v;
+    const chg = lv?.chg ?? (prev ? last.v - prev.v : null);
+    const srcTxt = lv ? `${lv.approx ? '自算近似（非官方VIX）' : '群益即時 TAIWANVIX'} ${esc(lv.at || '')}` : `官方收盤 ${esc(last.d)}`;
+    const m30pct = curV * Math.sqrt(30 / 365);
+    const pts = st.u ? st.u * m30pct / 100 : null;
+    const hi = L.reduce((m, x) => x.v > m.v ? x : m, L[0]), lo = L.reduce((m, x) => x.v < m.v ? x : m, L[0]);
+    const sk = skewInfo();
+    const verdict = curV >= 30 ? '權利金很貴：買方最怕波動先縮（方向看對、IV回落照樣賠），賣方收得多但要防大行情、用價差或嚴格停損。'
+      : curV >= 22 ? '權利金偏貴：買方要看得更準才賺得到；賣方收得比較多，但仍要設停損或用價差。'
+      : curV >= 15 ? '權利金合理：買賣雙方都沒有明顯便宜可撿，照方向判斷做，區間只當風險參考。'
+      : '權利金便宜：買保險或買突破成本低；賣方收得少，風險報酬不划算。';
+    const crush = st.fromPeak < -20 ? `已從近3個月高點 ${n(st.peak.v, 1)}（${esc(st.peak.d.slice(5))}）回落 ${n(Math.abs(st.fromPeak), 0)}%，恐慌在釋放——這正是買方怕的「波動先縮」階段，新買權利金要先扣掉IV繼續縮的成本。` : '';
+    try { const KEY = 'txo.expvollog'; let arr = []; try { arr = JSON.parse(localStorage.getItem(KEY) || '[]') } catch (e) {}
+      const rec = { d: last.d, vix: last.v, chg: prev ? +(last.v - prev.v).toFixed(2) : null, pctile: st.pct != null ? +st.pct.toFixed(1) : null, n: L.length, u: st.u ? Math.round(st.u) : null, m30pct: +(last.v * Math.sqrt(30 / 365)).toFixed(2), pts: st.m30 ? Math.round(st.m30) : null, lo: st.u && st.m30 ? Math.round(st.u - st.m30) : null, hi: st.u && st.m30 ? Math.round(st.u + st.m30) : null, skewDiff: sk ? +sk.diff.toFixed(2) : null };
+      arr = arr.filter(x => x.d !== rec.d); arr.push(rec); localStorage.setItem(KEY, JSON.stringify(arr.slice(-240))); } catch (e) {}
+    return `<section class="sec" id="expvol"><h2>預期波動（30天）<small class="muted">市場預期動多大・不是方向</small></h2>
+<p><b>做什麼用：</b>把選擇權價格裡含的波動預期（台股VIX＝30天價平隱含波動率的官方版）換算成點數區間，看權利金貴不貴、未來一個月大概動多大。<b>看多久：</b>未來30天（約一個月）。它不告訴你漲還是跌。</p>
+<div class="kpis">
+<div class="kpi"><span>30天隱含波動 IV</span><b>${n(curV, 2)}%</b><small>${srcTxt}${chg != null ? `・日變化 ${s(chg, 2)}pp` : ''}</small></div>
+<div class="kpi"><span>換算月波動</span><b>約 ${n(m30pct, 1)}%</b><small>${n(curV, 2)}% × √(30/365)</small></div>
+<div class="kpi"><span>30天預期區間（現價±）</span><b>${pts ? '±' + n(pts) + ' 點' : '–'}</b><small>${pts && st.u ? `${n(st.u - pts)} – ${n(st.u + pts)}（現價 ${n(st.u)}）` : ''}</small></div>
+<div class="kpi"><span>歷史百分位</span><b>${st.pct != null ? '第 ' + n(st.pct, 0) + ' 百分位' : '–'}</b><small>樣本 ${L.length} 天（${esc(L[0].d)} 起）・高 ${n(hi.v, 2)}（${esc(hi.d.slice(5))}）・低 ${n(lo.v, 2)}（${esc(lo.d.slice(5))}）</small></div>
+</div>
+<p class="tip"><b>目前讀數對後續的影響：</b>${verdict}${crush}區間是「一個標準差」：大約三分之二的機會30天後落在 ${pts && st.u ? n(st.u - pts) + '–' + n(st.u + pts) : '區間內'}，跑出去代表比市場預期更大的行情，不是買賣點。${st.hv ? `對照台指期近20天實際波動 ${n(st.hv, 1)}%（年化），IV是它的 ${n(curV / st.hv, 2)} 倍${curV / st.hv > 1.3 ? '，保險明顯比最近實際波動貴' : curV / st.hv < 0.9 ? '，保險比最近實際波動便宜' : ''}。` : ''}</p>
+<div class="kv vkv">
+<span>偏斜（怕跌程度）</span><span>${sk ? `價外Put ${n(sk.kp)} IV ${n(sk.vp, 1)}% − 價外Call ${n(sk.kc)} IV ${n(sk.vc, 1)}% ＝ <b>${s(sk.diff, 1)}pp</b>（${esc(sk.expiry)}，剩 ${n(sk.dte, 1)} 天${sk.va ? `；價平 ${n(sk.ka)} IV ${n(sk.va, 1)}%` : ''}）。${sk.diff > 3 ? 'Put明顯較貴，市場願意多付錢防跌。' : sk.diff < -3 ? 'Call反而較貴，追漲情緒較強。' : '兩邊差不多，沒有特別怕跌或追漲。'}` : '目前算不出（示範報價或T字報價不足）；接上群益即時/盤後鏈後自動顯示價外Put−Call IV差。'}</span>
+<span>期限結構（近月−遠月）</span><span>累積中・目前做不到：本站選擇權鏈只有最近一期，沒有遠月IV可比，不硬湊。等後端訂到多月份鏈再加。</span>
+<span>分級</span><span>方向訊號 <b>✗</b>（台VIX≥35後20日勝21%均-5.72%，同期平常-6.36%，74日樣本太少、無方向優勢證據）；波動濾網 <b>△</b>（判斷權利金貴便宜與區間風險可用）。每日盤後累積、08:35驗證IV高低後實際波動與區間命中率。</span>
+</div>
+<p class="muted">手法來源：OP投資理財學院 @opop.tw 12/20貼文（12/18 IV 35.28%、月波動約10.1%、±約3,900點）與其工具頁 opop.tw/txo-implied-volatility（資料源期交所公開行情）。本站用既有台股VIX換算，數字口徑相同、來源不同，不混用對方序列。</p></section>`;
   }
 
   /* ---------- 波動・恐慌指數 ---------- */
@@ -59,6 +113,7 @@ const Vol = (() => {
     el.innerHTML = `<section class="hero"><h1>台指 VIX ${n(st.last.v, 1)}：${st.z[2]}區${trendTxt(st) ? '，' + trendTxt(st) : ''}</h1>
 <p>VIX 是用台指選擇權價格算出的「市場預期未來 30 天會動多大」（年化 %），越高代表大家越緊張、權利金越貴。官方最新收盤 ${esc(st.last.d)}；盤中近似/即時值看下方橫幅（有標來源與時間）。</p></section>
 ${typeof Global !== 'undefined' ? Global.vixBanner() : ''}
+${expVolCard(st)}
 <section class="sec vix ${st.z[3]}"><div class="vt"><h2>現在權利金貴不貴？</h2><b>${adT}</b></div>
 ${gauge(st.last.v)}
 <p class="tip">${adB}</p>
