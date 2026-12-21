@@ -20,7 +20,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', yunoWave: '#ba68c8', yunoSup: '#26c6da', yunoRes: '#ef5350',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -47,6 +47,7 @@
     ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
     ['chen36', '飛鳥36MA'], ['chen60', '飛鳥60MA'], ['chen250', '飛鳥250MA年線'], ['chenGate', '飛鳥三關價'],
     ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'],
+    ['yunoWave', 'YUNO波浪狀態'], ['yunoSup', 'YUNO支撐階梯'], ['yunoRes', 'YUNO壓力階梯'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -1245,6 +1246,197 @@ ${btRow(`首次衝進過熱事件（${hot.length} 次）`, stat(hot))}
 每日記錄存本機 txo.shulog，08:35 驗證極端事件後 5/20 日與作者新讀數對照，⑦準確度已分級。不改法人燈號。</p></section>`;
   }
 
+
+  // ---------- YUNO 艾略特小浪計數卡（來源 @yuno05199，獨立標註） ----------
+  // 作者計數（2026-12-21 轉述，價位可調）：大3自34,816起；小3 36,779→40,111；
+  // 小4低38,400；小5確認=站上40,111，目標40,500–40,800；失守38,400計數受損；
+  // 跌破34,816作廢。支撐39,450/布林中(自動)/38,888/38,400；
+  // 壓力39,760/34均(自動)/40,111/SAR(自動)。數浪是作者主觀計數，本卡只把
+  // 價位規則寫死自動判讀距離/觸發，不宣稱計數正確、不改法人燈號。
+  const YUNO_DEF = { wave3Start: 34816, w3Lo: 36779, confirm: 40111, w4Lo: 38400,
+                     targetLo: 40500, targetHi: 40800, sup1: 39450, sup3: 38888, res1: 39760 };
+  let yunoCfg = Object.assign({ ...YUNO_DEF }, ld('txo.yuno.v1', {}));
+  // 5分K合成任意分鐘（含夜盤，日盤08:45/夜盤15:00起算，同bars60From5m口徑）
+  function barsStepFrom5m(raw, step) {
+    if (!raw?.length) return [];
+    const groups = new Map();
+    for (const x of raw) {
+      const dt = new Date((x[0] + 480) * 60000), t = dt.toISOString().slice(0, 16).replace('T', ' ');
+      const night = !!x[6], hm = +t.slice(11, 13) * 60 + +t.slice(14, 16), base = night ? 15 * 60 : 8 * 60 + 45;
+      let mins = hm - base; if (mins < 0) mins += 24 * 60;
+      const sess = night && hm < base ? new Date((x[0] + 480 - 24 * 60) * 60000).toISOString().slice(0, 10) : t.slice(0, 10);
+      const key = sess + (night ? 'N' : 'D') + Math.floor(mins / step);
+      const g = groups.get(key);
+      if (!g) groups.set(key, { t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5], night, sess });
+      else { g.h = Math.max(g.h, x[2]); g.l = Math.min(g.l, x[3]); g.c = x[4]; g.v += x[5] }
+    }
+    return [...groups.values()];
+  }
+  // 拋物線SAR（AF 0.02起、每創新高/低+0.02、上限0.2，看盤軟體慣例），日K
+  function sarLast(bars) {
+    if (!bars || bars.length < 10) return null;
+    let sar = bars[0].l, ep = bars[0].h, af = 0.02, up = true;
+    for (let i = 1; i < bars.length; i++) {
+      sar = sar + af * (ep - sar);
+      if (up) {
+        sar = Math.min(sar, bars[i - 1].l, i >= 2 ? bars[i - 2].l : bars[i - 1].l);
+        if (bars[i].l < sar) { up = false; sar = ep; ep = bars[i].l; af = 0.02; }
+        else if (bars[i].h > ep) { ep = bars[i].h; af = Math.min(af + 0.02, 0.2); }
+      } else {
+        sar = Math.max(sar, bars[i - 1].h, i >= 2 ? bars[i - 2].h : bars[i - 1].h);
+        if (bars[i].h > sar) { up = true; sar = ep; ep = bars[i].h; af = 0.02; }
+        else if (bars[i].l < ep) { ep = bars[i].l; af = Math.min(af + 0.02, 0.2); }
+      }
+    }
+    return { sar, up };
+  }
+  function yunoMacdState(bs, label) {
+    if (!bs || bs.length < 35) return { label, ok: false, n: bs?.length || 0 };
+    const md = macdSeries(bs), m = md[md.length - 1], p = md[md.length - 2];
+    let cross = '無交叉', crossAgo = null;
+    for (let i = md.length - 1; i >= 1; i--) {
+      if (md[i - 1].dif >= md[i - 1].dea && md[i].dif < md[i].dea) { cross = '死叉'; crossAgo = md.length - 1 - i; break; }
+      if (md[i - 1].dif <= md[i - 1].dea && md[i].dif > md[i].dea) { cross = '金叉'; crossAgo = md.length - 1 - i; break; }
+    }
+    const histDir = Math.abs(m.hist) > Math.abs(p.hist) ? (m.hist >= 0 ? '紅柱擴張' : '綠柱擴張')
+      : (m.hist >= 0 ? '紅柱縮小' : '綠柱縮小');
+    return { label, ok: true, n: bs.length, t: bs[bs.length - 1].t, close: bs[bs.length - 1].c,
+             dif: m.dif, dea: m.dea, hist: m.hist, prevHist: p.hist, histDir, cross, crossAgo,
+             state: m.dif > m.dea ? 'DIF在DEA上方（短線動能偏強）' : 'DIF在DEA下方（短線動能偏弱，死叉狀態）' };
+  }
+  function yunoInfo() {
+    const bars = dailyBars(); if (!bars || bars.length < 60) return null;
+    const raw = cacheD.m5?.bars || [];
+    const b5 = barsStepFrom5m(raw, 5), b15 = barsStepFrom5m(raw, 15);
+    const L = bars[bars.length - 1];
+    const last5 = b5[b5.length - 1];
+    // 現價：分K最新收盤（含夜盤）比日K新就用分K，否則日K收盤；誠實標時間
+    const price = last5 ? last5.c : L.c, priceT = last5 ? last5.t + (last5.night ? ' 夜盤' : '') : L.t + ' 日K收盤';
+    const bb = bollingerLast(bars, 20, 2);
+    const ma34 = bars.slice(-34).reduce((a, b) => a + b.c, 0) / 34;
+    const sar = sarLast(bars);
+    const c = yunoCfg;
+    let state, detail;
+    if (price < c.wave3Start) { state = '作廢'; detail = `現價已跌破大3起點 ${n(c.wave3Start)}，作者計數作廢，不要再用這套價位。`; }
+    else if (price < c.w4Lo) { state = '失守小4低'; detail = `現價跌破小4低 ${n(c.w4Lo)}：小5確認劇本受損/失效，先看能否快速收回，收不回就當計數重數。`; }
+    else if (price >= c.targetHi) { state = '小5目標達成（上緣）'; detail = `現價已達目標區上緣 ${n(c.targetHi)}，小5測幅完成，追價風險最高、看轉折訊號。`; }
+    else if (price >= c.targetLo) { state = '小5目標區內'; detail = `現價進目標區 ${n(c.targetLo)}–${n(c.targetHi)}，小5接近完成，留意15分/5分死叉與量價背離。`; }
+    else if (price >= c.confirm) { state = '小5確認觸發'; detail = `現價站上小3高 ${n(c.confirm)}，小5確認成立，下一站目標 ${n(c.targetLo)}–${n(c.targetHi)}（距 ${n(c.targetLo - price)}–${n(c.targetHi - price)} 點）；跌回 ${n(c.confirm)} 下方確認打折。`; }
+    else { state = '小4回檔後反彈中・小5待確認'; detail = `現價在小4低 ${n(c.w4Lo)} 上方（緩衝 ${n(price - c.w4Lo)} 點）、小3高 ${n(c.confirm)} 下方（還差 ${n(c.confirm - price)} 點確認）；未站上確認價前，小5只是劇本不是事實。`; }
+    const weekly = group(bars, b => wkey(b.t));
+    const wm = macdSeries(weekly), wCur = wm[wm.length - 1], wPrev = wm[wm.length - 2];
+    const wHistDir = wCur.hist < 0 ? (wCur.hist > wPrev.hist ? '綠柱縮小（跌勢動能衰減）' : '綠柱擴張（跌勢動能還在放大）')
+      : (wCur.hist > wPrev.hist ? '紅柱擴張' : '紅柱縮小');
+    return { bars, b5, b15, price, priceT, dayClose: L.c, dayT: L.t, state, detail,
+             bbMid: bb?.mid, ma34, sar, cfg: c,
+             sup: [[c.sup1, '作者支撐1'], [bb?.mid, '布林中軌（自動・日K20）'], [c.sup3, '作者支撐3'], [c.w4Lo, '小4低＝失守線']],
+             res: [[c.res1, '作者壓力1'], [ma34, '34日均線（自動）'], [c.confirm, '小3高＝小5確認線'], [sar?.sar, `SAR（自動・日K${sar?.up ? '多頭' : '空頭'}）`]],
+             m15: yunoMacdState(b15, '15分'), m5: yunoMacdState(b5, '5分'),
+             weekly: { t: weekly[weekly.length - 1].t, dif: wCur.dif, dea: wCur.dea, hist: wCur.hist, prevHist: wPrev.hist, histDir: wHistDir } };
+  }
+  // 回測：作者單一計數無法回測，驗的是同型規則（突破前高確認/失守前低/MACD死叉/週綠柱縮）
+  function yunoBacktest(bars, b15, b5) {
+    const stat = (bs, idx, hz) => {
+      const rs = idx.filter(i => i + hz < bs.length).map(i => bs[i + hz].c / bs[i].c - 1);
+      return rs.length ? { n: rs.length, win: rs.filter(r => r > 0).length / rs.length * 100,
+                           avg: rs.reduce((a, r) => a + r, 0) / rs.length * 100 } : null;
+    };
+    const dedup = idx => { const out = []; for (const i of idx) if (!out.length || i - out[out.length - 1] > 10) out.push(i); return out; };
+    const conf = [], inv = [];
+    const C = bars.map(b => b.c);
+    for (let i = 60; i < bars.length; i++) {
+      const ph = Math.max(...bars.slice(i - 20, i).map(b => b.h)), pl = Math.min(...bars.slice(i - 20, i).map(b => b.l));
+      const ph1 = Math.max(...bars.slice(i - 21, i - 1).map(b => b.h)), pl1 = Math.min(...bars.slice(i - 21, i - 1).map(b => b.l));
+      const ma50p = C.slice(i - 50, i).reduce((a, x) => a + x, 0) / 50;
+      if (bars[i].c > ph && bars[i - 1].c <= ph1 && pl < ph * 0.97) conf.push(i);
+      if (bars[i].c < pl && bars[i - 1].c >= pl1 && bars[i - 1].c > ma50p) inv.push(i);
+    }
+    const confD = dedup(conf), invD = dedup(inv);
+    let raceW = 0, raceL = 0;
+    for (const i of confD) for (let j = i + 1; j <= Math.min(bars.length - 1, i + 20); j++) {
+      if (bars[j].l <= bars[i].c * (1 - 0.0427)) { raceL++; break; }
+      if (bars[j].h >= bars[i].c * 1.0125) { raceW++; break; }
+    }
+    const deathX = bs => { const md = macdSeries(bs), out = [];
+      for (let i = 35; i < bs.length; i++) if (md[i - 1].dif >= md[i - 1].dea && md[i].dif < md[i].dea) out.push(i);
+      return out; };
+    const weekly = group(bars, b => wkey(b.t)), wm = macdSeries(weekly);
+    const shrink = [], expand = [];
+    for (let i = 35; i < weekly.length - 1; i++) if (wm[i].hist < 0)
+      (wm[i].hist > wm[i - 1].hist ? shrink : expand).push(i);
+    return { conf: [stat(bars, confD, 5), stat(bars, confD, 20)], confN: confD.length, raceW, raceL,
+             inv: [stat(bars, invD, 5), stat(bars, invD, 20)], invN: invD.length,
+             base: [stat(bars, bars.map((_, i) => i).filter(i => i >= 60), 5), stat(bars, bars.map((_, i) => i).filter(i => i >= 60), 20)],
+             d15: [stat(b15, deathX(b15), 4), stat(b15, deathX(b15), 16)],
+             d5: [stat(b5, deathX(b5), 12), stat(b5, deathX(b5), 48)],
+             shrink: [stat(weekly, shrink, 4), stat(weekly, shrink, 13)],
+             expand: [stat(weekly, expand, 4), stat(weekly, expand, 13)] };
+  }
+  function yunoSection() {
+    const v = yunoInfo(); if (!v) return '';
+    const c = v.cfg;
+    try {
+      const log = ld('txo.yunolog', []).filter(x => x.d !== v.dayT);
+      log.push({ d: v.dayT, close: v.dayClose, price: v.price, priceT: v.priceT, state: v.state,
+                 confirm: c.confirm, w4Lo: c.w4Lo, bbMid: v.bbMid ? Math.round(v.bbMid) : null,
+                 ma34: Math.round(v.ma34), sar: v.sar ? Math.round(v.sar.sar) : null,
+                 m15: v.m15.ok ? v.m15.cross + '/' + v.m15.histDir : '資料不足',
+                 m5: v.m5.ok ? v.m5.cross + '/' + v.m5.histDir : '資料不足',
+                 wHist: Math.round(v.weekly.hist), wHistDir: v.weekly.histDir });
+      sv('txo.yunolog', log.slice(-180));
+    } catch (e) {}
+    const ladder = (rows, kind) => rows.filter(([p]) => p != null).map(([p, label]) => {
+      const d = p - v.price, passed = kind === 'sup' ? v.price >= p : v.price >= p;
+      return `<tr><td>${label}</td><td class="num"><b style="color:${kind === 'sup' ? COL.yunoSup : COL.yunoRes}">${n(p)}</b></td>
+<td class="num ${cls(d)}">${s(d)} 點（${s(d / v.price * 100, 2)}%）</td><td>${kind === 'sup' ? (passed ? '在現價下方・守住中' : '已跌破') : (passed ? '已站上' : '在現價上方・待突破')}</td></tr>`;
+    }).join('');
+    const macdRow = m => m.ok
+      ? `<tr><td><b>${m.label} MACD</b>（${m.t}，${m.n} 根）</td><td>DIF <b class="num">${n(m.dif, 1)}</b>／DEA <b class="num">${n(m.dea, 1)}</b>／柱 <b class="${m.hist >= 0 ? 'r' : 'g'}">${s(m.hist, 1)}</b></td>
+<td>${m.state}；${m.histDir}；最近${m.cross}${m.crossAgo === 0 ? '就是這一根' : `在 ${m.crossAgo} 根前`}</td></tr>`
+      : `<tr><td><b>${m.label} MACD</b></td><td colspan="2">分K資料不足（${m.n} 根），算不出來，不編造。</td></tr>`;
+    const bt = yunoBacktest(v.bars, v.b15, v.b5);
+    const btCell = x => x ? `${x.n} 次，勝率 <b class="num">${n(x.win, 1)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b>` : '—';
+    const btRow = (label, a) => `<tr><td>${label}</td><td>${btCell(a[0])}</td><td>${btCell(a[1])}</td></tr>`;
+    const inp = (id, label, val) => `<label>${label}<input id="${id}" type="number" inputmode="numeric" step="1" value="${val}"></label>`;
+    return `<section class="sec" id="yuno-ind"><h2>YUNO 艾略特小浪計數（來源 @yuno05199｜獨立標註）</h2>
+<p><b>計數狀態：<span style="color:${COL.yunoWave};font-size:19px">${v.state}</span></b>（現價 <b class="num">${n(v.price)}</b>，${v.priceT}；日K收盤 ${n(v.dayClose)}，${v.dayT}）。
+${v.detail}</p>
+<p>作者計數：大3自 <b class="num">${n(c.wave3Start)}</b> 起 → 小3 <b class="num">${n(c.w3Lo)}→${n(c.confirm)}</b> → 小4低 <b class="num">${n(c.w4Lo)}</b> →
+小5確認站上 <b class="num">${n(c.confirm)}</b>、目標 <b class="num">${n(c.targetLo)}–${n(c.targetHi)}</b>；失守 <b class="num">${n(c.w4Lo)}</b> 計數受損、跌破 <b class="num">${n(c.wave3Start)}</b> 作廢。
+數浪是作者主觀判斷，換一個人數法就不同；本卡只把他的價位規則寫死、隨現價自動判讀距離與觸發，<b>不代表本站認同計數</b>。
+確認/失守以現價觸發標示，日K收盤站穩才算數（夜盤衝過不算日K確認）。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>支撐階梯</th><th>價位</th><th>距現價</th><th>狀態</th></tr></thead>
+<tbody>${ladder(v.sup, 'sup')}</tbody></table></div>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>壓力階梯</th><th>價位</th><th>距現價</th><th>狀態</th></tr></thead>
+<tbody>${ladder(v.res, 'res')}</tbody></table></div>
+<p class="muted">布林中軌＝日K 20日均線、34均＝34日均線、SAR＝日K拋物線（AF 0.02–0.2），三個自動價位每天隨日K更新；其餘是作者固定價位，下方表單可改（作者改口就改這裡，存在這台裝置）。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>MACD 狀態（12,26,9・分K含夜盤合成）</th><th>數值</th><th>判讀</th></tr></thead><tbody>
+${macdRow(v.m15)}${macdRow(v.m5)}
+<tr><td><b>週線 MACD</b>（${v.weekly.t} 那週，本週至今）</td><td>DIF <b class="num">${n(v.weekly.dif)}</b>／DEA <b class="num">${n(v.weekly.dea)}</b>／柱 <b class="${v.weekly.hist >= 0 ? 'r' : 'g'}">${s(v.weekly.hist)}</b>（上週 ${s(v.weekly.prevHist)}）</td>
+<td>${v.weekly.histDir}；週線 DIF 還在零軸${v.weekly.dif >= 0 ? '上方' : '下方'}，綠柱縮小只代表跌勢動能衰減、不是翻多確認。</td></tr>
+</tbody></table></div>
+<p class="muted">15分/5分 MACD 用本站 5分K（含夜盤，2026-11-09 起累積）真算，不是拿60分/日K冒充；分K歷史只有約6週，死叉回測樣本短、數字打折看。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>同型規則回測（開頁即時重算；作者單一計數無法回測）</th><th>後 5 日／短</th><th>後 20 日／長</th></tr></thead><tbody>
+${btRow('基準（全部日子）', bt.base)}
+${btRow(`確認突破：收盤站上前20日高且期間曾回檔≥3%（${bt.confN} 次）`, bt.conf)}
+${btRow(`失守：收盤跌破前20日低且前日還在50日線上（${bt.invN} 次）`, bt.inv)}
+${btRow('15分 MACD 死叉後（4根/16根）', bt.d15)}
+${btRow('5分 MACD 死叉後（12根/48根）', bt.d5)}
+${btRow('週線綠柱縮小後（4週/13週）', bt.shrink)}
+${btRow('週線綠柱擴張後（4週/13週）', bt.expand)}
+</tbody></table></div>
+<p class="muted">誠實判讀：確認突破後20日平均贏基準、且先到 +1.25%（目標區中點幅度）比先跌 -4.27%（確認價到失守價幅度）常見得多
+（${bt.raceW} 比 ${bt.raceL}，20日內）——但那是因為停損距離本來就遠3倍多，不代表期望值好，突破當天追價的最差20日曾跌近兩成。
+失守前低後反而偏漲（跌深反彈），拿失守當做空訊號不合格，只當多方劇本取消。15分死叉後短線偏弱、5分死叉幾乎沒預測力，
+死叉只當減碼/不追警示。週綠柱縮小後走勢不比擴張好，縮小≠見底。每日記錄存本機 txo.yunolog，08:35 驗證確認/失守觸發與目標到達，⑦準確度已分級。不改法人燈號。</p>
+<form class="form" id="yunoForm"><div class="g3">
+${inp('yunoWave3Start', '大3起點（作廢價）', c.wave3Start)}${inp('yunoW3Lo', '小3起點', c.w3Lo)}${inp('yunoConfirm', '小3高＝小5確認價', c.confirm)}
+${inp('yunoW4Lo', '小4低＝失守價', c.w4Lo)}${inp('yunoTargetLo', '小5目標下緣', c.targetLo)}${inp('yunoTargetHi', '小5目標上緣', c.targetHi)}
+${inp('yunoSup1', '支撐1', c.sup1)}${inp('yunoSup3', '支撐3', c.sup3)}${inp('yunoRes1', '壓力1', c.res1)}
+</div><div class="seg"><button type="submit" class="pri">套用價位</button><button type="button" id="yunoReset">回復作者原價位</button>
+<span class="muted">作者改計數/價位就改這裡；布林中/34均/SAR 自動算不用填。設定存在這台裝置。</span></div></form></section>`;
+  }
+
   // ---------- 上升／下降通道（可動態調整） ----------
   // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
   // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
@@ -2403,6 +2595,7 @@ ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
 ${shuSection()}
+${yunoSection()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -2635,6 +2828,15 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         amtYi: Math.max(0, +el.querySelector('#volAmtYi').value || 0) };
       sv('txo.volmacd.v1', volCfg); render(el);
     };
+    const yf = el.querySelector('#yunoForm');
+    if (yf) yf.onsubmit = e => { e.preventDefault();
+      const num = (id, d) => { const v = Math.round(+el.querySelector(id).value); return v > 0 ? v : d; };
+      yunoCfg = { wave3Start: num('#yunoWave3Start', YUNO_DEF.wave3Start), w3Lo: num('#yunoW3Lo', YUNO_DEF.w3Lo),
+        confirm: num('#yunoConfirm', YUNO_DEF.confirm), w4Lo: num('#yunoW4Lo', YUNO_DEF.w4Lo),
+        targetLo: num('#yunoTargetLo', YUNO_DEF.targetLo), targetHi: num('#yunoTargetHi', YUNO_DEF.targetHi),
+        sup1: num('#yunoSup1', YUNO_DEF.sup1), sup3: num('#yunoSup3', YUNO_DEF.sup3), res1: num('#yunoRes1', YUNO_DEF.res1) };
+      sv('txo.yuno.v1', yunoCfg); render(el); };
+    el.querySelector('#yunoReset')?.addEventListener('click', () => { yunoCfg = { ...YUNO_DEF }; sv('txo.yuno.v1', yunoCfg); render(el) });
     const cbf = el.querySelector('#cbForm');
     if (cbf) cbf.onsubmit = e => { e.preventDefault();
       cbCfg = { avg: cleanPrice(el.querySelector('#cbAvg').value), below: cleanPrice(el.querySelector('#cbBelow').value), date: el.querySelector('#cbDate').value };
@@ -3043,7 +3245,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
@@ -3054,6 +3256,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
     'k-turn': ['轉折判讀怎麼看', '<ul><li><b>5MA</b>＝最近5天收盤平均，短線成本線。</li><li><b>扣抵</b>＝明天5MA會扣掉哪一天的舊收盤；明日收盤高於扣抵值，5MA續往上，低於它就轉下（扣抵扭轉）。</li><li><b>空方轉折確認</b>要跌破5MA＋扣抵扭轉同時成立；只成立一個是警戒。</li><li><b>不過高長上引線</b>：高點沒過前5日高、上引線又長，代表上方賣壓；<b>測壓</b>是碰近10日高點壓力收不上去的次數，3次不過列警戒、收盤站上壓力轉強。</li><li>回測三條空方規則反而偏漲，只能降部位警戒、不能做空，見⑦準確度。</li></ul>'],
     'k-abby': ['Abby空軍守則怎麼看', '<ul><li><b>掃盤</b>：夜盤量縮時價格掃破前高/前低又快速猴回區間，是掃停損流動性；午夜12點前不追假突破，等12點後還守在區間外才算真突破。</li><li><b>Tempo</b>：1H/4H/1D方向一致＋速度強＝順勢，逆勢危險；大壓力區上下刷先等方向。</li><li><b>保本</b>：獲利達門檻把停損移到開倉價，交易計畫頁有提醒與一鍵按鈕。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
+    'k-yuno': ['YUNO小浪計數怎麼看', '<ul><li><b>計數</b>：大3自34,816起、小3到40,111、小4低38,400；站上40,111小5確認、目標40,500–40,800，失守38,400劇本受損、跌破34,816作廢。數浪主觀，本站只自動判讀價位距離/觸發。</li><li><b>階梯</b>：支撐39,450/布林中(自動)/38,888/38,400，壓力39,760/34均(自動)/40,111/SAR(自動)。</li><li><b>MACD</b>：15分/5分用5分K含夜盤真算，死叉只當不追警示（回測5分死叉無預測力）；週線綠柱縮小≠見底。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
     'page-kline': ['K 線怎麼看', '<ul><li>上面可以切換 5／15／30／60／120／180 分、日、週、月 K。分 K 預設只看日盤（08:45–13:45），可以切成含夜盤。</li><li>每一根：紅＝收比開高（漲），綠＝收比開低（跌）；上下細線是最高、最低價；下面柱子是成交量。</li><li>均線按鈕可以開關 5、10、20、60、120、240；虛線是 20 成本線。</li><li>日 K 另有型態指標：50/200 日線、一目均衡雲帶、KD 與自動判斷的關鍵價位（支撐／壓力／頸線候選，可手動覆寫），在圖下方「型態指標」區看完整清單與依據。</li><li>K 棒很多時用「往前看」拉桿回看以前。</li><li>虛線是你在「交易計畫」裡勾選要畫上來的進場、停損、停利價。</li></ul>'],
   });
 })();
