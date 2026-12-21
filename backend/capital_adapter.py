@@ -39,7 +39,11 @@ OVERSEAS_INDEX = {
     "ftse":   {"label": "富台指", "roots": ["TWN"], "candidates": ["SGX,TWN0000"]},
     "msci":   {"label": "摩台指", "roots": ["MTW", "FMTW"],
                "candidates": ["HKEX,MTW0000", "EUREX,FMTW0000"]},
-    "dxy":    {"label": "美元指數", "roots": ["DX"], "candidates": ["ICE,DX0000", "NYBOT,DX0000"]},
+    "dxy":    {"label": "美元指數", "roots": ["DX"],
+               # 2026-12-21 真機：ICE,DX0000 輪詢 rc=9999 不存在，商品清單
+               # 418 列未見 DX；交易所字串可能 ICEUS/NYBOT/CBOT，輪詢逐一試。
+               "candidates": ["ICEUS,DX0000", "NYBOT,DX0000", "CBOT,DX0000",
+                              "ICE,DX0000", "IFUS,DX0000"]},
     "usdtwd": {"label": "美元/台幣", "roots": ["SUSDTWD"], "candidates": ["FX,SUSDTWD"]},
 }
 CALL_MONTH = "ABCDEFGHIJKL"
@@ -576,16 +580,32 @@ class CapitalAdapter:
                     got = []
                     for key, v in (state.get("symbols") or {}).items():
                         sym = v.get("symbol") or ""
-                        for cand in (sym, sym.split(",")[-1]):
+                        # 猜測代碼（商品清單沒對到）逐一試候選交易所字串，
+                        # 成功就記住並補訂閱，之後事件也會進來。
+                        cands = [sym]
+                        if v.get("guessed"):
+                            cands += [c for c in OVERSEAS_INDEX[key]["candidates"]
+                                      if c != sym]
+                        for cand in cands:
                             if not cand:
                                 continue
                             try:
                                 stock, rc = _call_stock(
                                     osq, sk, "SKOSQuoteLib_GetStockByNoLONG", cand)
-                                if rc == 0 and os_put(sym, stock):
+                                if rc == 0 and os_put(cand, stock):
                                     got.append(key)
+                                    if cand != sym:
+                                        v.update(symbol=cand, guessed=False)
+                                        diag["overseas_symbols"] = state["symbols"]
+                                        try:
+                                            fn = getattr(
+                                                osq, "SKOSQuoteLib_RequestStocks")
+                                            fn(1, cand)
+                                        except Exception:  # noqa: BLE001
+                                            pass
                                     break
                                 diag[f"overseas_poll_{key}_rc"] = rc
+                                diag[f"overseas_poll_{key}_tried"] = cand
                             except Exception as e:  # noqa: BLE001
                                 diag[f"overseas_poll_{key}_error"] = str(e)[:200]
                     if got:
@@ -611,6 +631,15 @@ class CapitalAdapter:
                                     fn(); diag["overseas_product_fn"] = name; break
                                 except Exception as e:  # noqa: BLE001
                                     diag["overseas_product_error"] = str(e)[:200]
+                        # 完整商品檔（含下單代碼，說明 4-5-9）也抓，列由
+                        # OnOverseaProductsDetail 回傳，格式可能不同只供 diag 比對
+                        try:
+                            fn = getattr(osq, "SKOSQuoteLib_GetOverseaProductDetail",
+                                         None)
+                            if fn:
+                                diag["overseas_detail_rc"] = fn(1)
+                        except Exception as e:  # noqa: BLE001
+                            diag["overseas_detail_error"] = str(e)[:200]
                         # 商品列以事件陸續進來；主迴圈 5 秒後若還沒訂閱就用已收到的比對
                         state["subscribe_at"] = time.time() + 5
                         store.set_status(diag=diag)
@@ -631,10 +660,12 @@ class CapitalAdapter:
                         diag["overseas_product_rows"] = len(state["products"])
                         # 留樣本列供除錯商品列格式（不含帳戶資料）
                         diag["overseas_product_sample"] = state["products"][:3]
-                        roots = ("TWN", "MTW", "FMTW", "DX", "SUSDTWD")
                         diag["overseas_product_hits"] = [
                             r for r in state["products"]
-                            if any(root in r for root in roots)][:20]
+                            if (r.split(",")[2:3] and r.split(",")[2] in
+                                ("TWN0000", "MTW0000", "FMTW0000", "DX0000",
+                                 "SUSDTWD"))
+                            or "美元" in r][:20]
 
                     # 官方事件名（說明 4-5-b/d）
                     OnOverseaProducts = _product_row
