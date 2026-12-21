@@ -7,15 +7,29 @@
 (() => {
   const KEY = 'txo.comboTest.v1';
   const CFG_KEYS = ['txo.k2', 'txo.pattern.v1', 'txo.bollinger.v1', 'txo.qqqma.v1',
-    'txo.channel.v1', 'txo.adam.v1', 'txo.elliott.v1', 'txo.volmacd.v1'];
+    'txo.channel.v1', 'txo.adam.v1', 'txo.elliott.v1', 'txo.volmacd.v1', 'txo.multik.ta.v2'];
+  const MK_KEYS = ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd'];
   const KEEP_IDS = new Set(['k-settings', 'kchart-main', 'bollinger-ind', 'pattern-ind',
-    'snr-ind', 'htf-ind', 'cheng-deep', 'vol-macd-ind']);
+    'snr-ind', 'htf-ind', 'cheng-deep', 'vol-macd-ind', 'multik-detail-card']);
   const KEEP_TITLE = /指數清單|關鍵價位|布林|型態指標.*KD|SNR|HTF|43MA|量價確認|End Young|盤向|量能潮|族群|熱力|廣度|櫃買相對/;
   const ROUTES = new Set(['kline', 'endyoung', 'stocks']);
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {} } catch (e) { return {} } };
   const save = v => { try { localStorage.setItem(KEY, JSON.stringify(v)) } catch (e) {} };
   const getCfg = k => { try { const v = localStorage.getItem(k); return v == null ? null : JSON.parse(v) } catch (e) { return null } };
   const setCfg = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)) } catch (e) {} };
+
+  // reload 會跳頂（捲動在 main）：先存捲動位置，載入後還原（內容非同步長高，多次重試、使用者一滑就停）
+  const SCROLLKEY = 'txo.combo.scroll';
+  const saveScroll = () => { try { const m = document.querySelector('main');
+    sessionStorage.setItem(SCROLLKEY, JSON.stringify({ y: m ? m.scrollTop : scrollY, hash: location.hash, at: Date.now() })); } catch (e) {} };
+  const restoreScroll = () => { let sv = null;
+    try { sv = JSON.parse(sessionStorage.getItem(SCROLLKEY)); sessionStorage.removeItem(SCROLLKEY); } catch (e) {}
+    if (!sv || Date.now() - sv.at > 15000 || sv.hash !== location.hash) return;
+    let cancel = false; const stop = () => { cancel = true };
+    addEventListener('wheel', stop, { once: true, passive: true });
+    addEventListener('touchstart', stop, { once: true, passive: true });
+    [0, 80, 250, 600, 1200, 2200, 3500].forEach(t => setTimeout(() => { if (cancel) return;
+      const m = document.querySelector('main'); if (m) m.scrollTop = sv.y; else scrollTo(0, sv.y); }, t)); };
 
   function applyCombo1() {
     const prev = {};
@@ -33,20 +47,34 @@
     setCfg('txo.adam.v1', Object.assign({}, prev['txo.adam.v1'] || {}, { on: false }));
     setCfg('txo.elliott.v1', Object.assign({}, prev['txo.elliott.v1'] || {}, { on: false }));
     setCfg('txo.volmacd.v1', Object.assign({}, prev['txo.volmacd.v1'] || {}, { on: true, macdOn: false, mtfOn: false }));
+    // 詳情頁（8 指數）開關同步：只留組合對應項，其餘（含維加斯/斐波/色帶/PA）全關；回復時還原 prev
+    const mk = Object.assign({}, prev['txo.multik.ta.v2'] || {});
+    MK_KEYS.forEach(k => { const c = Object.assign({}, mk[k] || {});
+      c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.off = 0; c.levels = c.levels || '';
+      c.fibInit = 1; // 不設的話 multik 會自動把 13/34/55/89 均線加回來
+      c.ma = [20, 43]; // ①20MA ⑥43MA
+      c.on = { bb: true, kd: true, levels: true, vol: true, htf: true }; // ①布林 ②KD ④關鍵價+量能 ⑤HTF；③SNR/⑦EndYoung 在各自卡片
+      mk[k] = c; });
+    setCfg('txo.multik.ta.v2', mk);
     save({ active: 'combo1', prev, at: new Date().toISOString() });
+    dispatchEvent(new CustomEvent('txo-multik-cfg-reload', { detail: {} })); // 詳情開關先同步，reload 被擋也不留舊狀態
     location.hash = 'kline';
+    saveScroll();
     location.reload();
   }
   function restore() {
     const st = load();
-    if (st.prev) CFG_KEYS.forEach(k => setCfg(k, st.prev[k] ?? null));
+    // 只還原有備份的 key：舊版開啟中的組合 prev 沒有詳情開關備份，不可把使用者設定刪掉
+    if (st.prev) CFG_KEYS.forEach(k => { if (k in st.prev) setCfg(k, st.prev[k] ?? null) });
     save({});
+    dispatchEvent(new CustomEvent('txo-multik-cfg-reload', { detail: {} }));
+    saveScroll();
     location.reload();
   }
 
   const style = document.createElement('style');
-  style.textContent = `.combo-bar{background:#1d2a18;border:2px solid #7ac74f;border-radius:12px;padding:12px;margin:10px 0;line-height:1.75}
-.combo-bar button{min-height:48px;font-size:17px;font-weight:800;border-radius:10px;padding:10px 18px;margin:4px 8px 4px 0;cursor:pointer}
+  style.textContent = `.combo-bar{background:#1d2a18;border:2px solid #7ac74f;border-radius:12px;padding:12px;margin:10px 0;line-height:1.75;max-width:100%;overflow-x:clip}
+.combo-bar button{min-height:48px;height:auto;font-size:17px;font-weight:800;border-radius:10px;padding:10px 18px;margin:4px 8px 4px 0;cursor:pointer;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .combo-bar .combo-on{background:#7ac74f;color:#10240a;border:2px solid #b6e79a}
 .combo-bar .combo-off{background:#2a2124;color:#f7f1ee;border:2px solid #7ac74f}
 .combo-hidden{display:none!important}`;
@@ -55,6 +83,7 @@
   function filterCards() {
     const active = load().active === 'combo1';
     const route = location.hash.slice(1) || 'overview';
+    document.getElementById('vegaspa-bar')?.classList.toggle('combo-hidden', active && ROUTES.has(route));
     document.querySelectorAll('.sec,.hero').forEach(el => {
       if (!active || !ROUTES.has(route) || el.id === 'combo-bar') {
         el.classList.remove('combo-hidden'); return;
@@ -94,6 +123,7 @@
   });
   obs.observe(document.body, { childList: true, subtree: true });
   addEventListener('hashchange', () => setTimeout(mount, 50));
+  restoreScroll();
   mount();
   setInterval(mount, 4000);
 })();

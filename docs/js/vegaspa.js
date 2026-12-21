@@ -11,15 +11,28 @@
   const loadCfg = () => { try { return JSON.parse(localStorage.getItem(CFGKEY) || '{}') || {} } catch (e) { return {} } };
   const txCfg = () => { const all = loadCfg(); all.tx = all.tx || { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} }; all.tx.on = all.tx.on || {}; return [all, all.tx]; };
   const saveTx = fn => { const [all, c] = txCfg(); fn(c); try { localStorage.setItem(CFGKEY, JSON.stringify(all)) } catch (e) {} };
+  // 整頁 reload 會跳頂（捲動在 main、不在 window）：舊版 multik 無同步事件時才 reload，先存捲動、載入後還原
+  const SCROLLKEY = 'txo.vp.scroll';
+  const saveScroll = () => { try { const m = document.querySelector('main');
+    sessionStorage.setItem(SCROLLKEY, JSON.stringify({ y: m ? m.scrollTop : scrollY, hash: location.hash, at: Date.now() })); } catch (e) {} };
+  const restoreScroll = () => { let sv = null;
+    try { sv = JSON.parse(sessionStorage.getItem(SCROLLKEY)); sessionStorage.removeItem(SCROLLKEY); } catch (e) {}
+    if (!sv || Date.now() - sv.at > 15000 || sv.hash !== location.hash) return;
+    let cancel = false; const stop = () => { cancel = true };
+    addEventListener('wheel', stop, { once: true, passive: true });
+    addEventListener('touchstart', stop, { once: true, passive: true });
+    [0, 80, 250, 600, 1200, 2200, 3500].forEach(t => setTimeout(() => { if (cancel) return;
+      const m = document.querySelector('main'); if (m) m.scrollTop = sv.y; else scrollTo(0, sv.y); }, t)); };
   const livePrice = () => { const t = document.getElementById('uprice')?.textContent || '';
     const m = t.replace(/,/g, '').match(/\d{4,6}(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
 
   const style = document.createElement('style');
-  style.textContent = `.vp-bar{background:#10222b;border:2px solid #00e5ff;border-radius:12px;padding:10px 12px;margin:10px 0;line-height:1.7}
-.vp-bar button,.vp-card button{min-height:48px;font-size:16px;font-weight:800;border-radius:10px;padding:10px 14px;margin:4px 8px 4px 0;cursor:pointer;background:#2a2124;color:#f7f1ee;border:2px solid #00e5ff}
+  style.textContent = `.vp-bar{background:#10222b;border:2px solid #00e5ff;border-radius:12px;padding:10px 12px;margin:10px 0;line-height:1.7;max-width:100%;overflow-x:clip}
+.vp-card{max-width:100%;overflow-x:clip}
+.vp-bar button,.vp-card button{min-height:48px;height:auto;font-size:16px;font-weight:800;border-radius:10px;padding:10px 14px;margin:4px 8px 4px 0;cursor:pointer;background:#2a2124;color:#f7f1ee;border:2px solid #00e5ff;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .vp-bar button.on,.vp-card button.on{background:#00e5ff;color:#06222b}
 .vp-card{line-height:1.8}
-.vp-card input{min-height:48px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9);width:130px;max-width:42vw;margin:4px 6px 4px 0}
+.vp-card input{min-width:0;max-width:100%;min-height:48px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9);width:130px;max-width:42vw;margin:4px 6px 4px 0}
 .vp-card .vp-row{margin:8px 0;overflow-wrap:anywhere}
 @media(max-width:420px){.vp-bar button,.vp-card button{width:100%;margin-right:0}}`;
   document.head.appendChild(style);
@@ -72,7 +85,7 @@
 
   function html() {
     const [, c] = txCfg(), r = compute();
-    const allOn = c.on.vegas && c.on.fibo && c.on.pa;
+    const allOn = c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true;
     const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" class="${c.on[id] ? 'on' : ''}" style="border-color:${col}">${label}：${c.on[id] ? '開' : '關'}</button>`;
     const bar = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
       + `<button type="button" data-vp-all="1" class="${allOn ? 'on' : ''}">維加斯+斐波+PA 一起${allOn ? '關' : '開'}</button>`
@@ -97,7 +110,7 @@
     return { bar, card };
   }
 
-  function mount() {
+  function mount(force) {
     const route = document.body.dataset.route || location.hash.slice(1);
     const detail = document.getElementById('multik-detail');
     const detailOpen = detail && !detail.hidden && detail.innerHTML;
@@ -114,7 +127,7 @@
           else { cur.h = Math.max(cur.h, b[2]); cur.l = Math.min(cur.l, b[3]); cur.c = b[4]; } }
         m60 = [...buckets.values()]; mount(); }).catch(() => {});
     }
-    if (card && card.contains(document.activeElement)) return; // 輸入中不重建、不洗掉打字
+    if (!force && card && card.contains(document.activeElement)) return; // 輸入中不重建、不洗掉打字（按鈕點擊主動更新用 force）
     if (window.getSelection && String(window.getSelection())) return; // 選字複製中凍結
     const { bar: barHtml, card: cardHtml } = html();
     if (!bar) { bar = document.createElement('div'); bar.id = 'vegaspa-bar'; bar.className = 'vp-bar';
@@ -132,20 +145,26 @@
     const clear = e.target.closest?.('[data-vp-clear]');
     if (!all && !tog && !save && !clear) return;
     saveTx(c => {
-      if (all) { const on = !(c.on.vegas && c.on.fibo && c.on.pa); c.on.vegas = c.on.fibo = c.on.pa = on; if (on) c.on.fibozone = true; }
+      if (all) { const on = !(c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true);
+        c.on.vegas = c.on.fibo = c.on.pa = c.on.fibozone = on; } // 一鍵全關含色帶，不留色帶顯示開
       if (tog) { const id = tog.dataset.vpToggle; c.on[id] = id === 'fibozone' ? !(c.on.fibozone === true) : !c.on[id]; }
       if (save) { c.vpHi = parseFloat(document.querySelector('[data-vp-hi]')?.value) || '';
         c.vpLo = parseFloat(document.querySelector('[data-vp-lo]')?.value) || '';
         if (c.vpHi && c.vpLo) c.on.fibo = true; }
       if (clear) { c.vpHi = ''; c.vpLo = ''; }
     });
-    location.reload(); // 讓詳情頁 multik 重新讀開關，線與標記立刻一致
+    // 不整頁 reload（會跳頂）：通知 multik 重讀開關，線與標記立刻一致；舊版 multik 沒回應才保存捲動後 reload
+    const ev = new CustomEvent('txo-multik-cfg-reload', { detail: {} });
+    dispatchEvent(ev);
+    if (ev.detail.ack) mount(true);
+    else { saveScroll(); location.reload(); }
   });
   let queued = false;
   new MutationObserver(() => { if (queued) return; queued = true;
     requestAnimationFrame(() => { queued = false; mount(); }); })
     .observe(document.body, { childList: true, subtree: true });
   addEventListener('hashchange', () => setTimeout(mount, 50));
+  restoreScroll();
   mount();
   setInterval(mount, 4000); // 跟行情：現價變了讀數跟著重算
 })();

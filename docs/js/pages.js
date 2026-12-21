@@ -20,6 +20,7 @@
     const pcrM = (m.pcr || []).slice(-1)[0];
     const pcr = pcrM?.oi ?? sum.pcr;   // 優先用期交所公布的全市場 P/C
     const dl = daysLeft();
+    const hasFlow = c.rows.some(r => r.c.cum != null || r.p.cum != null); // 盤後 cum 全 null 時 cN/pN=0 是「無資料」不是「雙方差不多」
     const flowBias = sum.cN - sum.pN;
     const mpBias = mp.k == null ? 0 : u > mp.k + 150 ? -1 : u < mp.k - 150 ? 1 : 0;
     const pp = params(), wk = d => `約${Math.round(d / 5 * 10) / 10}週`;
@@ -32,25 +33,27 @@
     };
     const sigs = [
       ...ruleNow().map(({ r, now }) => ({ name: r.name, v: now, period: sigMeta[r.id]?.period || '', why: sigMeta[r.id]?.how || r.plain })),
-      { name: '選擇權主動買賣', v: Math.sign(flowBias), period: '看今天到現在（當日累積）', why: `買權累積淨 ${s(sum.cN)}、賣權累積淨 ${s(sum.pN)}：${flowBias > 0 ? '主動買買權的人比較多，市場偏向追漲' : flowBias < 0 ? '主動買賣權的人比較多，市場偏向避險或看跌' : '雙方差不多'}。算法：把今天後端累積到的主動買賣淨口數，買權總和和賣權總和比，買權那邊大偏多、賣權那邊大偏空；後端沒開的那段累積不到。` },
+      { name: '選擇權主動買賣', v: hasFlow ? Math.sign(flowBias) : 0, na: !hasFlow, period: '看今天到現在（當日累積）', why: hasFlow ? `買權累積淨 ${s(sum.cN)}、賣權累積淨 ${s(sum.pN)}：${flowBias > 0 ? '主動買買權的人比較多，市場偏向追漲' : flowBias < 0 ? '主動買賣權的人比較多，市場偏向避險或看跌' : '雙方差不多'}。算法：把今天後端累積到的主動買賣淨口數，買權總和和賣權總和比，買權那邊大偏多、賣權那邊大偏空；後端沒開的那段累積不到。` : '無資料：目前是盤後資料、沒有後端累積的主動買賣淨口數，這張不投票（不是多空打平）。接上群益後端盤中累積後才會出現。' },
       { name: '最大痛點拉力', v: mpBias, period: `看到這組選擇權結算為止（還剩${dl < 1 ? n(dl * 24, 0) + '小時' : n(dl, 1) + '天'}）`, why: mp.k == null ? '沒有未平倉資料，算不出來。' : `指數 ${n(u)}，最大痛點 ${n(mp.k)}，相差 ${s(u - mp.k)} 點。算法：用目前這組各履約價未平倉算出最大痛點（結算在哪買方拿回最少），指數高過它150點以上投偏空、低過它150點以上投偏多、相差150點內觀望。有一種說法是結算前價格容易被拉向最大痛點，僅供參考。` },
     ];
     const bull = sigs.filter(x => x.v > 0).length, bear = sigs.filter(x => x.v < 0).length;
     // 盤後資料不是今天時不要寫「今天漲/跌」，標明資料日期（週末看週五資料最容易誤會）
     const dayLbl = S.mode === 'live' || !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/');
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
-    const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`;
-    const sigDir = v => v > 0 ? '偏多' : v < 0 ? '偏空' : '觀望';
-    const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x.v)}`).join('；');
+    const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`}`;
+    const sigDir = x => x.na ? '無資料' : x.v > 0 ? '偏多' : x.v < 0 ? '偏空' : '觀望';
+    const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x)}`).join('；');
     // 最後統整一句白話總結（使用者要求）：講整體偏哪邊、誰在反方、現在該怎麼看
-    const watch = sigs.length - bull - bear;
+    const naCount = sigs.filter(x => x.na).length;
+    const watch = sigs.length - bull - bear - naCount;
+    const naTxt = naCount ? `、${naCount} 個無資料不計` : '';
     const namesOf = v => sigs.filter(x => Math.sign(x.v) === v).map(x => x.name).join('、') || '無';
     const sigSummary = bull > bear
-      ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，整體偏多（偏多的是 ${namesOf(1)}${bear ? `；反方是 ${namesOf(-1)}` : ''}）。白話就是多方票比較多，可以順著偏多看，但還不是 ${sigs.length} 個一起同方向，不要只看這一句就追高。`
+      ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}，整體偏多（偏多的是 ${namesOf(1)}${bear ? `；反方是 ${namesOf(-1)}` : ''}）。白話就是多方票比較多，可以順著偏多看，但還不是 ${sigs.length} 個一起同方向，不要只看這一句就追高。`
       : bear > bull
-        ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，整體偏空（偏空的是 ${namesOf(-1)}${bull ? `；反方是 ${namesOf(1)}` : ''}）。白話就是空方票比較多，先保守看，不要只因為盤中反彈就追。`
-        : `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望，多空打平（偏多的是 ${namesOf(1)}；偏空的是 ${namesOf(-1)}）。白話就是兩邊拉扯、方向還沒出來，先等票數拉開再說。`;
-    const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${sigs.length - bull - bear} 個觀望。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
+        ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}，整體偏空（偏空的是 ${namesOf(-1)}${bull ? `；反方是 ${namesOf(1)}` : ''}）。白話就是空方票比較多，先保守看，不要只因為盤中反彈就追。`
+        : `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}，多空打平（偏多的是 ${namesOf(1)}；偏空的是 ${namesOf(-1)}）。白話就是兩邊拉扯、方向還沒出來，先等票數拉開再說。`;
+    const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const volTxt = c.underlying.vol > 0 ? `成交量 ${n(c.underlying.vol)} 口（即時累計）。` : kv ? `成交量 ${n(kv.v)} 口（${kv.d.slice(5)} 盤後）。` : '成交量暫無資料。';
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
@@ -77,13 +80,13 @@ ${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + 
 </div>
 ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <section class="sec"><h2>訊號：${bull > bear ? '偏多的比較多' : bear > bull ? '偏空的比較多' : '多空互見'}</h2>
-<div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${dirTxt(x.v)}</div><p><b>判斷週期：${x.period}</b></p><p>${x.why}</p></div>`).join('')}</div>
+<div class="sigs">${sigs.map(x => `<div class="sig"><div><b>${x.name}</b>${x.na ? '<span class="bd">無資料</span>' : dirTxt(x.v)}</div><p><b>判斷週期：${x.period}</b></p><p>${x.why}</p></div>`).join('')}</div>
 <p>白話：這 ${sigs.length} 個訊號就是上面這 ${sigs.length} 張卡，目前方向分別是 ${sigList}。每張看的週期長度不一樣（短的看今天、長的看約一個月），票數不能當同一個週期的共識。每張只投一票偏多／偏空／觀望、沒有加權，也不是法人燈號。數字只看票數、沒看強弱，當多空拉扯程度看就好。準不準在「④ 訊號驗證」。</p>
 <p><b>${sigSummary}</b></p></section>
 <div class="cols">
-<section class="sec"><h2>量能：買權成交 ${sum.cV > sum.pV ? '多於' : '少於'}賣權</h2>
+<section class="sec"><h2>量能：${sum.cV + sum.pV > 0 ? `買權成交 ${sum.cV > sum.pV ? '多於' : sum.cV < sum.pV ? '少於' : '與賣權相同'}${sum.cV === sum.pV ? '' : '賣權'}` : '成交量無資料'}</h2>
 ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣權總量', v: sum.pV, cls: 'neg' }, { label: '台指期成交' + (kv ? `（${kv.d.slice(5)}）` : ''), v: kv?.v || 0, cls: 'mid' }], { fmt: v => n(v) + ' 口', plain: true })}
-<p>P/C 成交量比 ${n(sum.pcrV, 1)}%：${sum.pcrV > 100 ? '今天買賣權的人比較多，偏避險' : '今天買買權的人比較多，偏積極'}。</p></section>
+<p>${sum.pcrV == null ? 'P/C 成交量比無資料（買權成交量為 0 或缺資料），不判讀。' : `P/C 成交量比 ${n(sum.pcrV, 1)}%：${sum.pcrV > 100 ? '今天買賣權的人比較多，偏避險' : sum.pcrV < 100 ? '今天買買權的人比較多，偏積極' : '買賣權成交量相同'}。`}</p></section>
 <section class="sec"><h2>籌碼：三大法人台指期淨部位</h2>
 ${fl ? Chart.hbars([{ label: '外資', v: fl.foreign }, { label: '投信', v: fl.trust }, { label: '自營商', v: fl.dealer }], { fmt: v => s(v) + ' 口' }) : '<p class="muted">沒有資料</p>'}
 <p>正數＝淨做多、負數＝淨做空。外資部位最大，市場最常看它。<a href="#futchip">看歷史變化 →</a></p></section>
