@@ -654,7 +654,9 @@ class TestRealtime7(unittest.TestCase):
     def test_indices_live_and_delayed(self):
         be = srv.Backend(srv.load_config(None))
         be.store.put("TSEA", {"price": 39000, "ref": 38437})
-        out = be.indices()
+        import datetime as dt
+        from capital_adapter import TW
+        out = be.indices(now=dt.datetime(2026, 12, 21, 11, 30, tzinfo=TW))
         self.assertTrue(out["items"]["taiex"]["live"])
         self.assertEqual(out["items"]["taiex"]["source"], "群益即時")
         self.assertFalse(out["items"]["ftse"]["live"])
@@ -682,7 +684,7 @@ class TestRealtime7(unittest.TestCase):
         be = srv.Backend(srv.load_config(None))
         be.store.put("TSEA", {"price": 39000, "ref": 38437})
         be.store._q["TSEA"]["updated"] = "2026-12-21T11:01:12+08:00"
-        item = be.indices()["items"]["taiex"]
+        item = be.indices(now=mon)["items"]["taiex"]
         self.assertTrue(item["stale"])
         self.assertEqual(item["source"], "群益停滯")
 

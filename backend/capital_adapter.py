@@ -1056,7 +1056,7 @@ class CapitalAdapter:
                 不假裝更新）＋重訂閱該代碼。"""
                 now = dt.datetime.now(TW)
                 mins = now.hour * 60 + now.minute
-                if now.weekday() >= 5 or not (8 * 60 + 40 <= mins <= 13 * 60 + 50):
+                if now.weekday() >= 5 or not (8 * 60 + 40 <= mins <= 13 * 60 + 35):
                     return
                 if time.time() - index_poll_state["last"] < 60:
                     return
