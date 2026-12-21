@@ -117,7 +117,9 @@ def fetch_otc():
 
 # V杯杯三重底四大天王持續觀察（2026-12-21加入）：每日盤後固定抓四檔，
 # 不依賴族群前20名是否剛好入選；歷史累積供頸線突破/回測/失效結算。
-WATCH_CODES = ("2330", "2317", "2454", "2308")
+# 2026-12-22 加 2412 中華電信：⑥個股頁「自選清單」固定台積電2330+中華電信2412，
+# 盤後 watch 固定含這兩檔（即時版由 backend heatmap 強制併入，掉出族群top20也不消失）。
+WATCH_CODES = ("2330", "2317", "2454", "2308", "2412")
 
 
 def slim(r):
@@ -200,7 +202,7 @@ def snapshot_sector_hist(obj, cache="cache"):
 
 
 def snapshot_watch_hist(obj, cache="cache"):
-    """三重底四檔每日收盤/量累積（cache/triple_bottom_hist.json），
+    """觀察五檔（三重底四檔＋自選2412）每日收盤/量累積（cache/triple_bottom_hist.json），
     並把最近120日併入 stocks.json 供前端判突破/回測/失效。"""
     fn = os.path.join(cache, "triple_bottom_hist.json")
     hist = {}
@@ -215,7 +217,7 @@ def snapshot_watch_hist(obj, cache="cache"):
     with open(fn, "w", encoding="utf-8") as f:
         json.dump(hist, f, ensure_ascii=False, separators=(",", ":"))
     obj["watch_hist"] = dict(list(hist.items())[-120:])
-    print(f"  三重底四檔歷史累積 {len(hist)} 天（{fn}）")
+    print(f"  觀察五檔歷史累積 {len(hist)} 天（{fn}）")
 
 
 def main():

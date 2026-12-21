@@ -1,6 +1,6 @@
 /* ⑥ 個股：族群熱力圖、今日漲什麼族群、個股排行、強勢股（盤後資料 data/stocks.json） */
 const Stocks = (() => {
-  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false;
+  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set();
   const RANKN = { gainers: '漲幅榜', losers: '跌幅榜', value: '成交金額榜', volume: '成交量榜' };
   async function load() {
     if (D || loading) return;
@@ -18,8 +18,13 @@ const Stocks = (() => {
     try {
       const h = await getJSON(apiBase() + '/api/heatmap', 20000);
       if (h?.live && h.sectors?.length && D && !D.err) {
+        // watch 合併而非取代：即時價覆蓋同代碼，後端還沒更新（watch無2412）或某檔抓不到即時價時，
+        // 保留盤後那筆，自選清單兩檔不會消失（卡上會標即時/盤後日期）。
+        const merged = new Map((D.watch || []).map(r => [r[0], r]));
+        liveWatch = new Set();
+        (h.watch || []).forEach(r => { merged.set(r[0], r); liveWatch.add(r[0]); });
         D = { ...D, sectors: h.sectors, breadth: h.breadth, rank: h.rank,
-              strong: h.strong, watch: h.watch?.length ? h.watch : D.watch,
+              strong: h.strong, watch: [...merged.values()],
               live: true, sample_n: h.sample_n };
         liveAt = h.updated;
         if (S.route === 'stocks' && !(window.__userInteracting && window.__userInteracting())) renderAll(true);
@@ -132,6 +137,41 @@ const Stocks = (() => {
     }
     return { st, col, note, last, distNeck, distLow, target, breakout, invalidDay };
   }
+  // 自選清單（2026-12-22使用者要求）：固定台積電2330+中華電信2412，第一屏附近。
+  // 即時價走後端 /api/heatmap watch（每20秒，backend強制併入自選代碼，掉出族群top20也不消失）；
+  // 後端未連上/該檔無即時價時顯示盤後價並標資料日。名稱寫死（證交所簡稱「中華電」顯示為中華電信）。
+  const SELF_WATCH = [{ code: '2330', name: '台積電' }, { code: '2412', name: '中華電信' }];
+  function selfWatchCard() {
+    const watch = {};
+    (D.watch || []).forEach(r => watch[r[0]] = r);
+    if (!watch['2330'] || !watch['2412']) { // 舊stocks.json fallback：族群前段/金額榜找
+      D.sectors.forEach(sec => sec.top.forEach(r => { if (SELF_WATCH.some(c => c.code === r[0])) watch[r[0]] ??= r }));
+      (D.rank.value || []).forEach(r => { if (SELF_WATCH.some(c => c.code === r[0])) watch[r[0]] ??= r });
+    }
+    const rows = SELF_WATCH.map(cfg => {
+      const r = watch[cfg.code];
+      const isLive = D.live && liveWatch.has(cfg.code);
+      const src = isLive ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）` : `盤後 ${esc(D.date)}`;
+      if (!r) return `<div class="sig"><div><b>${cfg.name} ${cfg.code}</b><span class="bd">資料累積中</span></div>
+<p>目前抓不到這檔價格（盤後清單與即時樣本都沒有），等每日盤後資料更新或後端連上後自動出現，不編造。</p></div>`;
+      // 量比：今日量 vs watch_hist 前20日均量（不含今日）；歷史不足5日標累積中、不編造。
+      // 只顯示價量數字方便盯量價是否同向，不加未驗證的量價訊號標示。
+      const histVols = Object.keys(D.watch_hist || {}).sort().filter(d => d < D.date && D.watch_hist[d][cfg.code])
+        .map(d => D.watch_hist[d][cfg.code][2]).filter(v => v > 0).slice(-20);
+      const volRatio = histVols.length >= 5 && r[7] > 0
+        ? r[7] / (histVols.reduce((a, v) => a + v, 0) / histVols.length) : null;
+      const volTxt = volRatio != null ? `量比 <b class="num">${volRatio.toFixed(2)}倍</b>（vs前${histVols.length}日均量${isLive ? '，即時量為今日累積、盤中偏低正常、收盤才定版' : ''}）`
+        : '量比累積中（歷史量不足5日）';
+      return `<div class="sig" style="border-top:4px solid ${r[5] >= 0 ? '#ff4d4f' : '#35d07f'}">
+<div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
+<p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${s(r[5], 2)}%</b>
+<span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
+<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p></div>`;
+    }).join('');
+    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${D.live ? '即時價每20秒更新' : '盤後價標日期，後端連上自動切即時'}</small></h2>
+<div class="sigs">${rows}</div>
+<p class="muted">這兩檔固定顯示、不會因為掉出族群成交金額前20名就消失（後端 heatmap 強制併入自選代碼抓即時價；後端還沒同步新版時，中華電信先顯示盤後價並標日期）。台積電同時也在下方三重底檢核與半導體熱力圖裡，中華電信在通信網路族群裡，這裡是把兩檔拉到第一屏方便盯價，不是買賣建議。</p></section>`;
+  }
   function tripleCard() {
     const hist = D.watch_hist || {};
     const watch = {};
@@ -180,6 +220,7 @@ const Stocks = (() => {
       : `盤後資料（資料日 ${esc(D.date)}，非即時；後端連上後自動切即時熱力圖）。`;
     el.innerHTML = `<section class="hero"><h1>個股：${D.live ? '即時' : esc(D.date)} 漲什麼族群？</h1>
 <p>${D.live ? '樣本' : '全市場'} <b class="num">${n(b.n)}</b> 檔普通股（上市＋上櫃），上漲 <b class="r">${n(b.up)}</b> 家、下跌 <b class="g">${n(b.dn)}</b> 家、平盤 ${n(b.flat)} 家；漲停附近 <b class="r">${n(b.lu)}</b> 家、跌停附近 <b class="g">${n(b.ld)}</b> 家；總成交金額 <b class="num">${yi(b.val)}</b>。${liveNote}</p></section>
+${selfWatchCard()}
 ${tripleCard()}
 
 <section class="sec"><h2>族群熱力圖 <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
@@ -228,7 +269,7 @@ ${D.strong.limit_down.length ? `<h3 class="cyc">跌停／接近跌停（跌幅 �
     <b>${esc(s2.name)}</b><span class="${cls(s2.pct)}"><b>${s(s2.pct, 2)}%</b></span>
     <small>成交 ${yi(s2.val)}・漲 ${s2.up}／跌 ${s2.dn}／平 ${s2.flat}${s2.lu ? `・漲停 ${s2.lu}` : ''}${s2.ld ? `・跌停 ${s2.ld}` : ''}</small></button>`;
 
-  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>後端連上時熱力圖每20秒即時更新（證交所MIS樣本）；未連上顯示盤後資料並標日期。</li><li>三重底檢核：收盤帶量站上頸線＋回測不破才確認，跌破低點失效，形成中先買不算訊號。</li></ul>'];
+  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>後端連上時熱力圖每20秒即時更新（證交所MIS樣本）；未連上顯示盤後資料並標日期。</li><li>自選清單：固定台積電2330＋中華電信2412在第一屏，即時價每20秒更新、抓不到即時價就標盤後日期，兩檔不會消失。</li><li>三重底檢核：收盤帶量站上頸線＋回測不破才確認，跌破低點失效，形成中先買不算訊號。</li></ul>'];
   P.stocks = { render: page };
   return { load };
 })();

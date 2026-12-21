@@ -2576,9 +2576,9 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
     const highs = sw.filter(x => x.type === 'H').slice(-2), lows = sw.filter(x => x.type === 'L').slice(-2);
     const out = [];
     if (highs.length === 2 && highs[1].p > highs[0].p && macd[highs[1].i].dif < macd[highs[0].i].dif)
-      out.push({ type: '頂背離', txt: `價格高點 ${n(highs[0].p)}→${n(highs[1].p)} 墊高，DIF ${n(macd[highs[0].i].dif)}→${n(macd[highs[1].i].dif)} 卻降低，漲勢動能衰減警訊` });
+      out.push({ type: 'MACD線頂背離（✗回測不行）', txt: `價格高點 ${n(highs[0].p)}→${n(highs[1].p)} 墊高，DIF ${n(macd[highs[0].i].dif)}→${n(macd[highs[1].i].dif)} 卻降低；這是MACD線(DIF)波段背離，2026-12-22回測驗證超額-0.08%✗不行，只描述動能、不當警示也不做空，正式背離提示看②K線「背離提示」卡的KD-K/RSI14/MACD柱△` });
     if (lows.length === 2 && lows[1].p < lows[0].p && macd[lows[1].i].dif > macd[lows[0].i].dif)
-      out.push({ type: '底背離', txt: `價格低點 ${n(lows[0].p)}→${n(lows[1].p)} 破低，DIF ${n(macd[lows[0].i].dif)}→${n(macd[lows[1].i].dif)} 卻墊高，跌勢動能衰減、止跌觀察` });
+      out.push({ type: 'MACD線底背離（✗回測不行）', txt: `價格低點 ${n(lows[0].p)}→${n(lows[1].p)} 破低，DIF ${n(macd[lows[0].i].dif)}→${n(macd[lows[1].i].dif)} 卻墊高；底背離回測全不行/樣本不足（超額-1.00%~-7.59%），✗不當抄底、不當止跌確認` });
     return { macd, last: macd[macd.length - 1], prev: macd[macd.length - 2], divergence: out };
   }
   const yi = v => v == null ? '–' : v >= 1e12 ? (v / 1e12).toFixed(3) + ' 兆' : Math.round(v / 1e8).toLocaleString() + ' 億';
@@ -2696,7 +2696,7 @@ ${v.stagnantTxt ? `<p><b>${v.stagnantTxt}</b></p>` : ''}
 : '<p class="muted">上市成交金額資料不足（market.json 尚無 turnover 序列），量價確認暫不顯示，不編造。</p>'}
 <p>MACD(12,26,9) 台指期日 K（${L.t} 收 <b class="num">${n(L.c)}</b>）：DIF <b style="color:${COL.macdDif};font-size:18px">${n(m.dif)}</b>、
 DEA <b style="color:${COL.macdDea};font-size:18px">${n(m.dea)}</b>、柱 <b class="${m.hist >= 0 ? 'r' : 'g'}">${s(m.hist)}</b>；${cross}，DIF 在零軸<b>${m.dif >= 0 ? '上方（中線偏多區）' : '下方（中線偏空區，反彈先當修正）'}</b>。
-${md.divergence.length ? '<b>背離偵測：</b>' + md.divergence.map(x => `${x.type}——${x.txt}`).join('；') + '。' : '目前無 MACD 頂/底背離。'}
+${md.divergence.length ? '<b>MACD線背離偵測（✗回測不行、只描述）：</b>' + md.divergence.map(x => `${x.type}——${x.txt}`).join('；') + '。' : '目前無 MACD線波段背離（此口徑回測✗不當訊號；背離提示卡另看KD-K/RSI14/MACD柱△）。'}
 不同軟體/指數（加權 vs 台指期）與 EMA 起算點不同，DIF 數值會差幾十到上百點，方向與交叉位置才是重點。</p>
 ${chart}
 <form class="form" id="volForm"><div class="g3">

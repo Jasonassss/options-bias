@@ -127,12 +127,13 @@
     ['vegas', '維加斯隧道EMA144/169+EMA12', 169, '#00e5ff'], ['fibo', '斐波回撤/擴展線', 60, '#ffd740'],
     ['fibozone', '斐波空間色帶', 60, '#ff9100'],
     ['pa', 'PA結構HH/HL/BOS/掃盤', 25, '#76ff03'],
+    ['divergence', '背離提示（頂背離警示）', 70, '#ff9100'],
   ];
   const INDGROUPS = [
     ['Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）', ['vegas', 'fibo', 'fibozone', 'pa']],
     ['型態與通道', ['cloud', 'pagoda', 'bb', 'channel', 'levels', 'srzones', 'trend', 'pattern', 'candle', 'gaps', 'hsWatch', 'retrace', 'adam', 'elliott']],
     ['時間窗', ['fibwin', 'lucas']],
-    ['副圖與動能', ['kd', 'macd', 'htf', 'shu', 'mtf']],
+    ['副圖與動能', ['kd', 'macd', 'htf', 'shu', 'mtf', 'divergence']],
     ['量價與其他', ['vol', 'vrvp', 'resonance', 'secondbuy', 'deduct', 'ma43m', 'chen', 'fib618']],
   ];
   const indOf = id => IND.find(x => x[0] === id);
@@ -521,6 +522,18 @@
           : `尚未BOS：前20高 ${F(pHi)}（距 ${pct((pHi / last - 1) * 100)}）、前20低 ${F(pLo)}（距 ${pct((pLo / last - 1) * 100)}），區間內不預設立場`;
         const struct = labs.slice(-4).map(s => s.lab).join('→') || '資料不足';
         notes.push(`PA價格行為（做什麼用：看高低點墊高/降低（HH/HL偏多結構、LH/LL偏空結構）與突破前20高低的BOS確認；看多久：${tfName}結構、約數天到數週；目前最近結構 ${struct}，${bos}；對後續影響：HH+HL且BOS向上，拉回守HL較健康；LH+LL且BOS向下，反彈先當壓力。回測分級△普通：台指日K BOS破前20日高20日兩段贏基準（+1.97%/+3.16%），與SNR突破檢核同源不重複加分；✗不行用法：掃高回收做空兩段皆虧（-1.26%/-3.58%），掃盤標記只當假突破警示、不要逆勢做空）。`); } }
+    if (c.on.divergence) { if (!on('divergence')) notes.push(`背離提示：${lackTxt(avail(key, 'divergence'))}。`);
+      else if (!window.__txoDivergence) notes.push('背離提示：計算模組載入中，稍後自動出現。');
+      else { const res = window.__txoDivergence.analyzeBars(bars);
+        if (!res) notes.push('背離提示：資料不足（需至少70根），不硬算。');
+        else { const evs = [];
+          for (const r of res) {
+            for (const e of r.top.events) evs.push({ i: e.i, p: bars[e.i].h, col: '#ff9100', txt: `${r.label}頂背離${e.confirmDate ? '（' + e.confirmDate + '收盤轉弱確認）' : '形成中待確認'}`, label: '頂背離' + r.label });
+            for (const e of r.bottom.events) evs.push({ i: e.i, p: bars[e.i].l, col: '#35d07f', txt: `${r.label}底背離（回測✗不行、不當抄底）`, label: '底背離✗' + r.label });
+          }
+          evs.sort((a, b) => a.i - b.i).slice(-12).forEach(m => markers.push(m));
+          const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠️成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
+          notes.push(`背離提示（做什麼用：價格創高但KD-K/RSI14/MACD柱沒跟上＝漲勢力竭警示，底背離反之；看多久：${tfName}，KD/RSI看60根新高、MACD柱看20根新高，成立後看後20根；目前${res.map(line).join('、')}；對後續影響：頂背離成立先不追高/減碼、不要做空——台指日K回測（選參2019–2023/驗證2024–2026，基準20日+2.56%）KD-K超額+0.89%(n22)、MACD柱+0.34%(n23)、RSI14+0.26%(n20)，分級△普通、頂背離後平均仍漲只是漲得少；底背離全不行/樣本不足（超額-1.00%~-7.59%）✗不當抄底；MACD線/ROC/威廉/量比/SNR/OBV背離✗不採用。規格：創W日新高＋指標落後前高≥近250日全距5%＋3日內收盤轉弱確認${c.tf === 'D' ? '' : '；回測只驗證日K，' + tfName + '背離未驗證、只當觀察'}。預設關、各指數各自保存、不進燈號）。`); } } }
     if (c.on.mtf) { if (!on('mtf')) notes.push(`多週期判讀：${lackTxt(avail(key, 'mtf'))}。`);
       else { const dirOf = tf => { const b = groupBars(daily, tf), cl = b.map(x => x.c), m20 = lastOf(sma(cl, 20)), m60 = lastOf(sma(cl, 60));
           const k = lastOf(kd(b)), m = macd(cl)[cl.length - 1];
