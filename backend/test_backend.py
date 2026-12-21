@@ -632,3 +632,29 @@ class TestCorsOrigins(unittest.TestCase):
                                             "Access-Control-Request-Private-Network": "true"})
         with urllib.request.urlopen(r, timeout=5) as resp:
             self.assertEqual(resp.headers.get("Access-Control-Allow-Private-Network"), "true")
+
+
+class TestRealtime7(unittest.TestCase):
+    def test_match_overseas_symbols(self):
+        from capital_adapter import match_overseas_symbols, overseas_key_for_symbol
+        rows = ["SGX,新加坡,TWN0000,富時台灣", "HKEX,港交所,MTW0000,摩台",
+                "ICE,洲際,DX0000,美元指數", "FX,匯率,SUSDTWD,美元台幣", "##,##,##,##"]
+        m = match_overseas_symbols(rows)
+        self.assertEqual(m["ftse"]["symbol"], "SGX,TWN0000")
+        self.assertEqual(m["msci"]["symbol"], "HKEX,MTW0000")
+        self.assertFalse(m["msci"]["different"])
+        self.assertEqual(m["usdtwd"]["symbol"], "FX,SUSDTWD")
+        self.assertEqual(overseas_key_for_symbol("ICE,DX0000", m), "dxy")
+        m2 = match_overseas_symbols(["EUREX,歐洲,FMTW0000,摩根台灣NTR"])
+        self.assertTrue(m2["msci"]["different"])
+
+    def test_indices_live_and_delayed(self):
+        be = srv.Backend(srv.load_config(None))
+        be.store.put("TSEA", {"price": 39000, "ref": 38437})
+        out = be.indices()
+        self.assertTrue(out["items"]["taiex"]["live"])
+        self.assertEqual(out["items"]["taiex"]["source"], "群益即時")
+        self.assertFalse(out["items"]["ftse"]["live"])
+        self.assertEqual(out["items"]["ftse"]["source"], "延遲")
+        self.assertIn("TSEA", be.live_codes())
+        self.assertIn("OTCA", be.live_codes())

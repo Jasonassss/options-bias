@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-cors-reconnect"
+BACKEND_BUILD = "2026-12-21-realtime7"
 import json
 import os
 import re
@@ -31,8 +31,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from capital_adapter import (CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
-                             chain_root, merge_live_chain, option_code)
+from capital_adapter import (DOMESTIC_INDEX_CODES, CapitalAdapter, MockAdapter,  # noqa: E402
+                             QuoteStore, chain_root, merge_live_chain, option_code)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
@@ -127,7 +127,37 @@ class Backend:
                for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
-                self.cfg.get("tmf_code", "TM0000")] + list(opt)
+                self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES + list(opt)
+
+    def indices(self):
+        """七項指數即時價：有群益報價標 live，拿不到 live=False 前端標延遲。"""
+        spec = [("taiex", "加權指數", "TSEA"), ("tx", "台指期", self.cfg["tx_code"]),
+                ("ftse", "富台指", "OS:ftse"), ("msci", "摩台指", "OS:msci"),
+                ("tpex", "櫃買指數", "OTCA"), ("dxy", "美元指數", "OS:dxy"),
+                ("usdtwd", "美元/台幣", "OS:usdtwd")]
+        invalid = set(self.store.status.get("invalid_codes") or [])
+        diag = self.store.status.get("diag") or {}
+        items = {}
+        for key, label, code in spec:
+            q = self.store.get(code) or {}
+            price, ref = q.get("price"), q.get("ref")
+            item = {"label": label, "code": code, "live": price is not None,
+                    "price": price, "ref": ref, "updated": q.get("updated"),
+                    "source": "群益即時" if price is not None else "延遲"}
+            if price is not None and ref:
+                item["chg"] = round(price - ref, 3)
+                item["pct"] = round((price - ref) / ref * 100, 2)
+            if code in invalid:
+                item["note"] = "群益代碼驗證不過（證券行情可能未簽 API 同意書），顯示延遲"
+            sym = (diag.get("overseas_symbols") or {}).get(key) or {}
+            if sym.get("different"):
+                item["note"] = "Eurex 摩根台灣 NTR，與港交所摩台水準不同"
+            elif price is None and diag.get("overseas_error") and code.startswith("OS:"):
+                item["note"] = "海外連線未就緒，顯示延遲"
+            items[key] = item
+        return {"items": items, "demo": self.cfg.get("mode") == "mock",
+                "backend_status": dict(self.store.status),
+                "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
 
     def _start_chip_alert_thread(self):
         """後端盤中監控籌碼條件：頁面沒開也跳 Windows 通知＋聲音。"""
@@ -282,6 +312,8 @@ def make_handler(backend):
                                    "last": backend.chip_alerts.last,
                                    "note": "後端監控，頁面沒開也跳 Windows 通知＋聲音；"
                                            "電腦關機/後端沒開就不會響，手機推播目前做不到"})
+            if path == "/api/indices":
+                return self._json(backend.indices())
             if path == "/api/quote":
                 return self._json({"quotes": backend.store.snapshot(),
                                    "status": backend.store.status})
