@@ -127,8 +127,13 @@ class Backend:
             while True:
                 try:
                     os.makedirs(os.path.dirname(path), exist_ok=True)
+                    ks = self.store.kline_snapshot()
                     payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
-                               "indices": self.indices()}
+                               "indices": self.indices(),
+                               "klines": {k: {kind: {"bars": len(v[kind]["bars"]),
+                                                      "error": v[kind].get("error", "")}
+                                              for kind in ("daily", "minute")}
+                                          for k, v in ks.items()}}
                     tmp = path + ".tmp"
                     with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(payload, f, ensure_ascii=False, indent=1,
