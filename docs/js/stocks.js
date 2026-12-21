@@ -1,6 +1,6 @@
 /* ⑥ 個股：族群熱力圖、今日漲什麼族群、個股排行、強勢股（盤後資料 data/stocks.json） */
 const Stocks = (() => {
-  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set();
+  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set(), txDaily = null, txLoading = false;
   const RANKN = { gainers: '漲幅榜', losers: '跌幅榜', value: '成交金額榜', volume: '成交量榜' };
   async function load() {
     if (D || loading) return;
@@ -8,6 +8,10 @@ const Stocks = (() => {
     try { D = await getJSON('data/stocks.json?t=' + Math.floor(Date.now() / 600000), 8000) }
     catch (e) { D = { err: true } }
     loading = false;
+    if (!txDaily && !txLoading) { txLoading = true; // 中華電E型量價判讀用：台指期日K當大盤代理算3日漲跌
+      getJSON('data/kline_d.json?t=' + Math.floor(Date.now() / 600000), 8000)
+        .then(d => { txDaily = d; if (S.route === 'stocks') renderAll(true); })
+        .catch(() => { txLoading = false; }); }
     if (S.route === 'stocks') renderAll(true);
     pollLive();
   }
@@ -141,6 +145,51 @@ const Stocks = (() => {
   // 即時價走後端 /api/heatmap watch（每20秒，backend強制併入自選代碼，掉出族群top20也不消失）；
   // 後端未連上/該檔無即時價時顯示盤後價並標資料日。名稱寫死（證交所簡稱「中華電」顯示為中華電信）。
   const SELF_WATCH = [{ code: '2330', name: '台積電' }, { code: '2412', name: '中華電信' }];
+  // 中華電量價E型觀察（2026-12-22研究結論，待驗證？）：單日量價不同向回測無預測力，
+  // 只有E型「大盤跌段中2412連3日量比≥1.5＋3日價不跌＋大盤3日跌」值得保留觀察
+  // （n=5、20日+6.35%勝80%，樣本小、事後挑選；這次觀察真有發生但只領先第一隻腳）。
+  // 量比=當日量/前20日均量，資料用watch_hist+盤後量；需23日歷史，算不出標資料累積中。
+  // 大盤用台指期日K（kline_d.json）3日漲跌代理。觸發只當恐慌可能近尾聲、留意止跌確認，
+  // 非買訊、不進燈號。每日狀態存txo.chtlog供08:35結算觸發後5/20日。
+  function chtEState(r, isLive) {
+    const hist = D.watch_hist || {};
+    const series = Object.keys(hist).sort().filter(d => hist[d]['2412'])
+      .map(d => ({ d, c: hist[d]['2412'][0], vol: hist[d]['2412'][2] }));
+    if (!series.length || series[series.length - 1].d < D.date) series.push({ d: D.date, c: r[4], vol: r[7] });
+    else series[series.length - 1] = { d: D.date, c: r[4], vol: r[7] }; // 今日用最新價量覆寫
+    const N = series.length;
+    let tx3 = null;
+    if (txDaily?.d?.length) { let i = txDaily.d.length - 1;
+      while (i > 0 && txDaily.d[i] > D.date) i--;
+      if (i >= 3) tx3 = (txDaily.c[i] / txDaily.c[i - 3] - 1) * 100; }
+    const price3 = N >= 4 ? (series[N - 1].c / series[N - 4].c - 1) * 100 : null;
+    let ratios = null;
+    if (N >= 23) ratios = [N - 3, N - 2, N - 1].map(idx => {
+      const prior = series.slice(idx - 20, idx).map(x => x.vol).filter(v => v > 0);
+      return prior.length >= 20 ? series[idx].vol / (prior.reduce((a, v) => a + v, 0) / 20) : null;
+    });
+    const ready = ratios && ratios.every(v => v != null) && price3 != null && tx3 != null;
+    let state, met = null;
+    if (!ready) state = 'accumulating';
+    else { met = (ratios.every(v => v >= 1.5) ? 1 : 0) + (price3 >= 0 ? 1 : 0) + (tx3 < 0 ? 1 : 0);
+      state = met === 3 ? 'triggered' : met === 2 ? 'near' : 'none'; }
+    try { const log = JSON.parse(localStorage.getItem('txo.chtlog') || '[]').filter(x => x.date !== D.date);
+      log.push({ date: D.date, close: r[4], vol: r[7], ratios: ratios?.map(v => v != null ? +v.toFixed(2) : null),
+        price3: price3 != null ? +price3.toFixed(2) : null, tx3: tx3 != null ? +tx3.toFixed(2) : null, met, state, histDays: N });
+      localStorage.setItem('txo.chtlog', JSON.stringify(log.slice(-240))); } catch (e) {}
+    const chk = (label, cond, val) => `${cond ? '✅' : '❌'}${label}${val ? '（' + val + '）' : ''}`;
+    if (!ready) return `<p><b>量價狀態（E型觀察・待驗證？）：資料累積中</b>（中華電歷史量已累積 ${N} 日，需 23 日才能算連3日量比≥1.5；大盤3日${tx3 != null ? ' ' + s(tx3, 2) + '%（台指期代理）' : '資料載入中'}，中華電3日價${price3 != null ? ' ' + s(price3, 2) + '%' : '累積中'}）。單日量價不同向回測無預測力，不要單看一天；E型湊齊才留意，非買訊、不進燈號。</p>`;
+    const head = state === 'triggered' ? '<b style="color:#ffd740">⚠️ E型觸發</b>'
+      : state === 'near' ? '<b>接近E型（還差1項）</b>' : '<b>未觸發E型</b>';
+    const verdict = state === 'triggered'
+      ? '白話：大盤跌、中華電卻連3日放量且價格不跌，恐慌可能近尾聲，留意止跌確認（台指站回關鍵價/量價轉強）；樣本只有n=5、事後挑選，非買訊、不進燈號、不要單靠它抄底。'
+      : state === 'near' ? '白話：條件快湊齊了，先留意不要急著下結論；三項全到才算E型觸發，非買訊、不進燈號。'
+      : '白話：條件沒湊齊，單日量價不同向回測無預測力（這次觀察也只領先第一隻腳），不要單看中華電一天量價猜大盤見底。';
+    return `<p><b>量價狀態（E型觀察・待驗證？）：</b>${head}${isLive ? '（盤中暫算、收盤才定版）' : ''}<br>`
+      + `${chk('連3日量比≥1.5', ratios.every(v => v >= 1.5), ratios.map(v => v.toFixed(2)).join('/'))}・`
+      + `${chk('3日價不跌', price3 >= 0, s(price3, 2) + '%')}・`
+      + `${chk('大盤3日跌', tx3 < 0, '台指期' + s(tx3, 2) + '%')}<br>${verdict}</p>`;
+  }
   function selfWatchCard() {
     const watch = {};
     (D.watch || []).forEach(r => watch[r[0]] = r);
@@ -166,7 +215,7 @@ const Stocks = (() => {
 <div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
 <p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${s(r[5], 2)}%</b>
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
-<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p></div>`;
+<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${cfg.code === '2412' ? chtEState(r, isLive) : ''}</div>`;
     }).join('');
     return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${D.live ? '即時價每20秒更新' : '盤後價標日期，後端連上自動切即時'}</small></h2>
 <div class="sigs">${rows}</div>
