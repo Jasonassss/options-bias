@@ -735,7 +735,7 @@ class CapitalAdapter:
                     cur = state.get("kcurrent")
                     if cur:
                         idle = time.time() - max(state["klast_row"], state["kstarted"])
-                        if (state["krows"] and idle > 4) or time.time() - state["kstarted"] > 60:
+                        if (state["krows"] and idle > 4) or time.time() - state["kstarted"] > 30:
                             bars = dedupe_bars(state["krows"])
                             store.set_kline(cur["key"], cur["kind"], bars,
                                             source=f"群益海外歷史K（{cur['code']}）",
@@ -763,9 +763,9 @@ class CapitalAdapter:
                                 job["to"].strftime("%Y/%m/%d"))
                     tries = []
                     # 真機簽名：(code, type, from字串, to字串, sMinuteNumber整數)
-                    for args in ((job["code"], job["type"], fs, ts, 1),
-                                 (job["code"], job["type"], fsl, tsl, 1),
-                                 (job["code"], job["type"], fs, ts, 0)):
+                    for args in ((job["code"], job["type"], fsl, tsl, 1),
+                                 (job["code"], job["type"], fs, ts, 1),
+                                 (job["code"], job["type"], fsl, tsl, 0)):
                         try:
                             rc = fn(*args)
                             rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
