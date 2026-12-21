@@ -22,7 +22,10 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-heatmap-live"
+BACKEND_BUILD = "2026-12-22-watch-divergence"
+# 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
+# heatmap() 強制併入這些代碼抓即時價，掉出族群 top20 也不消失。
+WATCH_CODES = ("2330", "2317", "2454", "2308", "2412")
 import json
 import os
 import re
@@ -191,6 +194,12 @@ class Backend:
         for sec in base["sectors"]:
             for r in sec.get("top", []):
                 meta[r[0]] = r
+        # 自選/觀察代碼強制併入：先用盤後 watch 補 meta（2412 不在族群top20時靠這裡），
+        # 連盤後 watch 都還沒有（舊 stocks.json）時用寫死名稱/產業別，照樣抓即時價。
+        for r in base.get("watch", []):
+            meta.setdefault(r[0], r)
+        for code, name, ind in (("2330", "台積電", "半導體"), ("2412", "中華電信", "通信網路")):
+            meta.setdefault(code, [code, name, "上市", ind, 0, 0, 0, 0])
         quotes = {}
         codes = list(meta)
         for i in range(0, len(codes), 100):
@@ -253,7 +262,9 @@ class Backend:
             "strong": {"limit_up": sorted([r for r in rows if r[5] >= 9.4], key=lambda r: -r[6]),
                        "near_limit": sorted([r for r in rows if 7 <= r[5] < 9.4], key=lambda r: -r[6]),
                        "limit_down": sorted([r for r in rows if r[5] <= -9.4], key=lambda r: -r[6])},
-            "watch": [uniq[c] for c in ("2317", "2330", "2454", "2308") if c in uniq],
+            # watch 直接用 meta+即時價組（不靠族群top20的 uniq），自選掉出top20也不消失；
+            # 抓不到即時價的代碼不放，前端會保留盤後價並標日期。
+            "watch": [row(meta[c]) for c in WATCH_CODES if c in quotes and c in meta],
         }
         self._heatmap_cache = (_time.time(), out)
         return out
