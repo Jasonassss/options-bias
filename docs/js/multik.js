@@ -77,7 +77,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
 .multik-note,.multik-legend{overflow-wrap:anywhere}
 .multik-zoom input[type=range]{flex:1 1 120px;min-width:0}
 .multik-zoom .mz-val{white-space:normal;overflow-wrap:anywhere}
-@media(max-width:560px){body .multik-ta{grid-template-columns:repeat(2,minmax(0,1fr))}.multik-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}`;
+@media(max-width:560px){body .multik-ta{grid-template-columns:repeat(2,minmax(0,1fr))}.multik-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.mk-cross-info{min-height:46px;font-size:13.5px;line-height:1.6;background:#241a1c;border:1px solid var(--line,#4a3a3a);border-radius:8px;padding:6px 10px;margin:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.multik-chart svg.mk-main-svg{touch-action:pan-y;cursor:crosshair}`;
   document.head.appendChild(style);
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
@@ -145,7 +147,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     ['Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）', ['vegas', 'fibo', 'fibozone', 'pa']],
     ['型態與通道', ['cloud', 'pagoda', 'bb', 'channel', 'levels', 'srzones', 'trend', 'pattern', 'candle', 'gaps', 'hsWatch', 'retrace', 'adam', 'elliott']],
     ['時間窗', ['fibwin', 'lucas']],
-    ['副圖與動能', ['kd', 'macd', 'htf', 'shu', 'mtf', 'divergence']],
+    ['下方指標區與動能', ['kd', 'macd', 'htf', 'shu', 'mtf', 'divergence']],
     ['量價與其他', ['vol', 'vrvp', 'resonance', 'secondbuy', 'deduct', 'ma43m', 'chen', 'fib618']],
   ];
   const indOf = id => IND.find(x => x[0] === id);
@@ -323,7 +325,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           if ((b.h - Math.max(b.o, b.c)) > body * 2 && (Math.min(b.o, b.c) - b.l) < body) return '射擊之星（上影長）';
           if (body / rng > .8) return b.c >= b.o ? '長紅K' : '長黑K'; return null; };
         for (let i = Math.max(1, N - 60); i < N; i++) { const nm = name(i); if (nm) markers.push({ i, p: bars[i].c >= bars[i].o ? bars[i].l : bars[i].h, col: '#ffb300', txt: nm }); }
-        notes.push(`K棒型態：最新一根${name(N - 1) ? '是「' + name(N - 1) + '」' : '無明顯型態'}，型態需隔日確認、單根沒有明顯預測力（主圖回測），當拉鋸痕跡看。`); } }
+        notes.push(`K棒型態：最新一根${name(N - 1) ? '是「' + name(N - 1) + '」' : '無明顯型態'}，型態需隔日確認、單根沒有明顯預測力（回測），當拉鋸痕跡看。`); } }
     if (c.on.gaps) { if (!on('gaps')) notes.push(`缺口：${lackTxt(avail(key, 'gaps'))}。`);
       else { const open = [];
         for (let i = 1; i < N; i++) { const p = bars[i - 1], b = bars[i];
@@ -554,6 +556,91 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     return { bars, lines, hlines, zones, markers, vlines, notes, subs, fut: Math.min(fut, 40) };
   }
 
+  // 十字線（2026-12-22 使用者要求）：8指數詳情圖滑鼠移動/手指橫拖吸附單根K棒讀值；
+  // touch-action:pan-y＝縱移捲頁、橫移看K，不跟拉條/捲動打架；放開/移開恢復最新一根。
+  const crossState = {};
+  function crossInfo(st, i) {
+    const b = st.k[i], gi = st.off + i, prev = st.all[gi - 1];
+    const chg = prev ? b.c - prev.c : b.c - b.o, pctv = prev && prev.c ? chg / prev.c * 100 : 0;
+    const cls = chg >= 0 ? 'r' : 'g';
+    const lineTxt = st.lines.map(l => { const v = l.arr[gi];
+      return v == null || !isFinite(v) ? '' : `<span style="color:${l.col}">${l.label} ${fmt(v, st.dec)}</span>`; }).filter(Boolean).join('　');
+    const subTxt = st.subs.filter(x => !x.volBars && x.seg).map(x => {
+      const seg = x.raw ? x.seg : x.seg.slice(st.off, st.off + st.showN);
+      const v = seg[i]; if (!v) return '';
+      return x.series.map(([f, col]) => v[f] == null ? '' : `<span style="color:${col}">${x.label} ${v[f].toFixed(1)}</span>`).join('　');
+    }).filter(Boolean).join('　');
+    return `<b>${b.d}</b>　開 ${fmt(b.o, st.dec)}　高 ${fmt(b.h, st.dec)}　低 ${fmt(b.l, st.dec)}　收 <b class="${cls}">${fmt(b.c, st.dec)}（${chg >= 0 ? '+' : ''}${fmt(chg, st.dec)}／${pctv >= 0 ? '+' : ''}${pctv.toFixed(2)}%）</b>`
+      + (b.v ? `　量 ${fmt(b.v, 0)}` : '')
+      + (lineTxt ? `<br>${lineTxt}` : '') + (subTxt ? `<br>${subTxt}` : '');
+  }
+  function bindCrosshair() {
+    if (window.__mkCrossBound) return; window.__mkCrossBound = true;
+    let touch = null;
+    const locate = e => {
+      const svg = e.target.closest?.('svg.mk-main-svg'); if (!svg) return null;
+      const st = crossState[svg.dataset.mkCross]; if (!st) return null;
+      const r = svg.getBoundingClientRect(); if (!r.width) return null;
+      const vx = (e.clientX - r.left) / r.width * st.W, vy = (e.clientY - r.top) / r.height * st.H;
+      const i = Math.max(0, Math.min(st.showN - 1, Math.floor(vx / ((st.W - st.padR) / st.slots))));
+      return { svg, st, i, vy };
+    };
+    const show = e => {
+      const L = locate(e); if (!L) return;
+      const { svg, st, i, vy } = L;
+      const g = svg.querySelector('.mk-cross'); if (!g) return;
+      const x = (i + .5) * (st.W - st.padR) / st.slots;
+      const yv = Math.max(st.padT, Math.min(st.H - st.padB, vy));
+      const price = st.hi - (yv - st.padT) / (st.H - st.padT - st.padB) * (st.hi - st.lo);
+      g.removeAttribute('hidden');
+      const set = (sel, attrs) => { const el = g.querySelector(sel);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); };
+      set('.mk-cv', { x1: x, x2: x });
+      set('.mk-ch', { y1: yv, y2: yv });
+      set('.mk-cdot', { cx: x, cy: st.padT + (st.hi - st.k[i].c) / ((st.hi - st.lo) || 1) * (st.H - st.padT - st.padB) });
+      set('.mk-ctag', { y: yv - 10 });
+      set('.mk-cprice', { y: yv + 4 });
+      g.querySelector('.mk-cprice').textContent = fmt(price, st.dec);
+      const info = svg.closest('.multik-chart')?.querySelector('[data-mk-cross-info]');
+      if (info) { const h = crossInfo(st, i); if (info.innerHTML !== h) info.innerHTML = h; }
+    };
+    const hide = svg => {
+      const st = crossState[svg?.dataset.mkCross]; if (!st) return;
+      svg.querySelector('.mk-cross')?.setAttribute('hidden', '');
+      const info = svg.closest('.multik-chart')?.querySelector('[data-mk-cross-info]');
+      if (info) info.innerHTML = st.latestHtml;
+    };
+    document.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') { show(e); return; }
+      if (!touch || e.pointerId !== touch.id) return;
+      const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
+      if (!touch.active) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { touch = null; return; } // 縱移＝捲頁，不啟動十字線
+        if (Math.abs(dx) < 6) return;
+        touch.active = true;
+        try { touch.svg.setPointerCapture(e.pointerId) } catch (err) {}
+      }
+      e.preventDefault(); show(e);
+    }, { passive: false });
+    document.addEventListener('pointerdown', e => {
+      const svg = e.target.closest?.('svg.mk-main-svg'); if (!svg) return;
+      if (e.pointerType === 'mouse') { show(e); return; }
+      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, active: false };
+      show(e); // 點按先顯示該根，橫拖跟著換，放開恢復最新
+    });
+    const end = e => {
+      if (e.pointerType === 'mouse') return;
+      if (touch && e.pointerId === touch.id) { hide(touch.svg); touch = null; }
+    };
+    document.addEventListener('pointerup', end);
+    document.addEventListener('pointercancel', end);
+    document.addEventListener('pointerout', e => {
+      if (e.pointerType !== 'mouse') return;
+      const svg = e.target.closest?.('svg.mk-main-svg');
+      if (svg && !svg.contains(e.relatedTarget)) hide(svg);
+    });
+  }
+
   function chart(key, barsIn, detail = false) {
     const c = cfg(key);
     if (!detail) { // 列表小圖：只畫基本均線/布林/KD/MACD，不擠
@@ -575,7 +662,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     for (const v of cand) if (v != null && isFinite(v) && v > lo - span0 * .45 && v < hi + span0 * .45) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
     const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
     const bw = Math.max(1, (W - padR) / slots * .65);
-    let g = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖">`;
+    let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
     for (const v of [hi, (hi + lo) / 2, lo])
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/><text x="${W - padR + 4}" y="${Y(v) + 4}" font-size="13" fill="#cbb">${fmt(v, dec)}</text>`;
     A.zones.forEach(z => { const y1 = Y(Math.min(z.hi, hi)), y2 = Y(Math.max(z.lo, lo));
@@ -595,7 +682,13 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${X(i)}" y="${Y(m.p) - 6}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
+    g += `<g class="mk-cross" hidden pointer-events="none"><line class="mk-cv" y1="${padT}" y2="${H - padB}" stroke="#ffffff88" stroke-dasharray="4 3"/><line class="mk-ch" x1="0" x2="${W - padR}" stroke="#ffffff55" stroke-dasharray="4 3"/><circle class="mk-cdot" r="4" fill="none" stroke="#f5c518" stroke-width="2"/><rect class="mk-ctag" x="${W - padR + 1}" width="${padR - 2}" height="20" rx="3" fill="#f5c518"/><text class="mk-cprice" x="${W - padR + 4}" font-size="13" font-weight="800" fill="#1a1300"></text></g>`;
     g += `<text x="0" y="${H - 4}" font-size="12" fill="#cbb">${k[0].d.slice(2)}</text><text x="${X(showN - 1)}" y="${H - 4}" font-size="12" fill="#cbb" text-anchor="end">${k[k.length - 1].d.slice(2)}${fut ? ' →未來投影' : ''}</text></svg>`;
+    crossState[key] = { k, all, off, showN, slots, W, H, padR, padT, padB, hi, lo, dec, lines: A.lines, subs: A.subs };
+    crossState[key].latestHtml = crossInfo(crossState[key], showN - 1)
+      + '<br><span class="multik-sub">十字線：滑鼠移上圖、或手指在圖上橫拖，看單根K棒；放開/移開恢復最新。</span>';
+    g = `<div class="mk-cross-info" data-mk-cross-info>${crossState[key].latestHtml}</div>` + g;
+    bindCrosshair();
     if (legend) g += `<div class="multik-legend">${legend}</div>`;
     for (const s of A.subs) {
       if (s.volBars) { const vb = k.some(b => b.v > 0) ? k : s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
@@ -640,7 +733,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       return parts.join('；') + '。';
     }
     const A = analyze(key);
-    if (!A.notes.length) return '尚未開啟任何指標：在上方開關區點選（均線／型態／時間窗／副圖／量價），這裡會逐項白話判讀；資料不足的項目會標明需幾根、目前幾根。';
+    if (!A.notes.length) return '尚未開啟任何指標：在上方開關區點選（均線／型態／時間窗／下方指標區／量價），這裡會逐項白話判讀；資料不足的項目會標明需幾根、目前幾根。';
     return A.notes.map(n => `<div class="multik-note">• ${n}</div>`).join('')
       + '<div class="multik-note" style="opacity:.75">以上是狀態判讀、不是買賣建議，也不改法人選擇權燈號。代理版指標（溫度計/618/飛鳥/HTF）原公式未公開，已標明。</div>';
   }
@@ -677,7 +770,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       `<div class="multik-group"><span class="multik-gname">${gname}</span><div class="multik-ta">`
       + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
-    return `<div class="multik-settings" role="group" aria-label="指標設定（與台指期主圖同一套）">
+    return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
@@ -974,7 +1067,7 @@ ${groups}
         + row('taiex', '加權指數', 'multik-taiex')
         + `<button type="button" data-mk-open="tx"><span>台指期 ▸<small data-mk-badge="tx">${badge('tx')}</small></span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
         + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
-        + '<span class="multik-nav-note">點任一項進詳情頁看大圖、開關全部指標（與台指期主圖同一套：週期／均線／型態／通道／時間窗／量價等；資料不足會標需幾根）</span>';
+        + '<span class="multik-nav-note">點任一項進去就是該指數的主圖、開關全部指標（每張主圖同一套：週期／均線／型態／通道／時間窗／量價等；資料不足會標需幾根）</span>';
       const pg = document.getElementById('pg');
       if (pg) pg.prepend(nav); else main.before(nav);
     }
