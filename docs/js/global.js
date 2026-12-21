@@ -54,7 +54,7 @@ const Global = (() => {
   function vixBanner(label, v, lv) {
     if (!v?.ok && !lv) return '';
     const head = lv
-      ? `${label} <b>${n(lv.value, 2)}</b>（${lv.approx ? '自算近似・TXO 價平 IV，非官方 VIX' : esc(lv.source)} ${esc(lv.at)}${lv.stale ? '・⚠ 已停滯' : ''}`
+      ? `${label} <b>${n(lv.value, 2)}</b>（${lv.approx ? '自算近似・週選價平 IV（到期近、數值偏高，不可直接比官方 VIX）' : esc(lv.source)} ${esc(lv.at)}${lv.stale ? '・⚠ 已停滯' : ''}`
         + `${lv.chg != null ? `，${s(lv.chg, 2)}／${s(lv.chg_pct, 1)}%` : ''}；官方收盤 ${esc(v?.date || '')} ${n(v?.value, 2)}）`
         + (v?.ok ? `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位（官方日線）` : '')
       : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
@@ -85,7 +85,7 @@ const Global = (() => {
   function vixCard(label, v, plain, lv) {
     if (!v?.ok) return `<section class="sec"><h2>${label}</h2><p class="muted">資料暫缺（來源未提供或抓取失敗），不顯示假數字。</p></section>`;
     return `<section class="sec"><h2>${label} <span class="${(lv?.chg ?? v.chg) > 0 ? 'warn' : 'g'}">${n(lv?.value ?? v.value, 2)}</span>
-      <small class="muted">${lv ? `${lv.approx ? '自算近似（TXO 價平 IV，非官方）' : esc(lv.source)} ${esc(lv.at)}${lv.chg != null ? `・${s(lv.chg, 2)}（${s(lv.chg_pct, 1)}%）` : ''}；官方收盤 ${esc(v.date)} ${n(v.value, 2)}` : `官方收盤 ${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）`}</small></h2>
+      <small class="muted">${lv ? `${lv.approx ? '自算近似（週選價平 IV，到期近偏高、非官方）' : esc(lv.source)} ${esc(lv.at)}${lv.chg != null ? `・${s(lv.chg, 2)}（${s(lv.chg_pct, 1)}%）` : ''}；官方收盤 ${esc(v.date)} ${n(v.value, 2)}` : `官方收盤 ${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）`}</small></h2>
 ${vixBanner(label, v, lv)}
 <div class="lvgrid">
   <div class="lv ${v.signal?.kind?.startsWith('bottom') ? 'sup' : v.signal ? 'res' : 'neck'}">
