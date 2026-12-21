@@ -33,6 +33,12 @@
 .multik-ta button{min-height:36px;padding:4px 9px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}
 .multik-ta button.on{background:#3a3216;border-color:#8a6d1f;color:var(--yel,#f5c518)}
 .multik-read{font-size:13px;line-height:1.6;margin:6px 0 2px}
+.multik-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 0}
+.multik-nav button{height:40px;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13.5px;font-weight:700;white-space:nowrap}
+.multik-nav-note{grid-column:1/-1;font-size:12.5px;color:var(--muted,#9a8f8f)}
+.multik-detail-btn,.multik-back-btn{width:100%;height:42px;border-radius:8px;border:1px solid #8a6d1f;background:#3a3216;color:var(--yel,#f5c518);font-size:14px;font-weight:700;margin:6px 0}
+.multik-back-btn{margin:10px 0 0}
+#multik-detail .multik-chart svg{width:100%;height:auto}
 @media(max-width:1100px){.multik-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:640px){.multik-top{gap:6px}.multik-top>.sec{padding:7px}}
 @media(max-width:420px){.multik-grid{gap:6px}.multik-grid>.sec{padding:7px}.multik-last{font-size:18px}}`;
@@ -176,16 +182,71 @@
     const cls = it.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
     const chgTxt = it.pct == null ? '' :
       ` <span class="${cls}">${it.chg >= 0 ? '+' : ''}${fmt(it.chg, dec)}（${it.pct >= 0 ? '+' : ''}${it.pct}%）</span>`;
+    // 列表頁簡潔版：價格+圖+判讀，技術分析開關進詳情頁再開
     return `<section class="sec multik-card" id="multik-${key}"><h2>${it.label} K 線圖</h2>`
+      + `<div class="multik-last ${cls}">${fmt(it.last, dec)}${chgTxt}</div>`
+      + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
+      + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
+      + `<button type="button" class="multik-detail-btn" data-mk-open="${key}">點進去看詳情・技術分析 ▸</button>`
+      + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
+  }
+
+  // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
+  function detailHtml(key) {
+    const it = data.items[key], dec = decOf(key);
+    const cls = it.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
+    const chgTxt = it.pct == null ? '' :
+      ` <span class="${cls}">${it.chg >= 0 ? '+' : ''}${fmt(it.chg, dec)}（${it.pct >= 0 ? '+' : ''}${it.pct}%）</span>`;
+    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 7 張圖）</button>`
+      + `<section class="sec multik-card" id="multik-detail-card"><h2>${it.label} 詳情</h2>`
       + `<div class="multik-last ${cls}">${fmt(it.last, dec)}${chgTxt}</div>`
       + taBar(key)
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
+  function openDetail(key) {
+    let box = document.getElementById('multik-detail');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'multik-detail';
+      document.getElementById('multik-nav')?.before(box);
+    }
+    box.innerHTML = detailHtml(key);
+    box.hidden = false;
+    for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = true;
+    }
+    box.scrollIntoView({ block: 'start' });
+  }
+  function closeDetail() {
+    const box = document.getElementById('multik-detail');
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+    for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+      const el = document.getElementById(id);
+      if (el) el.hidden = false;
+    }
+    document.getElementById('multik-nav')?.scrollIntoView({ block: 'start' });
+  }
 
   // 開關點擊：只重畫該張圖，不動台指期主圖
   document.addEventListener('click', e => {
+    if (e.target.closest?.('[data-mk-back]')) { closeDetail(); return; }
+    const open = e.target.closest?.('[data-mk-open]');
+    if (open && data?.items[open.dataset.mkOpen]) { openDetail(open.dataset.mkOpen); return; }
+    const jump = e.target.closest?.('[data-mk-jump]');
+    if (jump) {
+      const id = jump.dataset.mkJump;
+      if (id.startsWith('multik-') && data?.items[id.slice(7)]) { openDetail(id.slice(7)); return; }
+      const el = document.getElementById(id);
+      if (el) {
+        if (el.classList.contains('is-collapsed'))
+          el.querySelector('.collapse-btn')?.click();
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
     const btn = e.target.closest?.('[data-mk-ta]');
     if (!btn || !data) return;
     const [key, what] = btn.dataset.mkTa.split(':');
@@ -195,17 +256,22 @@
       c.ma = c.ma.includes(p) ? c.ma.filter(x => x !== p) : [...c.ma, p].sort((a, b) => a - b);
     } else c[what] = !c[what];
     save();
-    const cardEl = document.getElementById('multik-' + key);
-    if (!cardEl || !data.items[key]) return;
-    cardEl.querySelector('.multik-ta').outerHTML = taBar(key);
-    cardEl.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || []);
+    if (!data.items[key]) return;
+    const detail = document.getElementById('multik-detail-card');
+    if (detail) {
+      detail.querySelector('.multik-ta').outerHTML = taBar(key);
+      detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || []);
+    }
+    const list = document.getElementById('multik-' + key);
+    if (list) list.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || []);
   });
 
   function inject() {
     const main = document.getElementById('kchart-main');
     if (!main) return;
     if (!data) { load(); return; }
-    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')) return;
+    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
+      && document.getElementById('multik-nav')) return;
     // 最上方兩欄：左加權指數、右台指期主圖
     if (main.parentElement?.id !== 'multik-top' && data.items.taiex) {
       const top = document.createElement('div');
@@ -222,6 +288,17 @@
       grid.innerHTML = '<h2>其他指數與匯率 K 線（日K）</h2>'
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
       (document.getElementById('multik-top') || main).after(grid);
+    }
+    // 七張圖快速跳轉列：上方兩張（加權/台指期）+ 下方五張，一眼看到全部都在
+    if (!document.getElementById('multik-nav')) {
+      const nav = document.createElement('div');
+      nav.className = 'multik-nav';
+      nav.id = 'multik-nav';
+      const btn = (label, id) => `<button type="button" data-mk-jump="${id}">${label}</button>`;
+      nav.innerHTML = btn('加權指數', 'multik-taiex') + btn('台指期', 'kchart-main')
+        + REST.filter(k => data.items[k]).map(k => btn(data.items[k].label, 'multik-' + k)).join('')
+        + '<span class="multik-nav-note">共 7 張圖：上方加權＋台指期，下方富台／摩台／櫃買／美元指數／美元台幣，點按鈕進詳情頁看大圖開技術分析</span>';
+      (document.getElementById('multik-top') || main).before(nav);
     }
   }
 
