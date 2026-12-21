@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-market-cache-watchk"
+BACKEND_BUILD = "2026-12-22-accesslog-connfix"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 # 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
@@ -102,6 +102,7 @@ class Backend:
             history_path=os.path.join(HERE, "data", "tail_history.json"),
             demo=cfg.get("mode") == "mock")
         self.store.listener = self.opflow.observe
+        self.access_log = []  # 最近連入紀錄（時間/來源IP/路徑/耗時），進 diag 遠端診斷手機有沒有連進來
         self.twvix_official = None  # {price, updated} 期交所MIS官方盤中值
         self.twvix_mis_status = "尚未抓取"
         self.twvix_minute = read_json(os.path.join(HERE, "data", "twvix_minute.json"),
@@ -154,6 +155,9 @@ class Backend:
                     payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
                                "bound_hosts": list(BOUND_HOSTS),
                                "bind_errors": dict(BIND_ERRORS),
+                               "cors_origins": self.cfg.get("cors_origins"),
+                               "token_required": bool(self.cfg.get("token")),
+                               "access_log": list(self.access_log[-30:]),
                                "indices": self.indices(),
                                "twvix_mis_status": self.twvix_mis_status,
                                "twvix_minute_bars": len(self.twvix_minute.get("bars", [])),
@@ -574,7 +578,16 @@ def make_handler(backend):
             super().__init__(*a, directory=DOCS, **kw)
 
         def log_message(self, fmt, *args):
-            sys.stderr.write("[backend] " + (fmt % args) + "\n")
+            msg = fmt % args
+            sys.stderr.write("[backend] " + msg + "\n")
+            try:
+                backend.access_log.append({
+                    "at": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                    "client": self.client_address[0],
+                    "req": msg[:160]})
+                del backend.access_log[:-60]
+            except Exception:  # noqa: BLE001
+                pass
 
         def _origin_ok(self):
             """沒帶 Origin（同源 GET、watchdog、Telegram 控制）或來源在白名單才放行。"""

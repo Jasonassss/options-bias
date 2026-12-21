@@ -5,7 +5,7 @@ const S = {
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
   cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
-  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false, chainFail: 0,
+  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false, chainFail: 0, beErr: '',
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
@@ -40,6 +40,22 @@ const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
 const apiBase = () => String(S.cfg.api || '').trim().replace(/\/$/, '');
+// 使用者電腦的 Tailscale 位址（已寫在 HANDOFF）：手機 localStorage 網址遺失/存錯（如 127.0.0.1）時自動探測備援，
+// 連上就自動存回設定，使用者不用手填。tailnet 位址只有自己帳號的裝置連得到，公開也連不進來。
+const TAILSCALE_API = 'http://100.68.142.113:8765';
+const backendCandidates = () => {
+  const out = [], cur = apiBase();
+  const localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname);
+  if (cur) out.push(cur);
+  if (!localPage && !out.includes(TAILSCALE_API)) out.push(TAILSCALE_API);
+  if (localPage && !out.includes('')) out.push('');
+  return out;
+};
+const beErrText = e => !e ? '' : e.name === 'AbortError' ? '逾時（後端沒回應）'
+  : /401/.test(e.message || '') ? '密碼不對（HTTP 401）'
+  : /403/.test(e.message || '') ? '來源被後端擋（HTTP 403）'
+  : /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? '連不上（網址錯／防火牆擋／瀏覽器擋 http）'
+  : (e.message || String(e));
 // 後端是否該打：有設定後端網址，或已證實同源後端（頁面由後端供出、/api 成功過）。
 // 無後端盤後模式（GitHub Pages）只低頻探測同源，失敗不算管線失敗、不每分鐘/每2秒打不存在的 API。
 const backendWanted = () => !!apiBase() || S.beOk;
@@ -188,14 +204,27 @@ ${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th>
   : '<p class="muted">目前沒有未平倉部位。</p>'}`;
 }
 
-async function fetchBackendChain(attempts = 2) {
+async function fetchBackendChain(attempts = 2, base = null) {
   let lastErr;
   for (let i = 0; i < attempts; i++) {
-    try { const c = norm(await getJSON(apiBase() + '/api/chain', 15000));
-      S.chainFail = 0; pipeOk('後端chain'); return c; }
-    catch (e) { lastErr = e; if (i + 1 < attempts) await new Promise(r => setTimeout(r, 1000)); }
+    try { const c = norm(await getJSON((base ?? apiBase()) + '/api/chain', 15000));
+      S.chainFail = 0; S.beErr = ''; pipeOk('後端chain'); return c; }
+    catch (e) { lastErr = e; S.beErr = beErrText(e); if (i + 1 < attempts) await new Promise(r => setTimeout(r, 1000)); }
   }
   throw lastErr;
+}
+// 依序探測候選後端網址（設定值→Tailscale備援）：health 先行（快），通了自動存回設定
+async function probeBackendChain() {
+  let lastErr;
+  for (const base of backendCandidates()) {
+    try {
+      await getJSON(base + '/api/health', 6000);
+      const c = await fetchBackendChain(1, base);
+      if (base && base !== apiBase()) { S.cfg.api = base; save('txo.cfg', JSON.stringify(S.cfg)); }
+      return c;
+    } catch (e) { lastErr = e; S.beErr = beErrText(e); }
+  }
+  throw lastErr || new Error('無後端候選網址');
 }
 async function connect() {
   // 先用盤後 chain 立即渲染（不等後端/market串行逾時造成整頁空白），後端成功再升級即時
@@ -209,7 +238,7 @@ async function connect() {
   })();
   const marketP = loadMarket().then(() => { if (rendered) renderAll(); }).catch(() => {});
   try {
-    const c = await fetchBackendChain(2);
+    const c = await probeBackendChain();
     S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; if (c.demo) seedTrends(S.chain);
     if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
     renderFirst(); if (rendered) renderAll();
@@ -237,7 +266,7 @@ function loop() {
         if ((S.cfg.api || S.beOk) && Date.now() - (S.beAt || 0) > 15000) {
           S.beAt = Date.now();
           try {
-            const c = norm(await getJSON(apiBase() + '/api/chain', 15000)); pipeOk('後端chain'); S.beOk = true;
+            const c = await probeBackendChain(); S.beOk = true;
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; if (c.demo) seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
@@ -487,7 +516,7 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
-  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
+  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
