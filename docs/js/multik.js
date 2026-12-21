@@ -9,6 +9,7 @@
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
   let data = null, loading = false;
+  let detailKey = null; // 詳情狀態：即時更新重繪整頁會洗掉詳情 DOM，靠這個在 inject 時自動補回，不被跳出來
 
   // 每張圖的技術分析開關，存這台裝置
   const KEY = 'txo.multik.ta.v1';
@@ -208,12 +209,15 @@
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
-  function openDetail(key) {
+  function openDetail(key, keepScroll) {
+    detailKey = key;
     let box = document.getElementById('multik-detail');
     if (!box) {
       box = document.createElement('div');
       box.id = 'multik-detail';
-      document.getElementById('multik-nav')?.before(box);
+      const nav = document.getElementById('multik-nav');
+      if (nav) nav.before(box);
+      else document.getElementById('pg')?.prepend(box);
     }
     box.innerHTML = detailHtml(key);
     box.hidden = false;
@@ -221,9 +225,10 @@
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     }
-    box.scrollIntoView({ block: 'start' });
+    if (!keepScroll) box.scrollIntoView({ block: 'start' });
   }
   function closeDetail() {
+    detailKey = null;
     const box = document.getElementById('multik-detail');
     if (box) { box.hidden = true; box.innerHTML = ''; }
     for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
@@ -278,7 +283,21 @@
       const c = document.getElementById('uchg')?.textContent?.trim();
       if (u) txp.innerHTML = u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : ''); }
     if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
-      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden) return;
+      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden && !detailKey) return;
+    // 詳情開啟中但 DOM 被即時重繪洗掉：補回詳情（不捲動），不要把使用者跳回列表
+    if (detailKey && data.items[detailKey]) {
+      const box = document.getElementById('multik-detail');
+      if (!box || box.hidden || !box.innerHTML) {
+        if (!document.getElementById('multik-nav')) { /* 下面先重建清單再補詳情 */ }
+        else { openDetail(detailKey, true); return; }
+      } else {
+        for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+          const el = document.getElementById(id);
+          if (el) el.hidden = true;
+        }
+        return;
+      }
+    }
     const existingNav = document.getElementById('multik-nav');
     if (existingNav) {
       const detailOpen = document.getElementById('multik-detail') && !document.getElementById('multik-detail').hidden;
@@ -320,6 +339,7 @@
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
       (document.getElementById('multik-top') || main).after(grid);
     }
+    if (detailKey && data.items[detailKey]) openDetail(detailKey, true);
   }
 
   function load() {
