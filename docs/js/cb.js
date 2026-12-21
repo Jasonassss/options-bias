@@ -1,4 +1,4 @@
-/* CB可轉債專頁：均價/破百/ABC水位＋鄭詩翰策略結合判讀。資料 market.json cb（每日盤後自動）。 */
+/* CB可轉債專頁：均價/破百/ABC水位＋CB溫度2.0分布＋櫃買相對強弱四格＋融資清洗120天＋賣回/到期180天清單＋鄭詩翰結合判讀。資料 market.json cb/otc_rs/margin（每日盤後自動）。 */
 (() => {
   const ld = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch (e) { return d } };
   function render(el) {
@@ -56,6 +56,87 @@
 <li><b>長樣本（STRATEGIES.md，TXO結算價重算VIX與官方相關0.97）：</b>2010–2026共10次，60日上漲90%均+6.0%（平常67%/+2.9%），5–20日跟平常差不多。結論：△普通、只看60日分批，不當短線抄底；⑦準確度同步，08:35每日結算5/20/60日（txo.vixdivlog）。失效：再破背離日低點且VIX創波段新高。</li>
 </ul>`;
     }
+
+    // ---- CB溫度2.0分布（鄭詩翰判底核心：<110%占比與PR75）----
+    let distHtml = '';
+    if (cb?.dist?.length) {
+      try { const log = ld('txo.cbdistlog', []); const rec = { d: cb.d, avg: cb.avg, p75: cb.p75, p90: cb.p90, below110: cb.below110_pct, below100: cb.below_pct };
+        if (!log.length || log[log.length - 1].d !== cb.d) { log.push(rec); save('txo.cbdistlog', JSON.stringify(log.slice(-400))); } } catch (e) {}
+      const bar = pct => `<div style="background:#2a2026;border-radius:6px;height:16px;min-width:120px"><div style="width:${Math.min(100, pct)}%;height:16px;border-radius:6px;background:#c65d8f"></div></div>`;
+      distHtml = `<h3>CB溫度2.0：價格分布（不只看均價）</h3>
+<div class="kpis">
+<div class="kpi"><span>PR75（75%在這之下）</span><b class="num" style="font-size:30px">${cb.p75?.toFixed(1) ?? '–'}</b><small>作者判底核心之一</small></div>
+<div class="kpi"><span>PR90（90%在這之下）</span><b class="num" style="font-size:30px">${cb.p90?.toFixed(1) ?? '–'}</b><small>高價尾巴有多長</small></div>
+<div class="kpi"><span>低於110占比</span><b class="num" style="font-size:30px">${cb.below110_pct ?? '–'}%</b><small>作者判底核心之一</small></div>
+<div class="kpi"><span>舊價格檔數</span><b class="num" style="font-size:30px">${cb.stale30 ?? '–'}</b><small>超過30天沒成交用舊收盤</small></div>
+</div>
+<div class="scroll"><table class="mini"><thead><tr><th>CB價格區間</th><th>檔數</th><th>占比</th><th></th></tr></thead><tbody>
+${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td class="num">${b.pct}%</td><td>${bar(b.pct)}</td></tr>`).join('')}
+</tbody></table></div>
+<ul class="cmp-why">
+<li><b>白話：</b>均價會被少數高價CB拉高（目前均價${cb.avg}但中位數只有${cb.median}，≥120的尾巴占${cb.dist[5]?.pct ?? '–'}%）。PR75=把全部CB由低到高排，75%那一檔的價格；低於110占比=有多少CB還沒被炒上去。兩個一起看，才知道是「全面回暖」還是「少數飆股拉均價」。</li>
+<li><b>作者判底參照（2022年底）：</b>低於110占比86%、PR75只有103.65。目前低於110占比${cb.below110_pct}%、PR75 ${cb.p75}——離2022年底那種全面便宜還很遠，不要把現在當歷史大底。</li>
+<li><b>固定門檻會漂移✗：</b>110/103.65是當年市場結構下的數字，CB檔數、利率、發行條件變了門檻就該重估；本站每日累積分布（txo.cbdistlog）滿1年回測，不把固定數字當永遠有效的買訊。轉換價值/溢價率需要現行轉換價（公開清單只有發行時轉換價、沒含調整），算出來不可靠，先不做、不編造。</li>
+</ul>`;
+    }
+
+    // ---- 櫃買相對強弱四格（櫃買代理006201 vs 加權，各自對87MA）----
+    let rsHtml = '';
+    const rs = S.market?.otc_rs;
+    if (rs) {
+      try { const log = ld('txo.otcrslog', []); const rec = { d: rs.d, state: rs.state, rs60: rs.rs60, otcDist: rs.otc_dist_pct, twDist: rs.tw_dist_pct };
+        if (!log.length || log[log.length - 1].d !== rs.d) { log.push(rec); save('txo.otcrslog', JSON.stringify(log.slice(-400))); } } catch (e) {}
+      const names = { both_up: '雙強（櫃買、加權都在87MA上）', divergence: '背離（櫃買弱、加權強）',
+        otc_up_tw_down: '櫃強權弱（櫃買在87MA上、加權在下）', both_down: '雙弱（櫃買、加權都在87MA下）' };
+      const bt = rs.backtest || {};
+      const cell = (key, lab) => { const b = bt[key]; if (!b) return '';
+        const cur = rs.state === key;
+        return `<tr${cur ? ' style="outline:2px solid #c65d8f"' : ''}><td><b>${lab}${cur ? ' ←目前' : ''}</b></td><td class="num">${b.days ?? '–'}天</td><td class="num">${b.d20 ? b.d20.win + '%／' + (b.d20.avg > 0 ? '+' : '') + b.d20.avg + '%' : '–'}</td><td class="num">${b.d60 ? b.d60.win + '%／' + (b.d60.avg > 0 ? '+' : '') + b.d60.avg + '%' : '–'}</td></tr>`; };
+      rsHtml = `<h3>櫃買相對強弱四格（鄭詩翰87MA）</h3>
+<p style="font-size:17px"><b>目前：${names[rs.state] || rs.state}</b>，已持續第${rs.streak}個交易日（自${rs.since}）。櫃買代理006201收${rs.otc_close}、距87MA ${rs.otc_dist_pct}%；加權${n(rs.tw_close)}、距87MA ${rs.tw_dist_pct}%（${rs.d}${rs.stale ? '，⚠本次抓取失敗沿用上次' : ''}）。</p>
+<p><b>RS60 ${rs.rs60}%</b>（近60日櫃買代理${rs.otc60_pct}% vs 加權${rs.tw60_pct}%的相對差距；負數=中小型股跑輸大型股）。白話：櫃買是中小型股溫度計，它先弱、加權靠權值股硬撐，就是「背離」；兩個都弱代表不是單一族群問題。</p>
+<div class="scroll"><table class="mini"><thead><tr><th>狀態（2016起回測）</th><th>天數</th><th>後20日勝率／均</th><th>後60日勝率／均</th></tr></thead><tbody>
+${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${cell('otc_up_tw_down', '櫃強權弱')}${cell('both_down', '雙弱')}
+<tr><td>任意一天（基準）</td><td class="num">–</td><td class="num">${bt.base?.d20.win}%／+${bt.base?.d20.avg}%</td><td class="num">${bt.base?.d60.win}%／+${bt.base?.d60.avg}%</td></tr>
+</tbody></table></div>
+<ul class="cmp-why">
+<li><b>怎麼用：</b>背離「狀態持續中」後60日明顯弱於基準（勝率${bt.divergence?.d60.win}%、均${bt.divergence?.d60.avg}% vs 基準${bt.base?.d60.win}%／+${bt.base?.d60.avg}%），是中線降風險的背景；雙弱後60日也弱於基準但比背離好（跌深反彈混在裡面）。櫃強權弱反而最強。</li>
+<li><b>背離首日當賣訊✗：</b>背離第一天後60日勝率${bt.divergence_first?.d60.win}%、均+${bt.divergence_first?.d60.avg}%（${bt.divergence_first?.d60.n}次），第一天就賣/做空反而賣在反彈前；要看的是狀態拖久、RS60繼續惡化。RS60分桶後60日：${(bt.rs60_buckets || []).map(b => esc(b.label) + ' ' + b.d60.win + '%／' + (b.d60.avg > 0 ? '+' : '') + b.d60.avg + '%').join('；')}——RS60越負、後續越弱，單調性比四格更清楚。</li>
+<li><b>資料誠實標示：</b>櫃買指數公開長歷史不足（Yahoo無櫃買指數、櫃買中心只給當月），用元大富櫃50 ETF 006201當代理（成分是櫃買大型股、不是全部櫃買），樣本${rs.sample?.from}~${rs.sample?.to}共${rs.sample?.n}天、回測自2016年、重疊樣本。每日記錄txo.otcrslog供08:35結算20/60日。不改法人燈號。</li>
+</ul>`;
+    }
+
+    // ---- 融資清洗120天計時器 ----
+    let marginHtml = '';
+    const mg = S.market?.margin, tm = mg?.timer;
+    if (tm) {
+      try { const log = ld('txo.margintimerlog', []); const rec = { d: tm.now_d, yi: tm.now_yi, drop: tm.drop_pct, t0: tm.t0 };
+        if (!log.length || log[log.length - 1].d !== tm.now_d) { log.push(rec); save('txo.margintimerlog', JSON.stringify(log.slice(-400))); } } catch (e) {}
+      const remainToday = tm.end_d ? Math.ceil((new Date(tm.end_d) - new Date()) / 864e5) : null;
+      marginHtml = `<h3>融資清洗120天計時器（鄭詩翰，待驗證）</h3>
+<div class="kpis">
+<div class="kpi"><span>上市融資（${tm.now_d}）</span><b class="num" style="font-size:30px">${n(tm.now_yi)}億</b><small>證交所MI_MARGN</small></div>
+<div class="kpi"><span>自高峰回落</span><b class="num" style="font-size:30px">${tm.drop_pct}%</b><small>高峰${tm.peak_d} ${n(tm.peak_yi)}億</small></div>
+<div class="kpi"><span>觸發日T0（回落≥30%）</span><b style="font-size:24px">${tm.t0 || '尚未觸發'}</b><small>門檻${n(tm.trigger_yi)}億以下</small></div>
+<div class="kpi"><span>T0+120天倒數</span><b class="num" style="font-size:30px">${remainToday == null ? '–' : remainToday + '天'}</b><small>${tm.end_d ? '到' + tm.end_d : ''}（日曆天）</small></div>
+</div>
+<ul class="cmp-why">
+<li><b>白話：</b>融資=散戶借錢買股還沒還的總額。從高峰砍掉三成以上叫「清洗」（借錢的人被迫賣股還錢）；主張是清洗後約120天內籌碼才沉澱、行情才有機會重新走多。計時器只是日曆，不是到期就漲的保證。</li>
+<li><b>本波：</b>上市融資${tm.peak_d}高峰${n(tm.peak_yi)}億→${tm.now_d} ${n(tm.now_yi)}億（${tm.drop_pct}%），${tm.t0}首度跌破三成門檻${n(tm.trigger_yi)}億觸發，120天到${tm.end_d}。期間加權自觸發日低點反彈中，仍要配合43MA/87MA站回確認，不單看計時器抄底。</li>
+<li><b>口徑與證據：</b>${esc(tm.anchor_total)}。歷史上「融資砍三成」完成樣本只有5次（2015/2018/2020/2022/2025月頻抽樣，觸發後120個交易日全漲均+14.7%，但中途最大回撤達-10.9%；注意回測是120個交易日、計時器倒數是120日曆天，兩者不同），分級？待驗證；每日記錄txo.margintimerlog，08:35結算觸發後20/60/120日。歷史序列累積${tm.hist_n}筆（自${tm.hist_from}，管線每日回補缺漏）。</li>
+</ul>`;
+    }
+
+    // ---- CB賣回/到期180天風險清單 ----
+    let riskHtml = '';
+    if (cb?.risk180?.length) {
+      riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180_n}件）</h3>
+<p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。價格為逐檔最近收盤（日期見表）。</p>
+<div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>剩天</th><th>種類</th><th>代碼</th><th>名稱</th><th>最近價</th><th>賣回價</th><th>餘額億</th></tr></thead><tbody>
+${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${esc(e.kind)}</td><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td class="num">${e.price ?? '–'}${e.price_d ? '<br><small>' + e.price_d + '</small>' : ''}</td><td class="num">${e.put_price ?? '–'}</td><td class="num">${e.outstanding_yi}</td></tr>`).join('')}
+</tbody></table></div>`;
+    }
+
     const daysMay = Math.ceil((new Date('2027-05-01') - new Date()) / 864e5);
     const hist = (cb?.history || []).slice(-30).reverse();
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
@@ -75,7 +156,11 @@
 <li>算法：櫃買中心轉(交)換債發行清單上櫃中 ${cb?.total ?? '—'} 檔，逐檔抓最近收盤（3個月內最後一筆）平均，覆蓋 ${cb ? cb.n + '/' + cb.total : '—'} 檔；每日盤後自動更新、非盤中即時，沒成交用舊收盤。門檻本站整理、非作者公式，歷史每日累積滿1年回測（⑦準確度同步）。不改法人燈號。</li>
 </ul>
 ${vixHtml}
-${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>均價</th><th>中位數</th><th>破百%</th><th>檔數</th></tr></thead><tbody>${hist.map(h => `<tr><td>${h.d}</td><td class="num">${h.avg.toFixed(2)}</td><td>${h.median.toFixed(1)}</td><td>${h.below_pct}%</td><td>${h.n}/${h.total}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${distHtml}
+${rsHtml}
+${marginHtml}
+${riskHtml}
+${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>均價</th><th>中位數</th><th>破百%</th><th>PR75</th><th>&lt;110%</th><th>檔數</th></tr></thead><tbody>${hist.map(h => `<tr><td>${h.d}</td><td class="num">${h.avg.toFixed(2)}</td><td>${h.median.toFixed(1)}</td><td>${h.below_pct}%</td><td>${h.p75 ?? '–'}</td><td>${h.below110_pct ?? '–'}${h.below110_pct != null ? '%' : ''}</td><td>${h.n}/${h.total}</td></tr>`).join('')}</tbody></table></div>` : ''}
 <form id="cbForm2"><div class="seg">
 <label>CB均價 <input id="cbAvg2" type="text" inputmode="decimal" value="${esc(cfg.avg)}" placeholder="例如 103.5" ${inp}></label>
 <label>破百占比% <input id="cbBelow2" type="text" inputmode="decimal" value="${esc(cfg.below)}" placeholder="例如 42" ${inp}></label>
@@ -87,5 +172,5 @@ ${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="s
       save('txo.cbTemp.v1', JSON.stringify(cfg)); render(el); };
   }
   P.cb = { render };
-  X['page-cb'] = ['CB可轉債怎麼看', '<ul><li>CB均價越高＝市場越願意給溢價、風險偏好高。</li><li>破百占比越高＝越多CB被當債券賣、偏保守。</li><li>A/B/C水位結合鄭詩翰43MA一起看，不要單獨下單。</li></ul>'];
+  X['page-cb'] = ['CB可轉債怎麼看', '<ul><li>CB均價越高＝市場越願意給溢價、風險偏好高；但均價會被高價尾巴拉高，要連PR75與低於110占比一起看。</li><li>破百占比越高＝越多CB被當債券賣、偏保守。</li><li>櫃買相對強弱四格看中小型股有沒有跟上；背離首日不是賣訊，狀態拖久才降風險。</li><li>融資清洗120天只是日曆，配合43MA/87MA站回才算數。</li><li>A/B/C水位結合鄭詩翰43MA一起看，不要單獨下單。</li></ul>'];
 })();
