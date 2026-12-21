@@ -20,7 +20,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', yunoWave: '#ea80fc',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -46,7 +46,7 @@
     ['marginQ', '融資四象限'], ['secondBuy', '第二買點標記'],
     ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
     ['chen36', '飛鳥36MA'], ['chen60', '飛鳥60MA'], ['chen250', '飛鳥250MA年線'], ['chenGate', '飛鳥三關價'],
-    ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'],
+    ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'], ['yunoWave', 'YUNO波浪狀態'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -1245,6 +1245,87 @@ ${btRow(`首次衝進過熱事件（${hot.length} 次）`, stat(hot))}
 每日記錄存本機 txo.shulog，08:35 驗證極端事件後 5/20 日與作者新讀數對照，⑦準確度已分級。不改法人燈號。</p></section>`;
   }
 
+  // ---------- YUNO 波浪獨立標註卡（來源 @yuno05199，人工數浪固定價位） ----------
+  // 作者數浪（2026-12-21 標註）：大3起點 34,816 → 小3高 40,111 → 小4低 38,400，
+  // 小5確認＝站上 40,111，目標區 40,500–40,800；失效：跌破 38,400 小波浪失效、
+  // 跌破 34,816 大結構失效。本卡只把作者價位做成自動對照（依現價判狀態＋
+  // 支撐壓力階梯），不自動改數浪；作者更新數浪時改下方常數並註明日期。
+  // 與下方「艾略特 ABC 情境投影」卡不同：那張是本站自動抓波段點算的投影，
+  // 本卡是 @yuno05199 人工數浪的固定價位，兩者來源與價位不要混。
+  const YUNO = { big3Start: 34816, s3High: 40111, s4Low: 38400,
+                 confirm: 40111, tgtLo: 40500, tgtHi: 40800, asOf: '2026-12-21' };
+  function yunoInfo(px) {
+    const Y = YUNO;
+    const state = px < Y.big3Start ? '大結構失效'
+      : px < Y.s4Low ? '小波浪失效（大結構未破）'
+      : px < Y.confirm ? '小5待確認'
+      : px < Y.tgtLo ? '小5確認，往目標區'
+      : px <= Y.tgtHi ? '目標區到達'
+      : '超越目標區（小5延伸）';
+    const desc = {
+      '大結構失效': `已跌破大3起點 ${n(Y.big3Start)}，這套數浪整組作廢，等作者重新數浪，不要再用本卡價位。`,
+      '小波浪失效（大結構未破）': `已跌破小4低 ${n(Y.s4Low)}，小5劇本失效；大3起點 ${n(Y.big3Start)} 未破，大方向未全毀，但小波浪要等作者重估，本卡目標區先不用。`,
+      '小5待確認': `守住小4低 ${n(Y.s4Low)}、還沒站上小3高 ${n(Y.confirm)}：小5只是候選，站上 ${n(Y.confirm)} 才算確認，跌破 ${n(Y.s4Low)} 就失效。`,
+      '小5確認，往目標區': `已站上小3高 ${n(Y.confirm)}，小5確認成立，下一站目標區 ${n(Y.tgtLo)}–${n(Y.tgtHi)}；跌回 ${n(Y.confirm)} 下方要留意假突破。`,
+      '目標區到達': `已進入作者目標區 ${n(Y.tgtLo)}–${n(Y.tgtHi)}，這段是小5滿足區，追價空間小、留意獲利了結賣壓。`,
+      '超越目標區（小5延伸）': `已超過目標區上緣 ${n(Y.tgtHi)}，小5走延伸浪或作者要改數浪；本卡沒有更上面的作者價位，不要自己往上加目標。`,
+    }[state];
+    // 支撐壓力階梯：作者價位＋本站試算的小3回檔位（標明非作者原話）
+    const amp = Y.s3High - Y.big3Start;
+    const ladder = [
+      { p: Y.tgtHi, role: '目標區上緣（作者）', kind: 'res' },
+      { p: Y.tgtLo, role: '目標區下緣（作者）', kind: 'res' },
+      { p: Y.confirm, role: '小3高＝小5確認價（作者）', kind: 'res' },
+      { p: Y.s4Low, role: '小4低＝小波浪失效價（作者）', kind: 'inv' },
+      { p: Math.round(Y.s3High - 0.382 * amp), role: '小3回檔0.382（本站試算）', kind: 'sup' },
+      { p: Math.round(Y.s3High - 0.5 * amp), role: '小3回檔0.5（本站試算）', kind: 'sup' },
+      { p: Math.round(Y.s3High - 0.618 * amp), role: '小3回檔0.618（本站試算）', kind: 'sup' },
+      { p: Y.big3Start, role: '大3起點＝大結構失效價（作者）', kind: 'inv' },
+    ];
+    return { px, state, desc, ladder,
+             s4Retrace: (Y.s3High - Y.s4Low) / amp,
+             tgtExt: (Y.tgtLo - Y.s4Low) / amp };
+  }
+  function yunoSection() {
+    const bars = dailyBars();
+    if (!bars || !bars.length) return '';
+    const L = bars[bars.length - 1], px = L.c, info = yunoInfo(px), Y = YUNO;
+    try {
+      const log = ld('txo.yunolog', []).filter(x => x.d !== L.t);
+      log.push({ d: L.t, close: px, state: info.state,
+                 distConfirm: Y.confirm - px, distInvalid: px - Y.s4Low });
+      sv('txo.yunolog', log.slice(-180));
+    } catch (e) {}
+    const touch = [];
+    if (L.l <= Y.s4Low && px >= Y.s4Low) touch.push(`今日盤中低點 ${n(L.l)} 已觸及／跌破小4低 ${n(Y.s4Low)} 但收盤守住，失效價正被測試，守不守得住看收盤。`);
+    if (L.h >= Y.confirm && px < Y.confirm) touch.push(`今日盤中高點 ${n(L.h)} 已摸到小3高 ${n(Y.confirm)} 但收盤未站上，小5還不算確認（以收盤為準）。`);
+    // 階梯位置條：大3起點→目標上緣，標現價與關鍵價
+    const lo = Y.big3Start, hi = Y.tgtHi, pos = p => Math.max(0, Math.min(100, (p - lo) / (hi - lo) * 100));
+    const marks = [[Y.s4Low, '小4低/失效'], [Y.confirm, '小3高/確認'], [Y.tgtLo, '目標區']];
+    const rows = info.ladder.map(x => {
+      const d = x.p - px;
+      return `<tr${Math.abs(d) <= 300 ? ' style="font-weight:bold"' : ''}><td class="num">${n(x.p)}</td><td>${x.role}</td>`
+        + `<td class="num ${d >= 0 ? 'c-res' : 'c-sup'}">${s(d)} 點（${s(d / px * 100, 1)}%）</td>`
+        + `<td>${d > 0 ? '在現價上方（壓力）' : d < 0 ? '在現價下方（支撐）' : '就是現價'}</td></tr>`;
+    }).join('');
+    return `<section class="sec" id="yuno-ind"><h2>YUNO 波浪獨立標註卡（來源 @yuno05199｜人工數浪・待驗證）</h2>
+<p><b>先分清楚：本卡是 @yuno05199 人工數浪的固定價位（${Y.asOf} 標註）；下方「艾略特 ABC 情境投影」是本站自動抓波段點算的，兩張卡來源與價位不同、不要混。</b>
+結構：大3起點 <b class="num">${n(Y.big3Start)}</b> → 小3高 <b class="num">${n(Y.s3High)}</b>（漲幅 <b class="num">${n(Y.s3High - Y.big3Start)}</b> 點）
+→ 小4低 <b class="num">${n(Y.s4Low)}</b>（回檔小3的 <b class="num">${n(info.s4Retrace * 100, 1)}%</b>，屬淺回檔）。
+小5確認＝收盤站上 <b class="num">${n(Y.confirm)}</b>，目標區 <b class="num">${n(Y.tgtLo)}–${n(Y.tgtHi)}</b>
+（本站試算：約小5走小3漲幅的 ${n(info.tgtExt, 2)} 倍，屬保守目標）；失效＝跌破 <b class="num">${n(Y.s4Low)}</b> 小波浪失效、跌破 <b class="num">${n(Y.big3Start)}</b> 大結構失效。</p>
+<p>台指期 <b class="num">${n(px)}</b>（${L.t}${L.live ? '，盤中即時' : ' 收盤'}）：目前狀態 <b style="color:${COL.yunoWave};font-size:18px">${info.state}</b>。${info.desc}
+距確認價 <b class="num">${s(Y.confirm - px)} 點</b>、距小波浪失效價 <b class="num">${s(px - Y.s4Low)} 點</b>、距目標區下緣 <b class="num">${s(Y.tgtLo - px)} 點</b>。</p>
+${touch.map(t => `<p class="c-inv"><b>⚠ ${t}</b></p>`).join('')}
+<div style="position:relative;height:18px;border-radius:9px;background:linear-gradient(90deg,#ff6d00,#ffd54f 45%,#35d07f 78%,${COL.yunoWave});margin:8px 0 4px">
+${marks.map(([p]) => `<div style="position:absolute;left:calc(${pos(p).toFixed(1)}% - 1px);top:0;width:2px;height:18px;background:#0008"></div>`).join('')}
+<div style="position:absolute;left:calc(${pos(px).toFixed(1)}% - 2px);top:-4px;width:4px;height:26px;background:#fff;border-radius:2px;box-shadow:0 0 4px #000"></div></div>
+<p class="muted" style="display:flex;justify-content:space-between"><span>${n(lo)} 大3起點</span>${marks.map(([p, t]) => `<span>${n(p)} ${t}</span>`).join('')}<span>${n(hi)} 目標上緣</span></p>
+<table class="tbl"><thead><tr><th>支撐壓力階梯（由上而下）</th><th>意義</th><th>距現價</th><th>位置</th></tr></thead><tbody>${rows}</tbody></table>
+<p class="muted">判讀以<b>收盤</b>為準（盤中觸及只警示、不算確認或失效）；回檔0.382/0.5/0.618 是本站用小3漲幅試算的下方階梯、<b>不是作者原話</b>，只在小波浪失效後當參考。
+數浪是主觀判讀、作者可能改浪，本卡價位固定不自動調整，作者更新時本站再改並註明日期。每日狀態存本機 txo.yunolog，08:35 驗證確認後是否到目標區、失效價守住率，⑦準確度列待驗證。不改法人燈號。</p></section>`;
+  }
+
   // ---------- 上升／下降通道（可動態調整） ----------
   // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
   // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
@@ -2403,6 +2484,7 @@ ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
 ${shuSection()}
+${yunoSection()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -3043,7 +3125,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
