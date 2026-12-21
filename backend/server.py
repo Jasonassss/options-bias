@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-bind-retry"
+BACKEND_BUILD = "2026-12-22-market-cache-watchk"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 # 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
@@ -530,9 +530,21 @@ class Backend:
         return out
 
     def market(self):
-        m = read_json(os.path.join(DOCS, "data", "market.json"), {})
-        if not isinstance(m, dict):
-            m = {}
+        # market.json 每日才換：依 mtime 快取，避免每分鐘重讀解析120KB
+        # （手機經 Tailscale 抓取，後端忙時讀檔+解析會拖到前端逾時）。
+        # 回傳前 deepcopy，因為下面會把今日即時K寫進 kline，不能污染快取。
+        import copy
+        path = os.path.join(DOCS, "data", "market.json")
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            mt = None
+        cache = getattr(self, "_market_cache", None)
+        if not cache or cache[0] != mt:
+            data = read_json(path, {})
+            cache = (mt, data if isinstance(data, dict) else {})
+            self._market_cache = cache
+        m = copy.deepcopy(cache[1])
         tx = self.store.get(self.cfg["tx_code"])
         if tx and tx.get("price") and m.get("kline"):
             today = dt.datetime.now(TW).date().isoformat()

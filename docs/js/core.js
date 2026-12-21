@@ -5,7 +5,7 @@ const S = {
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
   cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
-  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0,
+  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false,
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
@@ -115,15 +115,30 @@ function liveBar() {
 }
 
 async function loadMarket() {
+  if (S.marketLoading) return; // 每分鐘排程/切頁/連線可能同時觸發，重疊抓取經Tailscale易逾時
+  S.marketLoading = true;
+  try { await loadMarketInner(); } finally { S.marketLoading = false; }
+}
+async function loadMarketInner() {
   S.lastMarketAt = Date.now();
   let gotLive = false;
   if (backendProbeDue()) {
     S.beProbeAt = Date.now();
-    try { const mk = await getJSON(apiBase() + '/api/market', 8000); if (!mk || typeof mk !== 'object') throw new Error('market 回傳空資料'); S.market = mk; S.market.live = true; S.beOk = true; S.noBackend = false; pipeOk('後端market'); gotLive = true }
-    catch (e) {
-      if (backendWanted()) pipeFail('後端market', e); // 有設定/曾連上後端卻失敗才是真故障
-      else { S.noBackend = true; pipeOk('後端market') } // 無後端盤後模式：正常退回，不誤報
+    // market 是120KB級盤後籌碼包、每分鐘才抓一次：逾時放寬15秒，單次逾時先自動重試一次
+    for (let attempt = 0; attempt < 2 && !gotLive; attempt++) {
+      try { const mk = await getJSON(apiBase() + '/api/market', 15000); if (!mk || typeof mk !== 'object' || !Object.keys(mk).length) throw new Error('market 回傳空資料'); S.market = mk; S.market.live = true; S.beOk = true; S.noBackend = false; S.marketFail = 0; pipeOk('後端market'); gotLive = true }
+      catch (e) {
+        if (!backendWanted()) { S.noBackend = true; pipeOk('後端market'); break; } // 無後端盤後模式：正常退回，不誤報
+        if (attempt === 0) { await new Promise(r => setTimeout(r, 1200)); continue; }
+        // 連續2輪（約2分鐘）都失敗才跳警告；chain還即時跳動時單輪逾時多半是Tailscale瞬斷，不跳假警告
+        S.marketFail = (S.marketFail || 0) + 1;
+        if (S.marketFail >= 2) pipeFail('後端market', e); else pipeOk('後端market');
+      }
     }
+  }
+  if (!gotLive && S.market?.live && backendWanted()) {
+    // 後端market暫時逾時：保留上一份即時market，不要被盤後market.json蓋掉變舊資料
+    return;
   }
   if (!gotLive) {
     // GitHub Pages：每天由 GitHub Actions 從期交所更新的盤後資料
