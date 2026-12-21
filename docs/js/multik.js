@@ -212,7 +212,7 @@
   function detailHtml(key) {
     const it = data.items[key], p = priceHtml(key, it);
     return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 7 張圖）</button>`
-      + `<section class="sec multik-card" id="multik-detail-card"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
+      + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + taBar(key)
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
@@ -237,6 +237,7 @@
     }
     if (scroll) box.scrollIntoView({ block: 'start' });
   }
+  window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav','multik-top','multik-grid']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
   function closeDetail() {
     setDetailKey(null);
     const box = document.getElementById('multik-detail');
@@ -292,7 +293,8 @@
     const txp = document.getElementById('multik-nav-tx-price');
     if (txp) { const u = document.getElementById('uprice')?.textContent?.trim();
       const c = document.getElementById('uchg')?.textContent?.trim();
-      if (u) txp.innerHTML = u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : ''); }
+      const html = u ? u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : '') : '';
+      if (html && txp.innerHTML !== html) txp.innerHTML = html; }
     // 詳情開啟中：DOM 被即時重繪洗掉就補回詳情、藏好列表，不要跳出來
     if (detailKey && data.items[detailKey]) {
       const box = document.getElementById('multik-detail');
@@ -351,12 +353,15 @@
     if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
   }
 
+  let loadFails = 0;
   function load() {
     if (loading || data) return;
     loading = true;
     fetch('data/multik.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' })
       .then(r => r.ok ? r.json() : null).catch(() => null)
-      .then(j => { data = j || { items: {} }; loading = false; inject(); });
+      .then(j => { loading = false;
+        if (j && j.items && Object.keys(j.items).length) { data = j; loadFails = 0; inject(); }
+        else { loadFails++; setTimeout(load, Math.min(30000, 3000 * loadFails)); } }); // 失敗退避重試，不永久缺席
   }
 
   async function pollLive() {
@@ -369,11 +374,13 @@
     } catch (e) { return; }
     if (!data) return;
     for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'dxy', 'usdtwd']) {
-      document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => el.innerHTML = badge(key));
+      const bh = badge(key);
+      document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => { if (el.innerHTML !== bh) el.innerHTML = bh });
       const it = data.items[key]; if (!it) continue;
       const p = priceHtml(key, it);
       document.querySelectorAll(`[data-mk-price="${key}"]`).forEach(el => {
-        el.innerHTML = p.html; el.classList.remove('r', 'g'); if (p.cls) el.classList.add(p.cls);
+        if (el.innerHTML !== p.html) el.innerHTML = p.html;
+        el.classList.toggle('r', p.cls === 'r'); el.classList.toggle('g', p.cls === 'g');
       });
     }
   }

@@ -173,7 +173,7 @@ P.vix = { render: Vol.vixPage };
 P.bias = {
   async render(el) {
     el.innerHTML = '<p class="empty">載入中…</p>';
-    let ok = false; try { ok = (await fetch('bias.html', { method: 'HEAD', cache: 'no-store' })).ok } catch (e) {}
+    let ok = false; try { ok = (await fetch('bias.html', { method: 'HEAD', cache: 'no-store' })).ok } catch (e) {} if (S.route !== 'bias') return;
     if (!ok) { el.innerHTML = `<section class="hero"><h1>法人選擇權多空偏向</h1><p>這頁在 GitHub 網站上才有完整圖表：<a href="https://jasonassss.github.io/options-bias/#bias">jasonassss.github.io/options-bias</a></p></section>${Vol.biasCard(true)}`; return }
     el.innerHTML = '<iframe class="bframe" src="bias.html?embed=1" title="法人選擇權多空偏向監控"></iframe>';
     const f = el.querySelector('iframe'), fit = () => { try { f.style.height = f.contentDocument.documentElement.scrollHeight + 'px' } catch (e) {} };

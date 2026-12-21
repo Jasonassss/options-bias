@@ -183,9 +183,8 @@ function loop() {
           S.chain = c; S.src = S.mode = 'live'; S.err = 0;
         } catch (e) { S.err++; if (S.err > 2 || S.src === 'demo') S.mode = 'err'; if (S.src === 'demo') simTick() }
       }
-      liveBar();
-      Alerts.check();
-      renderAll();
+      try { liveBar(); Alerts.check(); renderAll(); }
+      catch (e) { console.warn('[loop]', e); pipeFail('畫面更新', e) }
     }
     loop();
   }, Math.max(500, +S.cfg.ms || 1500));
@@ -252,13 +251,13 @@ const Alerts = {
     let el = $('alertBanner');
     if (!el) {
       el = document.createElement('div'); el.id = 'alertBanner';
-      el.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:20;padding:12px 18px;border-radius:12px;font-size:17px;font-weight:700;color:#fff;box-shadow:0 4px 24px rgba(0,0,0,.5);max-width:92vw;text-align:center;cursor:pointer';
+      el.style.cssText = 'position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:8;padding:12px 18px;border-radius:12px;font-size:17px;font-weight:700;color:#fff;box-shadow:0 4px 24px rgba(0,0,0,.5);max-width:92vw;text-align:center;cursor:pointer';
       el.onclick = () => el.remove();
       document.body.appendChild(el);
     }
     el.style.background = up ? '#c62828' : '#1b7a43';
     el.textContent = text + '（點一下關閉）';
-    clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 30000);
+    clearTimeout(el._t); el._t = setTimeout(() => el.remove(), 12000);
     try { if (Notification?.permission === 'granted') new Notification('options-bias 盤中警示', { body: text, silent: sound === false }) } catch (e) {}
   },
   fire(key, text, up, opts) { // 其他模組（籌碼表等）共用：同 key 30 分鐘不重複；opts.sound=false 靜音只跳訊息
@@ -353,8 +352,12 @@ function route() {
     + (S.route === 'tquote' ? '<button class="pill" id="expand">・全部展開</button><button class="pill" id="collapse">・全部收起</button><button class="pill" id="guide">新手教學</button>'
       : `<button class="pill" data-x="page-${S.route}">這頁怎麼看</button>`);
   document.body.dataset.route = S.route;
+  if (S.route !== 'kline') { try { sessionStorage.removeItem('txo.multik.detail') } catch (e) {} window.__mkCloseDetail && window.__mkCloseDetail(true); }
   $('view').scrollTop = 0;
+  const tq = $('tqscroll'); if (tq && S.route === 'tquote') { /* 保留 T 字位置，不強制跳價平 */ }
   renderAll(true,true);
+  requestAnimationFrame(() => { document.querySelector('#sub .tab.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    document.querySelector('#nav button.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
 }
 addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
@@ -379,7 +382,7 @@ function renderBar() {
    舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，
    跟手指與慣性打架，畫面一直跳。改為：滑動中只更新頂欄價格，
    停手約 0.9 秒後才重繪；重繪時先撐住舊高度避免塌陷夾捲動。 */
-let scrollBusyUntil = 0, touching = false, restoring = false;
+let scrollBusyUntil = 0, touching = false, restoring = false, pointerDown = false, pendingRender = null, flushTimer = null;
 const markScroll = () => { if (!restoring) scrollBusyUntil = Date.now() + 900 };
 addEventListener('touchstart', () => { touching = true; markScroll() }, { passive: true, capture: true });
 addEventListener('touchmove', markScroll, { passive: true, capture: true });
@@ -387,7 +390,23 @@ addEventListener('touchend', () => { touching = false; markScroll() }, { passive
 addEventListener('touchcancel', () => { touching = false; markScroll() }, { passive: true, capture: true });
 addEventListener('wheel', markScroll, { passive: true, capture: true });
 addEventListener('scroll', markScroll, { passive: true, capture: true });
-window.__userScrolling = () => touching || Date.now() < scrollBusyUntil;
+// 滑鼠拖曳捲軸/拉桿/選字、手指按住按鈕：pointerdown 期間不重建（點擊才不會被吃掉）
+addEventListener('pointerdown', () => { pointerDown = true; markScroll() }, { passive: true, capture: true });
+addEventListener('pointerup', () => { pointerDown = false; markScroll() }, { passive: true, capture: true });
+addEventListener('pointercancel', () => { pointerDown = false; markScroll() }, { passive: true, capture: true });
+// 正在輸入（打字/拉桿/選單）：不重建，焦點與未存的值才不會消失
+const editing = () => { const a = document.activeElement;
+  return a && /INPUT|SELECT|TEXTAREA/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio' && a.type !== 'button'; };
+window.__userScrolling = () => touching || pointerDown || editing() || Date.now() < scrollBusyUntil;
+window.__userInteracting = window.__userScrolling;
+function queueRender(full) {
+  pendingRender = pendingRender || full ? true : pendingRender;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => { flushTimer = null;
+    if (window.__userScrolling()) { queueRender(pendingRender); return; }
+    const f = pendingRender; pendingRender = null; renderAll(f, true);
+  }, 950);
+}
 
 function renderAll(full, force) {
   if (!S.chain) return;
@@ -395,26 +414,35 @@ function renderAll(full, force) {
   const isT = S.route === 'tquote';
   $('tq').hidden = !isT; $('pg').hidden = isT;
   // 使用者正在滑動：跳過這次重繪（不更新 lastPageTick，停手後下一輪立刻補上）
-  if (!force && window.__userScrolling()) return;
+  if (!force && window.__userScrolling()) { queueRender(full); return; }
   const view = $('view'), sy = view.scrollTop, sx = view.scrollLeft;
   const pg = $('pg');
+  // 頁內橫向/縱向捲動區（寬表格等）位置保存，重建後還原，不跳回最左
+  const scrollers = [...document.querySelectorAll('#view .scroll, #view [data-chip-scroll]')];
+  const keepScroll = scrollers.map((el, i) => [el.dataset.scrollKey || (el.dataset.scrollKey = S.route + ':' + i), el.scrollLeft, el.scrollTop]);
   if (!isT && pg.offsetHeight) pg.style.minHeight = pg.offsetHeight + 'px';
-  if (isT) { P.tquote.render(full) }
-  else {
-    const p = P[S.route];
-    if (full) { p.render(pg); S.lastPageTick = Date.now() }
-    else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick(pg); S.lastPageTick = Date.now() }
+  try {
+    if (isT) { P.tquote.render(full) }
+    else {
+      const p = P[S.route];
+      if (full) { p.render(pg); S.lastPageTick = Date.now() }
+      else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick(pg); S.lastPageTick = Date.now() }
+    }
+  } catch (e) { console.warn('[render]', S.route, e); pipeFail('畫面更新', e) }
+  for (const [key, l, t] of keepScroll) {
+    const el = document.querySelector(`#view [data-scroll-key="${key}"]`) ||
+      [...document.querySelectorAll('#view .scroll, #view [data-chip-scroll]')][+key.split(':')[1]];
+    if (el) { if (l) el.scrollLeft = l; if (t) el.scrollTop = t; el.dataset.scrollKey = key; }
   }
-  // 立即還原一次即可；不再用延遲還原（那會把使用者剛滑到的位置拉回去）
   restoring = true;
   if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
   if (view.scrollLeft !== sx) view.scrollLeft = sx;
   requestAnimationFrame(() => {
     if (!window.__userScrolling() && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
-    if (pg.style.minHeight && pg.scrollHeight >= parseInt(pg.style.minHeight)) pg.style.minHeight = '';
+    pg.style.minHeight = '';
     restoring = false;
   });
 }
 // 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
-let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true,true) }, 250) });
+let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true) }, 250) });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
