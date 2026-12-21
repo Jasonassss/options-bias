@@ -274,7 +274,11 @@ class Backend:
                     mins = now.hour * 60 + now.minute
                     if now.weekday() >= 5 or not (9 * 60 <= mins <= 13 * 60 + 45):
                         continue
-                    price, official = self._fetch_twvix_mis(), True
+                    cand = self.tw_vix_item()
+                    if cand.get("live") and not cand.get("approx"):
+                        price, official = cand["price"], True
+                    else:
+                        price, official = self._fetch_twvix_mis(), True
                     if price is not None:
                         self.twvix_official = {"price": price,
                             "updated": now.isoformat(timespec="seconds")}
