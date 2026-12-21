@@ -169,6 +169,11 @@ ${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `$
   return { ovCard, biasCard, vixPage, endday, draw: () => { const st = stats(); if (st) draw(st) }, stats };
 })();
 P.vix = { render: Vol.vixPage };
+Object.assign(X, {
+  'page-vix': ['波動・恐慌指數怎麼看', '<p>台指 VIX 是市場預期未來波動有多大：數字越高，選擇權權利金越貴。</p><ul><li>低檔：買方便宜、賣方不划算。</li><li>高檔：賣方收得多，但行情可能很大，要用價差或嚴格停損。</li><li>VIX 從高檔快速回落時，買方容易方向看對還是賠（IV 縮水）。</li></ul>'],
+  'page-endday': ['末日・結算怎麼看', '<p>結算日當天權利金時間價值快速歸零，價外選擇權多半歸零。</p><ul><li>看剩餘時間與距離履約價多遠，判斷還值不值得抱。</li><li>賣方當天風險是尾盤急拉急殺穿價，不要裸賣。</li></ul>'],
+  'page-bias': ['法人選擇權多空怎麼看', '<p>看外資與自營商選擇權淨部位（押漲減押跌）的方向與百分位。</p><ul><li>正值偏多、負值偏空；看變化方向比看絕對值重要。</li><li>百分位高代表相對歷史極端，追價要小心。</li></ul>'],
+});
 /* 法人選擇權多空偏向（原本的 options-bias 監控頁，同一個網站的 bias.html） */
 P.bias = {
   async render(el) {

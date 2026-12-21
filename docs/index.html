@@ -54,7 +54,7 @@ body:not([data-route=tquote]) .tqb{display:none}
 <nav class="top scroll" id="nav">
   <button data-m="ov"><b>① 總覽</b><small>每日決策・轉折警示・訊號・法人多空</small></button>
   <button data-m="k"><b>② K 線</b><small>交易計畫・成本・期貨籌碼</small></button>
-  <button data-m="op" class="on"><b>③ 選擇權</b><small>T 字・VIX・末日・Gamma・莊家</small></button>
+  <button data-m="op"><b>③ 選擇權</b><small>T 字・VIX・末日・Gamma・莊家</small></button>
   <button data-m="sig"><b>④ 訊號驗證</b><small>排行榜・模擬單驗證・規則明細</small></button>
   <button data-m="acc"><b>⑤ 我的帳戶</b><small>權益數・沖銷・股票・貸款</small></button>
   <button data-m="stk"><b>⑥ 個股</b><small>族群熱力圖・漲什麼族群・排行</small></button>
@@ -129,7 +129,7 @@ td.k{position:sticky;left:0;z-index:1;box-shadow:2px 0 0 #241c1e}
 .chart svg{touch-action:pan-y}
 </style>
 <main id="view">
-<div id="tq"><div id="tqscroll" style="flex:1;overflow:auto;width:100%"><section class="sec" id="chipcard" style="max-width:1240px;margin:8px auto"><h2>選擇權籌碼表</h2><p class="muted">載入中…</p></section><section class="sec" id="spreadcard" style="max-width:1240px;margin:8px auto"><h2>大小微台價差警示＋跌停價以下 Put 檢查</h2><p class="muted">接群益即時報價後顯示；只讀不下單。</p></section><div class="tbl" id="tbl">
+<div id="tq" hidden><div id="tqscroll" style="flex:1;overflow:auto;width:100%"><section class="sec" id="chipcard" style="max-width:1240px;margin:8px auto"><h2>選擇權籌碼表</h2><p class="muted">載入中…</p></section><section class="sec" id="spreadcard" style="max-width:1240px;margin:8px auto"><h2>大小微台價差警示＋跌停價以下 Put 檢查</h2><p class="muted">接群益即時報價後顯示；只讀不下單。</p></section><div class="tbl" id="tbl">
 <table id="t"><thead id="th"></thead><tbody id="tb"><tr><td style="text-align:center;padding:40px;color:var(--mute)">載入報價中…</td></tr></tbody></table>
 <p class="foot" id="foot"></p>
 </div></div></div>
@@ -357,12 +357,12 @@ body button.pri{border-radius:8px;min-height:42px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/calc.js?v=1"></script>
-<script src="js/core.js?v=17"></script>
+<script src="js/core.js?v=18"></script>
 <script src="js/tquote.js?v=10"></script>
 <script src="js/pages.js?v=7"></script>
 <script src="js/turn.js?v=2"></script>
 <script src="js/edge.js?v=3"></script>
-<script src="js/vol.js?v=2"></script>
+<script src="js/vol.js?v=3"></script>
 <script src="js/compare.js?v=3"></script>
 <script src="js/kchart.js?v=36"></script>
 <script src="js/decision.js?v=14"></script>
