@@ -115,6 +115,11 @@ def fetch_otc():
     return out, date
 
 
+# V杯杯三重底四大天王持續觀察（2026-12-21加入）：每日盤後固定抓四檔，
+# 不依賴族群前20名是否剛好入選；歷史累積供頸線突破/回測/失效結算。
+WATCH_CODES = ("2330", "2317", "2454", "2308")
+
+
 def slim(r):
     return [r["code"], r["name"], r["mkt"], r["ind"], r["close"], r["pct"], r["val"], r["vol"]]
 
@@ -161,6 +166,7 @@ def build(stocks, date):
             "gainers": by("pct"), "losers": by("pct", rev=False),
             "value": by("val"), "volume": by("vol"),
         },
+        "watch": [slim(r) for r in stocks if r["code"] in WATCH_CODES],
         "strong": {
             "limit_up": [slim(r) for r in sorted((r for r in stocks if r["pct"] >= 9.4),
                                                  key=lambda x: -x["val"])[:40]],
@@ -193,6 +199,25 @@ def snapshot_sector_hist(obj, cache="cache"):
     print(f"  族群歷史累積 {len(hist)} 天（{fn}）")
 
 
+def snapshot_watch_hist(obj, cache="cache"):
+    """三重底四檔每日收盤/量累積（cache/triple_bottom_hist.json），
+    並把最近120日併入 stocks.json 供前端判突破/回測/失效。"""
+    fn = os.path.join(cache, "triple_bottom_hist.json")
+    hist = {}
+    if os.path.exists(fn):
+        try:
+            hist = json.load(open(fn, encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            hist = {}
+    hist[obj["date"]] = {r[0]: [r[4], r[5], r[7], r[6]] for r in obj.get("watch", [])}
+    hist = dict(sorted(hist.items())[-250:])
+    os.makedirs(cache, exist_ok=True)
+    with open(fn, "w", encoding="utf-8") as f:
+        json.dump(hist, f, ensure_ascii=False, separators=(",", ":"))
+    obj["watch_hist"] = dict(list(hist.items())[-120:])
+    print(f"  三重底四檔歷史累積 {len(hist)} 天（{fn}）")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="docs/data")
@@ -209,6 +234,7 @@ def main():
     date = max(d for d in (d1, d2) if d)
     obj = build(stocks, date)
     snapshot_sector_hist(obj, a.cache)
+    snapshot_watch_hist(obj, a.cache)
     os.makedirs(a.out, exist_ok=True)
     fn = os.path.join(a.out, "stocks.json")
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))

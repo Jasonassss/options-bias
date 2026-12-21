@@ -66,6 +66,87 @@ const Stocks = (() => {
     <th class="tl">個股</th><th>收盤</th><th>漲跌幅</th><th>成交金額</th><th>成交量</th></tr></thead>
     <tbody>${rows.map(stockRow).join('') || '<tr><td class="tl" colspan="5">沒有符合的個股</td></tr>'}</tbody></table></div>`;
 
+  // V杯杯三重底四大天王（來源 Threads @ven50353 2026-12-20「比W底更棒的三重底」；
+  // 作者未標股票，四大天王為本站核對候選：台積電/鴻海/聯發科/台達電，頸線與低點為2026-12-18核對值）
+  const TRIPLE = [
+    { code: '2317', name: '鴻海', neck: 235, low: 201, lowNote: '201–204' },
+    { code: '2330', name: '台積電', neck: 2350, low: 1960, lowNote: '1,960' },
+    { code: '2454', name: '聯發科', neck: 4300, low: 3115, lowNote: '3,115–3,165' },
+    { code: '2308', name: '台達電', neck: 1305, low: 864, lowNote: '864–870' },
+  ];
+  function tripleState(cfg, series) {
+    // series: [{d,c,pct,vol}] 依日期升冪；只用收盤判定（盤中突破不算）
+    if (!series.length) return { st: '資料累積中', col: '#6c9cff', note: '尚無盤後歷史，等每日資料更新。' };
+    const last = series[series.length - 1];
+    const distNeck = (cfg.neck / last.c - 1) * 100, distLow = (last.c / cfg.low - 1) * 100;
+    let breakout = null, invalidDay = null;
+    series.forEach((x, i) => {
+      if (x.c < cfg.low) invalidDay = x.d;
+      if (!breakout && x.c > cfg.neck) {
+        const prev = series.slice(Math.max(0, i - 20), i).map(y => y.vol).filter(v => v > 0);
+        const avg = prev.length >= 3 ? prev.reduce((a, v) => a + v, 0) / prev.length : null;
+        breakout = { d: x.d, i, volRatio: avg ? x.vol / avg : null };
+      }
+    });
+    const target = cfg.neck + (cfg.neck - cfg.low);
+    let st, col, note;
+    if (last.c < cfg.low) {
+      st = '✗ 已失效'; col = '#ff4d4f';
+      note = `收盤跌破三重底低點 ${n(cfg.low)}，型態作廢，不再當底部觀察（除非重新築底）。`;
+    } else if (!breakout) {
+      st = '形成中・未確認'; col = '#f5c518';
+      note = `還沒站上頸線 ${n(cfg.neck)}，三重底未成立；距頸線還差 <b class="r">${distNeck.toFixed(1)}%</b>，距失效低點緩衝 <b class="num">${distLow.toFixed(1)}%</b>。形成中先買回測偏弱（見⑦），等收盤帶量突破再說。`;
+    } else {
+      const after = series.slice(breakout.i + 1);
+      const minAfter = after.length ? Math.min(...after.map(x => x.c)) : null;
+      const volTxt = breakout.volRatio == null ? '突破日量比資料不足（歷史累積中）'
+        : `突破日量比 <b class="num">${breakout.volRatio.toFixed(2)}倍</b>${breakout.volRatio >= 1.5 ? '（帶量✓）' : breakout.volRatio >= 1.2 ? '（量略增）' : '（未帶量，假突破風險高）'}`;
+      if (last.c < cfg.neck * 0.99) {
+        st = '⚠ 假突破'; col = '#ff8a3d';
+        note = `${breakout.d} 曾收上頸線、現已跌回頸線下1%以上，突破失敗；${volTxt}。重新站回頸線前不算確認。`;
+      } else if (after.length >= 2 && minAfter != null && minAfter <= cfg.neck * 1.03 && last.c > cfg.neck) {
+        st = '✓ 突破＋回測守住'; col = '#35d07f';
+        note = `${breakout.d} 收盤突破頸線，之後回測頸線附近（最低收 ${n(minAfter)}）未跌破、現仍在頸線上，三重底確認；${volTxt}。等幅目標約 <b class="num">${n(target)}</b>（頸線＋頸線到低點距離，只是測量、不是保證）。`;
+      } else {
+        st = '突破待回測'; col = '#2dd4bf';
+        note = `${breakout.d} 收盤站上頸線 ${n(cfg.neck)}，但還沒完成回測確認；${volTxt}。回測頸線不破才升級確認，跌回頸線下1%算假突破。等幅目標約 <b class="num">${n(target)}</b>。`;
+      }
+    }
+    return { st, col, note, last, distNeck, distLow, target, breakout, invalidDay };
+  }
+  function tripleCard() {
+    const hist = D.watch_hist || {};
+    const watch = {};
+    (D.watch || []).forEach(r => watch[r[0]] = r);
+    if (!Object.keys(watch).length) { // 舊資料 fallback：族群前段/金額榜找
+      D.sectors.forEach(sec => sec.top.forEach(r => { if (TRIPLE.some(c => c.code === r[0])) watch[r[0]] = r }));
+      (D.rank.value || []).forEach(r => { if (TRIPLE.some(c => c.code === r[0])) watch[r[0]] ??= r });
+    }
+    const rows = TRIPLE.map(cfg => {
+      let series = Object.keys(hist).sort().filter(d => hist[d][cfg.code])
+        .map(d => ({ d, c: hist[d][cfg.code][0], pct: hist[d][cfg.code][1], vol: hist[d][cfg.code][2] }));
+      const cur = watch[cfg.code];
+      if (cur && (!series.length || series[series.length - 1].d < D.date))
+        series.push({ d: D.date, c: cur[4], pct: cur[5], vol: cur[7] });
+      const r = tripleState(cfg, series);
+      return { cfg, cur, series, r };
+    }).sort((a, b) => (a.r.distNeck ?? 999) - (b.r.distNeck ?? 999));
+    // 每日記錄供08:35結算（同日覆寫、保留180筆）
+    try {
+      const log = JSON.parse(localStorage.getItem('txo.triplelog') || '[]').filter(x => x.d !== D.date);
+      log.push({ d: D.date, rows: rows.map(({ cfg, r }) => ({ code: cfg.code, c: r.last?.c ?? null, st: r.st, distNeck: r.distNeck != null ? +r.distNeck.toFixed(2) : null })) });
+      localStorage.setItem('txo.triplelog', JSON.stringify(log.slice(-180)));
+    } catch (e) { /* localStorage不可用不擋畫面 */ }
+    const confirmed = rows.filter(x => x.r.st.startsWith('✓')).length;
+    return `<section class="sec" id="triple-bottom" style="border-color:#c77dff"><h2>V杯杯三重底・四大天王檢核 <small class="muted">來源 @ven50353 2026-12-20「比W底更棒的三重底」；作者未標股票，四檔為本站核對候選</small></h2>
+<p>判讀規則寫死：<b>收盤帶量站上頸線＋回測頸線不破</b>才算三重底確認；<b>收盤跌破低點</b>失效；突破後跌回頸線下1%算假突破。目前確認 <b class="num">${confirmed}/4</b> 檔（資料日 ${esc(D.date)}，盤後收盤判定，盤中突破不算）。依距頸線由近到遠排：</p>
+<div class="sigs">${rows.map(({ cfg, cur, r }) => `<div class="sig" style="border-top:4px solid ${r.col}">
+<div><b>${esc(cfg.name)} ${cfg.code}</b><span class="bd">${r.st}</span></div>
+<p>收盤 <b class="num">${cur ? n(cur[4], cur[4] < 1000 ? 1 : 0) : '–'}</b>（<b class="${cls(cur?.[5])}">${cur ? s(cur[5], 2) + '%' : '–'}</b>）・頸線 <b class="num">${n(cfg.neck)}</b>・低點 ${cfg.lowNote}・等幅目標約 <b class="num">${n(r.target)}</b></p>
+<p>${r.note}</p></div>`).join('')}</div>
+<p class="muted">「送分題」是作者說法、不是驗證結果：四檔2026-12-18核對時頸線都還沒突破（鴻海最近約差5.3%），嚴格三重底未確認。每日盤後資料自動更新四檔收盤/量並累積歷史（build_stocks watch_hist），狀態每日記錄 txo.triplelog，每日08:35排程結算突破/回測/失效與後5/20日走勢，⑦準確度列待驗證。不是買賣建議。</p></section>`;
+  }
+
   function page(el) {
     load();
     if (!D) { el.innerHTML = '<p class="empty">載入個股資料中…</p>'; return }
@@ -81,6 +162,7 @@ const Stocks = (() => {
       : '盤後資料，非即時；群益後端連上後台指期會切即時，個股族群仍以盤後為準。';
     el.innerHTML = `<section class="hero"><h1>個股：${esc(D.date)} 漲什麼族群？</h1>
 <p>全市場 <b class="num">${n(b.n)}</b> 檔普通股（上市＋上櫃），上漲 <b class="r">${n(b.up)}</b> 家、下跌 <b class="g">${n(b.dn)}</b> 家、平盤 ${n(b.flat)} 家；漲停附近 <b class="r">${n(b.lu)}</b> 家、跌停附近 <b class="g">${n(b.ld)}</b> 家；總成交金額 <b class="num">${yi(b.val)}</b>。${liveNote}</p></section>
+${tripleCard()}
 
 <section class="sec"><h2>族群熱力圖 <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
 <div class="heat" role="list" aria-label="族群熱力圖">${boxes.map(x => {
@@ -128,7 +210,7 @@ ${D.strong.limit_down.length ? `<h3 class="cyc">跌停／接近跌停（跌幅 �
     <b>${esc(s2.name)}</b><span class="${cls(s2.pct)}"><b>${s(s2.pct, 2)}%</b></span>
     <small>成交 ${yi(s2.val)}・漲 ${s2.up}／跌 ${s2.dn}／平 ${s2.flat}${s2.lu ? `・漲停 ${s2.lu}` : ''}${s2.ld ? `・跌停 ${s2.ld}` : ''}</small></button>`;
 
-  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>這是盤後資料，週末顯示最近交易日，不是即時報價。</li></ul>'];
+  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>這是盤後資料，週末顯示最近交易日，不是即時報價。</li><li>三重底檢核：收盤帶量站上頸線＋回測不破才確認，跌破低點失效，形成中先買不算訊號。</li></ul>'];
   P.stocks = { render: page };
   return { load };
 })();
