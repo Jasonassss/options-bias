@@ -31,6 +31,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 
@@ -40,7 +41,9 @@ STATE_PATH = os.path.join(HERE, "data", "telegram_state.json")
 SERVER_PY = os.path.join(HERE, "server.py")
 LOG_PATH = os.path.join(HERE, "telegram_backend.log")
 PAUSE_PATH = os.path.join(HERE, ".watchdog_pause")
-VERSION = "2026-12-20-status-text"
+REQUEST_PATH = os.path.join(HERE, "data", "muse_control_request.json")
+RESULT_PATH = os.path.join(HERE, "data", "muse_control_result.json")
+VERSION = "2026-12-21-muse-chat-control"
 
 
 def log(msg):
@@ -262,6 +265,7 @@ class BackendControl:
         self.cache_ttl = cache_ttl
         self._health_cache = None
         self._health_cached_at = None
+        self._handle_lock = threading.Lock()
 
     def _health(self, force=False):
         """health 快取：2.5 秒內重複查詢直接用上次結果，避免連按狀態一直打後端。
@@ -419,11 +423,100 @@ class BackendControl:
         return "\n".join(lines)
 
     def handle(self, action):
-        if action == "menu":
-            return MENU_TEXT
-        return {"start": self.start, "stop": self.stop,
-                "restart": self.restart, "status": self.status_text,
-                "diagnose": self.diagnose_text}[action]()
+        with self._handle_lock:
+            if action == "menu":
+                return MENU_TEXT
+            return {"start": self.start, "stop": self.stop,
+                    "restart": self.restart, "status": self.status_text,
+                    "diagnose": self.diagnose_text}[action]()
+
+
+class FlagChannel:
+    """Muse 聊天控制通道：Muse 遠端寫請求旗標檔，本程式執行後寫回結果檔。
+
+    請求 backend/data/muse_control_request.json：
+      {"id": "唯一字串", "action": "start|stop|restart|status|diagnose",
+       "requested_at": "..."}
+    結果 backend/data/muse_control_result.json：
+      {"id": 同上, "action": ..., "ok": true/false, "text": "白話結果",
+       "finished_at": "..."}
+    同 id 只執行一次（結果已存在就直接刪請求，不重複啟停）。
+    Telegram 按鈕保留備援，兩通道共用 BackendControl 與同一把鎖。
+    """
+
+    ALLOWED = ("start", "stop", "restart", "status", "diagnose")
+
+    def __init__(self, control, request_path=REQUEST_PATH,
+                 result_path=RESULT_PATH):
+        self.control = control
+        self.request_path = request_path
+        self.result_path = result_path
+
+    def _write_result(self, payload):
+        os.makedirs(os.path.dirname(self.result_path), exist_ok=True)
+        tmp = self.result_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.result_path)
+
+    def _existing_result_id(self):
+        try:
+            with open(self.result_path, encoding="utf-8") as f:
+                return json.load(f).get("id")
+        except Exception:  # noqa: BLE001
+            return None
+
+    def poll_once(self):
+        """檢查一次請求檔；有處理回 True，沒有回 False。"""
+        if not os.path.exists(self.request_path):
+            return False
+        try:
+            with open(self.request_path, encoding="utf-8") as f:
+                req = json.load(f)
+        except Exception as e:  # noqa: BLE001
+            self._write_result({"id": None, "action": None, "ok": False,
+                                "text": f"請求檔讀不懂：{e}",
+                                "finished_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+            self._remove_request()
+            return True
+        req_id = req.get("id")
+        action = req.get("action")
+        if req_id and req_id == self._existing_result_id():
+            self._remove_request()
+            return True
+        if action not in self.ALLOWED:
+            self._write_result({"id": req_id, "action": action, "ok": False,
+                                "text": "不支援的指令，只接受 start/stop/restart/status/diagnose",
+                                "finished_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+            self._remove_request()
+            return True
+        log(f"收到 Muse 聊天指令：{action}")
+        try:
+            text = self.control.handle(action)
+            ok = True
+        except Exception as e:  # noqa: BLE001
+            text, ok = f"執行失敗：{e}", False
+        self._write_result({"id": req_id, "action": action, "ok": ok,
+                            "text": text,
+                            "finished_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+        self._remove_request()
+        log(f"Muse 聊天指令 {action} 結果：{text.splitlines()[0] if text else ''}")
+        return True
+
+    def _remove_request(self):
+        try:
+            os.remove(self.request_path)
+        except OSError:
+            pass
+
+    def run_forever(self, interval=2.0):
+        log("Muse 聊天控制通道已啟用（檔案旗標，Telegram 按鈕保留備援）")
+        while True:
+            try:
+                self.poll_once()
+            except Exception as e:  # noqa: BLE001
+                log(f"Muse 聊天通道錯誤，稍後重試：{e}")
+            time.sleep(interval)
 
 
 class Bot:
@@ -506,6 +599,8 @@ class Bot:
                            "尚未綁定，手機對機器人傳 /start 自動綁定"))
         log("等待手機指令中（啟動／停止／重開／狀態／診斷），不要關這個視窗")
         log("=" * 56)
+        threading.Thread(target=FlagChannel(self.control).run_forever,
+                         daemon=True).start()
         while True:
             try:
                 payload = {"timeout": 30,
