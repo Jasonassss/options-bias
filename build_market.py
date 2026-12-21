@@ -552,6 +552,64 @@ def margin_snapshot(dates):
     return None
 
 
+def cb_snapshot(cache):
+    """CB市場溫度自動計算（2026-12-21 使用者問無法算嗎→可以）：
+    櫃買 OpenAPI bond_ISSBD5_data 轉(交)換債發行清單（ListingStatus=2 上櫃中）
+    × Yahoo Finance spark 批次逐檔最近收盤（3個月內最後一筆，.TWO）。
+    回 {d, avg, median, below_pct, n, total, source}；覆蓋率<50% 視為失敗回 None 不編造。
+    歷史累積 cache/cb_history.json 供日後回測門檻。盤後每日管線更新，非盤中即時。"""
+    import requests, statistics, collections
+    rows = []
+    for _ in range(3):
+        try:
+            r = requests.get("https://www.tpex.org.tw/openapi/v1/bond_ISSBD5_data", headers=UA, timeout=60)
+            rows = [x for x in r.json() if x.get("BondCode") and x.get("ListingStatus") == "2"]
+            if rows:
+                break
+        except Exception:
+            time.sleep(3)
+    if not rows:
+        return None
+    codes = [x["BondCode"] for x in rows]
+    vals = {}
+    for i in range(0, len(codes), 20):
+        syms = ",".join(c + ".TWO" for c in codes[i:i + 20])
+        rr = requests.get("https://query1.finance.yahoo.com/v7/finance/spark",
+                          params={"symbols": syms, "range": "3mo", "interval": "1d"},
+                          headers=UA, timeout=30)
+        for it in (rr.json().get("spark") or {}).get("result") or []:
+            resp = it.get("response") or []
+            if not resp:
+                continue
+            ts = resp[0].get("timestamp") or []
+            closes = (resp[0].get("indicators", {}).get("quote", [{}])[0].get("close") or [])
+            pairs = [(t, c) for t, c in zip(ts, closes) if c]
+            if pairs:
+                vals[it["symbol"][:-4]] = pairs[-1]
+        time.sleep(0.2)
+    if len(vals) < len(codes) * 0.5:
+        print(f"  CB均價覆蓋率太低 {len(vals)}/{len(codes)}，不採用")
+        return None
+    tz = dt.timezone(dt.timedelta(hours=8))
+    dates = collections.Counter(dt.datetime.fromtimestamp(t, tz).date().isoformat() for t, c in vals.values())
+    v = [c for t, c in vals.values()]
+    out = {"d": dates.most_common(1)[0][0], "avg": round(statistics.mean(v), 2),
+           "median": round(statistics.median(v), 2),
+           "below_pct": round(sum(x < 100 for x in v) / len(v) * 100, 1),
+           "n": len(v), "total": len(codes),
+           "source": "櫃買發行清單×Yahoo逐檔最近收盤(3個月內)"}
+    try:
+        os.makedirs(cache, exist_ok=True)
+        fn2 = os.path.join(cache, "cb_history.json")
+        hist = json.load(open(fn2, encoding="utf-8")) if os.path.exists(fn2) else []
+        hist = [h for h in hist if h.get("d") != out["d"]] + [{k: v for k, v in out.items() if k != "history"}]
+        json.dump(sorted(hist, key=lambda h: h["d"]), open(fn2, "w", encoding="utf-8"), ensure_ascii=False)
+        out["history"] = sorted(hist, key=lambda h: h["d"])[-60:]
+    except Exception as ex:  # noqa: BLE001
+        print(f"  CB歷史累積失敗：{ex}")
+    return out
+
+
 def chips_snapshot(cache, dates):
     """最近兩個交易日的盤後籌碼快訊（供前端算日增減）。"""
     return [chips_day(cache, d) for d in dates[-2:]] if dates else []
@@ -600,6 +658,12 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  融資餘額失敗：{ex}")
         MG = None
+    print("CB市場溫度（櫃買清單×Yahoo逐檔收盤）")
+    try:
+        CB = cb_snapshot(a.cache)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  CB均價失敗：{ex}")
+        CB = None
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -607,8 +671,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG,
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 
