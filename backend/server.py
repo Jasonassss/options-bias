@@ -255,7 +255,7 @@ class Backend:
                 "age_sec": None, "source": "延遲",
                 "note": "群益未訂到台股 VIX 且 TXO 即時報價未連上，顯示官方收盤"}
 
-    def indices(self):
+    def indices(self, now=None):
         """七項指數即時價：有群益報價標 live，拿不到 live=False 前端標延遲。"""
         spec = [("taiex", "加權指數", "TSEA"), ("tx", "台指期", self.cfg["tx_code"]),
                 ("ftse", "富台指", "OS:ftse"), ("msci", "摩台指", "OS:msci"),
@@ -270,10 +270,15 @@ class Backend:
             from capital_adapter import quote_age_sec
             age = quote_age_sec(q.get("updated"))
             stale = price is not None and age is not None and age > 90
+            # 加權/櫃買13:30收盤後不跳是正常，標收盤不標停滯
+            _now = now or dt.datetime.now(TW); _mins = _now.hour * 60 + _now.minute
+            closed = code in ("TSEA", "OTCA") and (_now.weekday() >= 5 or _mins > 13 * 60 + 35 or _mins < 8 * 60 + 40)
+            if closed:
+                stale = False
             item = {"label": label, "code": code, "live": price is not None,
                     "price": price, "ref": ref, "updated": q.get("updated"),
                     "stale": stale, "age_sec": int(age) if age is not None else None,
-                    "source": "群益停滯" if stale else "群益即時" if price is not None else "延遲"}
+                    "source": "群益停滯" if stale else "群益收盤" if closed and price is not None else "群益即時" if price is not None else "延遲"}
             if price is not None and ref:
                 item["chg"] = round(price - ref, 3)
                 item["pct"] = round((price - ref) / ref * 100, 2)
