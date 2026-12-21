@@ -527,11 +527,32 @@ def chips_day(cache, date):
     return out
 
 
-def margin_snapshot(dates):
-    """融資餘額（證交所 MI_MARGN 信用交易統計，上市）：最近一個有資料的交易日。
-    回 {d, amount_yi（融資金額億元）, prev_yi, chg_yi, units}；抓不到回 None，不編造。
-    供②K線頁融資四象限（鄭詩翰社團深挖，待驗證）。"""
+def _margin_day(date):
+    """證交所 MI_MARGN 某日上市融資金額（億元）；無資料回 None。"""
     import requests
+    r = requests.get("https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
+                     params={"date": date.replace("-", ""), "selectType": "MS", "response": "json"},
+                     headers=UA, timeout=60)
+    j = r.json()
+    if j.get("stat") != "OK":
+        return None
+    for tbl in j.get("tables", []):
+        for row in tbl.get("data", []):
+            if row and row[0].startswith("融資金額"):
+                return round(num(row[5]) / 1e5, 1)  # 仟元→億元
+    return None
+
+
+def margin_snapshot(dates, cache="cache"):
+    """融資餘額（證交所 MI_MARGN 信用交易統計，上市）：最近一個有資料的交易日。
+    回 {d, amount_yi, prev_yi, chg_yi, source, timer}；抓不到回 None，不編造。
+    供②K線頁融資四象限＋⑨CB頁融資清洗120天計時器（鄭詩翰，待驗證）。
+    歷史累積 cache/margin_history.json（上市口徑）；每次管線最多回補近150天內
+    缺漏的12個平日（對證交所客氣），高峰/觸發日以累積序列計算、缺漏會明標。
+    上市櫃合計無穩定公開歷史管線，只附查證錨點（2026-10上旬高峰約8,830億、
+    12/18合計5,512.19億，理財周刊2026-12-21），不與上市序列混算。"""
+    import requests
+    out = None
     for date in reversed(dates[-5:]):
         try:
             r = requests.get("https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN",
@@ -543,21 +564,70 @@ def margin_snapshot(dates):
             for tbl in j.get("tables", []):
                 for row in tbl.get("data", []):
                     if row and row[0].startswith("融資金額"):
-                        prev, today = num(row[4]) / 1e5, num(row[5]) / 1e5  # 仟元→億元
-                        return {"d": date, "amount_yi": round(today, 1), "prev_yi": round(prev, 1),
-                                "chg_yi": round(today - prev, 1), "source": "twse MI_MARGN"}
+                        prev, today = num(row[4]) / 1e5, num(row[5]) / 1e5
+                        out = {"d": date, "amount_yi": round(today, 1), "prev_yi": round(prev, 1),
+                               "chg_yi": round(today - prev, 1), "source": "twse MI_MARGN（上市）"}
+                        break
+            if out:
+                break
             time.sleep(2.5)
         except Exception as ex:  # noqa: BLE001
             print(f"  融資餘額 {date} 失敗：{ex}")
-    return None
+    if not out:
+        return None
+    try:
+        os.makedirs(cache, exist_ok=True)
+        fn = os.path.join(cache, "margin_history.json")
+        hist = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else []
+        by = {h["d"]: h["listed_yi"] for h in hist if h.get("d") and h.get("listed_yi")}
+        by[out["d"]] = out["amount_yi"]
+        # 回補近150天缺漏平日（每次最多12天，管線每小時跑會逐漸補齊）
+        last = dt.date.fromisoformat(out["d"])
+        want = [last - dt.timedelta(days=i) for i in range(150, -1, -1)]
+        want = [d for d in want if d.weekday() < 5 and d.isoformat() not in by][:12]
+        for d in want:
+            try:
+                v = _margin_day(d.isoformat())
+                if v:
+                    by[d.isoformat()] = v
+            except Exception as ex:  # noqa: BLE001
+                print(f"  融資回補 {d} 失敗：{ex}")
+            time.sleep(1.2)
+        hist = [{"d": d, "listed_yi": by[d]} for d in sorted(by)]
+        json.dump(hist, open(fn, "w", encoding="utf-8"), ensure_ascii=False)
+        # 清洗計時器：近400天上市融資高峰回落>=30%首日=T0，T0+120日曆天
+        win = [h for h in hist if (last - dt.date.fromisoformat(h["d"])).days <= 400]
+        peak = max(win, key=lambda h: h["listed_yi"])
+        drop = (out["amount_yi"] / peak["listed_yi"] - 1) * 100
+        t0 = next((h["d"] for h in win if h["d"] > peak["d"]
+                   and h["listed_yi"] <= peak["listed_yi"] * 0.7), None)
+        timer = {"peak_d": peak["d"], "peak_yi": peak["listed_yi"],
+                 "now_yi": out["amount_yi"], "now_d": out["d"], "drop_pct": round(drop, 1),
+                 "trigger_yi": round(peak["listed_yi"] * 0.7, 1), "t0": t0,
+                 "hist_n": len(hist), "hist_from": hist[0]["d"],
+                 "anchor_total": "上市櫃合計查證錨點：2026-10上旬高峰約8,830億→12/18 5,512.19億（-37.57%，理財周刊2026-12-21）；計時器本體用上市口徑自動序列，不混算"}
+        if t0:
+            t0d = dt.date.fromisoformat(t0)
+            timer.update({"end_d": (t0d + dt.timedelta(days=120)).isoformat(),
+                          "elapsed_d": (last - t0d).days,
+                          "remain_d": 120 - (last - t0d).days})
+        out["timer"] = timer
+        out["history"] = hist[-90:]
+    except Exception as ex:  # noqa: BLE001
+        print(f"  融資歷史/計時器失敗：{ex}")
+    return out
 
 
 def cb_snapshot(cache):
     """CB市場溫度自動計算（2026-12-21 使用者問無法算嗎→可以）：
     櫃買 OpenAPI bond_ISSBD5_data 轉(交)換債發行清單（ListingStatus=2 上櫃中）
     × Yahoo Finance spark 批次逐檔最近收盤（3個月內最後一筆，.TWO）。
-    回 {d, avg, median, below_pct, n, total, source}；覆蓋率<50% 視為失敗回 None 不編造。
-    歷史累積 cache/cb_history.json 供日後回測門檻。盤後每日管線更新，非盤中即時。"""
+    回 {d, avg, median, below_pct, p25/p75/p90, below110_pct, dist[], stale30,
+    risk180[], n, total, source}；覆蓋率<50% 視為失敗回 None 不編造。
+    CB溫度2.0分布（鄭詩翰判底核心：<110%占比與PR75）；risk180=賣回/到期
+    180天內清單（櫃買發行清單日期欄位齊全才做）。轉換價值/溢價率需現行
+    轉換價（清單只有發行時轉換價、未含調整）不可靠，不做、不編造。
+    歷史累積 cache/cb_history.json（不含risk180）供日後回測門檻。盤後更新。"""
     import requests, statistics, collections
     rows = []
     for _ in range(3):
@@ -592,22 +662,140 @@ def cb_snapshot(cache):
         return None
     tz = dt.timezone(dt.timedelta(hours=8))
     dates = collections.Counter(dt.datetime.fromtimestamp(t, tz).date().isoformat() for t, c in vals.values())
-    v = [c for t, c in vals.values()]
-    out = {"d": dates.most_common(1)[0][0], "avg": round(statistics.mean(v), 2),
+    v = sorted(c for t, c in vals.values())
+    modal_d = dates.most_common(1)[0][0]
+
+    def pctile(p):
+        k = (len(v) - 1) * p / 100
+        lo, hi = int(k), min(int(k) + 1, len(v) - 1)
+        return round(v[lo] + (v[hi] - v[lo]) * (k - lo), 2)
+
+    buckets = [("<95", 0, 95), ("95–100", 95, 100), ("100–105", 100, 105),
+               ("105–110", 105, 110), ("110–120", 110, 120), ("≥120", 120, 1e18)]
+    dist = [{"label": lab, "n": sum(lo <= x < hi for x in v),
+             "pct": round(sum(lo <= x < hi for x in v) / len(v) * 100, 1)}
+            for lab, lo, hi in buckets]
+    modal = dt.date.fromisoformat(modal_d)
+    stale30 = sum(1 for t, c in vals.values()
+                  if (modal - dt.datetime.fromtimestamp(t, tz).date()).days > 30)
+    # 賣回/到期180天清單（日期欄位來自櫃買發行清單，價格用逐檔最近收盤）
+    risk = []
+    for x in rows:
+        for kind, field in (("賣回", "PutOptionDate"), ("到期", "MaturityDate")):
+            raw = str(x.get(field) or "")
+            try:
+                dd = dt.datetime.strptime(raw, "%Y%m%d").date()
+            except ValueError:
+                continue
+            if 0 <= (dd - modal).days <= 180:
+                pv = vals.get(x["BondCode"])
+                put = num(x.get("PutOptionPrice"))
+                risk.append({"d": dd.isoformat(), "days": (dd - modal).days, "kind": kind,
+                             "code": x["BondCode"], "name": x.get("ShortName") or "",
+                             "price": round(pv[1], 2) if pv else None,
+                             "price_d": dt.datetime.fromtimestamp(pv[0], tz).date().isoformat() if pv else None,
+                             "put_price": round(put, 2) if put else None,
+                             "outstanding_yi": round((num(x.get("OutstandingAmount")) or 0) / 1e8, 1)})
+    risk.sort(key=lambda e: (e["d"], e["code"]))
+    out = {"d": modal_d, "avg": round(statistics.mean(v), 2),
            "median": round(statistics.median(v), 2),
            "below_pct": round(sum(x < 100 for x in v) / len(v) * 100, 1),
+           "p25": pctile(25), "p75": pctile(75), "p90": pctile(90),
+           "below110_pct": round(sum(x < 110 for x in v) / len(v) * 100, 1),
+           "dist": dist, "stale30": stale30, "risk180": risk[:60],
+           "risk180_n": len(risk),
            "n": len(v), "total": len(codes),
            "source": "櫃買發行清單×Yahoo逐檔最近收盤(3個月內)"}
     try:
         os.makedirs(cache, exist_ok=True)
         fn2 = os.path.join(cache, "cb_history.json")
         hist = json.load(open(fn2, encoding="utf-8")) if os.path.exists(fn2) else []
-        hist = [h for h in hist if h.get("d") != out["d"]] + [{k: v for k, v in out.items() if k != "history"}]
+        hist = [h for h in hist if h.get("d") != out["d"]] + [{k: v for k, v in out.items() if k not in ("history", "risk180")}]
         json.dump(sorted(hist, key=lambda h: h["d"]), open(fn2, "w", encoding="utf-8"), ensure_ascii=False)
         out["history"] = sorted(hist, key=lambda h: h["d"])[-60:]
     except Exception as ex:  # noqa: BLE001
         print(f"  CB歷史累積失敗：{ex}")
     return out
+
+
+def otc_rs_snapshot(cache):
+    """櫃買相對強弱四格（鄭詩翰，⑨CB頁）：櫃買vs87MA × 加權vs87MA + RS60。
+    櫃買指數公開長歷史不足（Yahoo ^TWOII 無資料、櫃買OpenAPI只回當月），
+    用元大富櫃50 ETF 006201.TWO 當櫃買代理（明標代理、非櫃買指數本身），
+    加權用 Yahoo ^TWII，15年日K對齊。回測2016起四格狀態後20/60日加權報酬、
+    背離首日、RS60分桶（重疊樣本）。抓不到用 cache/otc_rs.json 上次結果標stale。"""
+    import requests, statistics
+    fn = os.path.join(cache, "otc_rs.json")
+    try:
+        def yahoo(sym):
+            r = requests.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}"
+                             "?range=15y&interval=1d", headers=UA, timeout=30)
+            r.raise_for_status()
+            res = r.json()["chart"]["result"][0]
+            ts, q = res["timestamp"], res["indicators"]["quote"][0]
+            off = res["meta"].get("gmtoffset", 0)
+            return {dt.datetime.fromtimestamp(t + off, dt.timezone.utc).date().isoformat(): q["close"][i]
+                    for i, t in enumerate(ts) if q["close"][i]}
+        otc, tw = yahoo("006201.TWO"), yahoo("%5ETWII")
+        dates = sorted(set(otc) & set(tw))
+        if len(dates) < 400:
+            raise ValueError(f"對齊樣本太少 {len(dates)}")
+        O = [otc[d] for d in dates]
+        T = [tw[d] for d in dates]
+        ma = lambda a, i: sum(a[i - 86:i + 1]) / 87 if i >= 86 else None
+        states = [None if i < 86 else (O[i] >= ma(O, i), T[i] >= ma(T, i))
+                  for i in range(len(dates))]
+        keys = {(True, True): "both_up", (False, True): "divergence",
+                (True, False): "otc_up_tw_down", (False, False): "both_down"}
+
+        def fwd(idxs, h):
+            rs = [T[i + h] / T[i] - 1 for i in idxs if i + h < len(dates)]
+            if not rs:
+                return None
+            return {"n": len(rs), "win": round(sum(r > 0 for r in rs) / len(rs) * 100, 1),
+                    "avg": round(statistics.mean(rs) * 100, 2)}
+        bt = {}
+        base = [i for i, d in enumerate(dates) if d >= "2016-01-01"]
+        bt["base"] = {"d20": fwd(base, 20), "d60": fwd(base, 60)}
+        for st, key in keys.items():
+            idxs = [i for i in base if states[i] == st]
+            bt[key] = {"d20": fwd(idxs, 20), "d60": fwd(idxs, 60), "days": len(idxs)}
+        first = [i for i in base if states[i] == (False, True) and states[i - 1] != (False, True)]
+        bt["divergence_first"] = {"d20": fwd(first, 20), "d60": fwd(first, 60)}
+        rs60 = lambda i: ((O[i] / O[i - 60]) / (T[i] / T[i - 60]) - 1) * 100
+        bt["rs60_buckets"] = []
+        for lab, lo, hi in (("<-10%", -999, -10), ("-10~-5%", -10, -5), ("-5~0%", -5, 0),
+                            ("0~5%", 0, 5), (">=5%", 5, 999)):
+            idxs = [i for i in base if i >= 60 and lo <= rs60(i) < hi]
+            bt["rs60_buckets"].append({"label": lab, "d60": fwd(idxs, 60)})
+        i = len(dates) - 1
+        streak = 1
+        while i - streak >= 0 and states[i - streak] == states[i]:
+            streak += 1
+        out = {"d": dates[i], "state": keys[states[i]], "streak": streak,
+               "since": dates[i - streak + 1],
+               "otc_close": round(O[i], 2), "otc_ma87": round(ma(O, i), 2),
+               "otc_dist_pct": round((O[i] / ma(O, i) - 1) * 100, 1),
+               "tw_close": round(T[i], 1), "tw_ma87": round(ma(T, i), 1),
+               "tw_dist_pct": round((T[i] / ma(T, i) - 1) * 100, 1),
+               "rs60": round(rs60(i), 1),
+               "otc60_pct": round((O[i] / O[i - 60] - 1) * 100, 1),
+               "tw60_pct": round((T[i] / T[i - 60] - 1) * 100, 1),
+               "sample": {"from": dates[0], "to": dates[i], "n": len(dates),
+                          "bt_from": "2016-01-01"},
+               "backtest": bt,
+               "source": "櫃買代理006201.TWO(元大富櫃50)×加權^TWII，Yahoo 15年日K；非櫃買指數本身"}
+        os.makedirs(cache, exist_ok=True)
+        json.dump(out, open(fn, "w", encoding="utf-8"), ensure_ascii=False)
+        return out
+    except Exception as ex:  # noqa: BLE001
+        print(f"  櫃買相對強弱失敗：{ex}")
+        if os.path.exists(fn):
+            old = json.load(open(fn, encoding="utf-8"))
+            old["stale"] = True
+            return old
+        return None
+
 
 
 def chips_snapshot(cache, dates):
@@ -654,7 +842,7 @@ def main():
         CH = []
     print("融資餘額（證交所 MI_MARGN）")
     try:
-        MG = margin_snapshot([x["d"] for x in K])
+        MG = margin_snapshot([x["d"] for x in K], a.cache)
     except Exception as ex:  # noqa: BLE001
         print(f"  融資餘額失敗：{ex}")
         MG = None
@@ -664,6 +852,12 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  CB均價失敗：{ex}")
         CB = None
+    print("櫃買相對強弱（006201代理×加權87MA四格）")
+    try:
+        RS = otc_rs_snapshot(a.cache)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  櫃買相對強弱失敗：{ex}")
+        RS = None
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -671,8 +865,8 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB,
-        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "account": "demo"},
+        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
+        "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "otc_rs": "yahoo-proxy" if RS else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
 

@@ -120,8 +120,12 @@ async function loadMarket() {
   if (S.market?.live) {
     try { const v = await getJSON(apiBase() + '/api/vix', 8000); if (v?.vix?.length) { S.market.vix = v.vix; (S.market.flags ||= {}).vix = 'taifex'; pipeOk('VIX') } else pipeFail('VIX', '後端無資料') } catch (e) { pipeFail('VIX', e) }
     if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix } catch (e) {} }
-    // CB均價是每日盤後自動資料，後端即時 market 沒有這欄，要從盤後 market.json 補上，不然CB頁空白
-    if (!S.market.cb) { try { const eod = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); if (eod?.cb) { S.market.cb = eod.cb; (S.market.flags ||= {}).cb = eod.flags?.cb || 'tpex+yahoo'; pipeOk('CB盤後') } } catch (e) { pipeFail('CB盤後', e) } }
+    // CB均價/櫃買相對強弱/融資計時器是每日盤後自動資料，後端即時 market 沒有這些欄，要從盤後 market.json 補上，不然CB頁空白
+    if (!S.market.cb || !S.market.otc_rs || !S.market.margin?.timer) { try { const eod = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000);
+      if (eod?.cb && !S.market.cb) { S.market.cb = eod.cb; (S.market.flags ||= {}).cb = eod.flags?.cb || 'tpex+yahoo' }
+      if (eod?.otc_rs && !S.market.otc_rs) { S.market.otc_rs = eod.otc_rs; (S.market.flags ||= {}).otc_rs = eod.flags?.otc_rs || 'yahoo-proxy' }
+      if (eod?.margin?.timer && !S.market.margin?.timer) S.market.margin = eod.margin;
+      pipeOk('CB盤後') } catch (e) { pipeFail('CB盤後', e) } }
   }
 }
 async function loadAccount() {
