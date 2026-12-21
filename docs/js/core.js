@@ -5,7 +5,7 @@ const S = {
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
   cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
-  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false, chainFail: 0, beErr: '',
+  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false, chainFail: 0, beErr: '', relayAt: 0, relayDataAt: null,
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
@@ -124,7 +124,7 @@ function simTick() {
 // 用即時價更新 K 線最後一根（示範：改最後一根；真實：今天的 K 棒）
 function liveBar() {
   const k = S.market?.kline, U = S.chain?.underlying?.price; if (!k?.length || U == null) return;
-  if (S.chain.demo || S.src !== 'live') return;   // 示範／盤後報價不要畫進 K 線
+  if (S.chain.demo || (S.src !== 'live' && S.src !== 'relay')) return;   // 示範／盤後報價不要畫進 K 線（中繼是真報價只是延遲，可畫）
   let b = k[k.length - 1];
   if (S.market?.flags?.kline === 'taifex' && b.d < todayISO()) { b = { d: todayISO(), o: U, h: U, l: U, c: U, v: 0, live: true }; k.push(b) }
   b.c = U; b.h = Math.max(b.h, U); b.l = Math.min(b.l, U);
@@ -226,6 +226,16 @@ async function probeBackendChain() {
   }
   throw lastErr || new Error('無後端候選網址');
 }
+// 中繼資料：手機被防火牆擋連不上後端時，Muse 每約2分鐘把後端快照同步到網站 data/relay.json。
+// 只在 relay_at 夠新（<15分鐘）才用，誠實標更新時間與延遲，不假裝即時、不顯示示範舊值。
+async function fetchRelay() {
+  const r = await getJSON('data/relay.json?t=' + Date.now(), 8000);
+  const at = r?.relay_at ? Date.parse(r.relay_at) : NaN;
+  if (!r?.chain?.rows?.length || isNaN(at) || Date.now() - at > 15 * 60 * 1000) throw new Error('中繼資料過舊或缺失');
+  window.__relay = { indices: r.indices || null, watch: r.watch || [], at: r.relay_at };
+  S.relayDataAt = r.relay_at; S.relayAt = Date.now();
+  return norm(r.chain);
+}
 async function connect() {
   // 先用盤後 chain 立即渲染（不等後端/market串行逾時造成整頁空白），後端成功再升級即時
   let rendered = false;
@@ -233,7 +243,7 @@ async function connect() {
   const eodP = (async () => {
     try { const eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 60000), 8000));
       pipeOk('盤後chain');
-      if (!S.beOk) { S.chain = eod; S.src = 'eod'; S.mode = backendWanted() ? 'err' : 'eod'; S.eodAt = Date.now(); renderFirst(); }
+      if (!S.beOk && S.src !== 'relay') { S.chain = eod; S.src = 'eod'; S.mode = backendWanted() ? 'err' : 'eod'; S.eodAt = Date.now(); renderFirst(); }
     } catch (e1) { pipeFail('盤後chain', e1) }
   })();
   const marketP = loadMarket().then(() => { if (rendered) renderAll(); }).catch(() => {});
@@ -246,8 +256,14 @@ async function connect() {
     S.chainFail = (S.chainFail || 0) + 1;
     if (backendWanted()) { if (S.chainFail >= 1) pipeFail('後端chain', e); }
     else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
+    try {
+      const rc = await fetchRelay();
+      S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料');
+      renderFirst(); if (rendered) renderAll();
+    } catch (e3) { pipeFail('中繼資料', e3) }
     await eodP;
-    if (!S.chain) {
+    if (S.src === 'relay') { /* 中繼已接手，不退回盤後/示範 */ }
+    else if (!S.chain) {
       try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
       catch (e2) { $('pg').innerHTML = '<p class="empty">讀不到資料，請用後端網址開啟此頁。</p>'; return }
       S.mode = S.cfg.api ? 'err' : 'demo';
@@ -261,6 +277,17 @@ function loop() {
   S.t = setTimeout(async () => {
     if (!document.hidden) {
       if (S.src === 'demo' && !S.cfg.api) simTick();
+      else if (S.src === 'relay') {
+        // 中繼模式：每60秒重抓中繼快照＋探測後端，防火牆規則完成就自動切回真即時
+        if (Date.now() - (S.relayAt || 0) > 60000) {
+          S.relayAt = Date.now();
+          try { const c = await probeBackendChain(); S.beOk = true;
+            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; loadMarket(); }
+          } catch (e) {
+            try { S.chain = await fetchRelay(); pipeOk('中繼資料') } catch (e2) { pipeFail('中繼資料', e2) }
+          }
+        }
+      }
       else if (S.src === 'eod') {
         // 有設後端但目前盤後：每 15 秒試一次後端，群益連上就自動切即時
         if ((S.cfg.api || S.beOk) && Date.now() - (S.beAt || 0) > 15000) {
@@ -515,8 +542,8 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('button'); 
 function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
-  const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode);
-  b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(S.relayDataAt || '').slice(11, 19)}・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
