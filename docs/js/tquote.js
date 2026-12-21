@@ -225,8 +225,8 @@ ${verdict}
   $('tb').addEventListener('click', e => { const tr = e.target.closest('tr[data-k]'); if (!tr) return; const k = +tr.dataset.k; open(`履約價 ${n(k)} 白話解釋`, rowExplain(S.chain.rows.find(r => r.k === k)), k) });
   $('tb').addEventListener('keydown', e => { if (e.key === 'Enter') { const tr = e.target.closest('tr[data-k]'); tr && tr.click() } });
   $('sub').addEventListener('click', e => {
-    if (e.target.id === 'expand') { S.expanded = true; renderAll() }
-    if (e.target.id === 'collapse') { S.expanded = false; renderAll() }
+    if (e.target.id === 'expand') { S.expanded = true; renderAll(false,true) }
+    if (e.target.id === 'collapse') { S.expanded = false; renderAll(false,true) }
     if (e.target.id === 'guide') open('新手教學：三分鐘看懂 T 字報價', `
 <h4>1. 先找中線</h4><p>中間那一欄是「履約價」，像一把尺。左邊是<b class="r">買權（賭漲）</b>，右邊是<b class="g">賣權（賭跌）</b>，形狀像 T，所以叫 T 字報價。</p>
 <h4>2. 再找黃框</h4><p>黃框是最接近目前指數的價位（價平），會跟著指數移動，按「回到價平」可以跳回去。灰掉的格子是「價內」那一側，刻意淡化讓你專心看價外。</p>
@@ -234,6 +234,6 @@ ${verdict}
 <h4>4. 看人氣與力道</h4><ul><li>總量：今天成交多少口。</li><li>未平倉：還留在市場上的口數，橘框是最大的那個。</li><li>累積淨／本盤淨：紅＝主動買多、綠＝主動賣多。</li></ul>
 <h4>5. 手機怎麼看</h4><p>手機預設「精簡欄位」，只留未平倉、成交價與漲跌；按「完整欄位」可看全部、左右滑動。點任一列都能看到完整白話說明，還能直接下模擬單。</p>`);
   });
-  $('modeBtn').onclick = () => { S.compact = !S.compact; save('txo.compact', S.compact ? '1' : '0'); renderAll() };
+  $('modeBtn').onclick = () => { S.compact = !S.compact; save('txo.compact', S.compact ? '1' : '0'); renderAll(false,true) };
   $('atmBtn').onclick = toATM;
 })();
