@@ -281,8 +281,11 @@ def _call_stock(quote, sk, method, *args):
     當最後參數、回傳 (stock, rc)。有 type library 就照官方簽名，
     沒有才退回舊的無結構呼叫。"""
     fn = getattr(quote, method)
-    if sk is not None and hasattr(sk, "SKSTOCKLONG"):
-        return fn(*args, sk.SKSTOCKLONG())
+    # 海外 GetStockBy*LONG 要 SKFOREIGNLONG 結構（官方說明 4-5-15/17），
+    # 國內要 SKSTOCKLONG；帶錯結構取不到報價。
+    struct_name = "SKFOREIGNLONG" if "SKOSQuoteLib" in method else "SKSTOCKLONG"
+    if sk is not None and hasattr(sk, struct_name):
+        return fn(*args, getattr(sk, struct_name)())
     return fn(*args)
 
 
@@ -531,31 +534,77 @@ class CapitalAdapter:
                     state["symbols"] = mapping
                     diag["overseas_symbols"] = mapping
                     syms = "#".join(v["symbol"] for v in mapping.values())
+                    diag["overseas_request_syms"] = syms
                     try:
-                        rc = osq.RequestStocks(-1, syms)
+                        # 官方說明 4-5-6：方法名 SKOSQuoteLib_RequestStocks、
+                        # psPageNo 固定帶 1。舊版少了 SKOSQuoteLib_ 前綴且頁號 -1，
+                        # 方法不存在直接 AttributeError，海外四項從未訂閱成功。
+                        fn = getattr(osq, "SKOSQuoteLib_RequestStocks", None) \
+                            or getattr(osq, "RequestStocks")
+                        rc = fn(1, syms)
                         diag["overseas_request_rc"] = rc[-1] if isinstance(rc, (list, tuple)) else rc
                         state["subscribed"] = True
+                        diag.pop("overseas_error", None)
                     except Exception as e:  # noqa: BLE001
                         diag["overseas_error"] = f"海外訂閱失敗：{e}"
                     store.set_status(diag=diag)
 
+                state["subscribe_fn"] = os_subscribe
+
                 def os_put(symbol, stock):
                     q = _stock_to_quote(stock) if not isinstance(stock, dict) else stock
                     if not q or q.get("price") is None:
-                        return
+                        return False
                     key = overseas_key_for_symbol(symbol or q.get("code"), state["symbols"])
                     if key:
                         q.pop("code", None)
                         q["symbol"] = symbol or q.get("symbol")
                         store.put("OS:" + key, q)
+                        diag.setdefault("overseas_live_keys", [])
+                        if key not in diag["overseas_live_keys"]:
+                            diag["overseas_live_keys"] = sorted(
+                                diag["overseas_live_keys"] + [key])
+                            store.set_status(diag=diag)
+                        return True
+                    return False
+
+                def os_poll():
+                    """輪詢備援：訂閱後每幾秒用 GetStockByNoLONG 主動取快照，
+                    事件沒進來也拿得到價；同時是訂閱當下的初始快照。"""
+                    if not state.get("subscribed"):
+                        return
+                    got = []
+                    for key, v in (state.get("symbols") or {}).items():
+                        sym = v.get("symbol") or ""
+                        for cand in (sym, sym.split(",")[-1]):
+                            if not cand:
+                                continue
+                            try:
+                                stock, rc = _call_stock(
+                                    osq, sk, "SKOSQuoteLib_GetStockByNoLONG", cand)
+                                if rc == 0 and os_put(sym, stock):
+                                    got.append(key)
+                                    break
+                                diag[f"overseas_poll_{key}_rc"] = rc
+                            except Exception as e:  # noqa: BLE001
+                                diag[f"overseas_poll_{key}_error"] = str(e)[:200]
+                    if got:
+                        diag["overseas_poll_ok"] = sorted(set(got))
+                        diag["overseas_last_poll_at"] = dt.datetime.now(TW).isoformat(
+                            timespec="seconds")
+                    store.set_status(diag=diag)
+
+                state["poll_fn"] = os_poll
 
                 class OverseasSink:
                     def OnConnect(self, *a):
                         diag["overseas_on_connect"] = list(a)
                         state["ready"] = True
                         # 先抓商品清單比對交易所字串；抓不到就直接用候選訂閱
-                        for name in ("GetProductList", "SKOSQuoteLib_GetProductList",
-                                     "GetProducts", "RequestProductList", "GetStockList"):
+                        # 官方說明 4-5-4：SKOSQuoteLib_RequestOverseaProducts，
+                        # 商品列由 OnOverseaProducts 事件回傳。
+                        for name in ("SKOSQuoteLib_RequestOverseaProducts",
+                                     "RequestOverseaProducts", "GetProductList"):
                             fn = getattr(osq, name, None)
                             if fn:
                                 try:
@@ -571,44 +620,55 @@ class CapitalAdapter:
                     def _product_row(self, *a):
                         for v in a:
                             if isinstance(v, str) and "," in v:
-                                if v.startswith("##"):
-                                    os_subscribe()
-                                else:
-                                    state["products"].append(v)
+                                for line in v.replace("\r", "\n").split("\n"):
+                                    line = line.strip()
+                                    if not line or "," not in line:
+                                        continue
+                                    if line.startswith("##"):
+                                        os_subscribe()
+                                    else:
+                                        state["products"].append(line)
+                        diag["overseas_product_rows"] = len(state["products"])
+                        # 留樣本列供除錯商品列格式（不含帳戶資料）
+                        diag["overseas_product_sample"] = state["products"][:3]
+                        roots = ("TWN", "MTW", "FMTW", "DX", "SUSDTWD")
+                        diag["overseas_product_hits"] = [
+                            r for r in state["products"]
+                            if any(root in r for root in roots)][:20]
 
+                    # 官方事件名（說明 4-5-b/d）
+                    OnOverseaProducts = _product_row
+                    OnOverseaProductsDetail = _product_row
                     OnProduct = _product_row
                     OnNotifyProduct = _product_row
                     OnProductList = _product_row
                     OnNotifyProductList = _product_row
 
                     def _quote(self, *a):
-                        # 事件簽名未公開：可能是 (market,index)、(symbol,...) 或直接給結構
+                        # 官方說明 4-5-e：OnNotifyQuoteLONG(nIndex) 只有一個參數，
+                        # 用 SKOSQuoteLib_GetStockByIndexLONG(nIndex, SKFOREIGNLONG) 取價。
+                        # 舊版要求兩個 int 參數，事件進來也直接丟掉。
                         try:
+                            diag["overseas_quote_events"] = \
+                                diag.get("overseas_quote_events", 0) + 1
                             for v in a:
                                 if hasattr(v, "sDecimal") or hasattr(v, "nClose"):
                                     os_put(None, v); return
-                            if len(a) >= 2 and all(isinstance(x, int) for x in a[:2]):
-                                for name in ("SKOSQuoteLib_GetStockByIndexLONG",
-                                             "GetStockByIndexLONG", "GetStockByIndex"):
-                                    fn = getattr(osq, name, None)
-                                    if fn:
-                                        try:
-                                            stock, _rc = _call_stock(osq, sk, name, a[0], a[1])
-                                        except Exception:  # noqa: BLE001
-                                            stock = fn(a[0], a[1])
-                                        if isinstance(stock, (list, tuple)):
-                                            stock = stock[0]
-                                        os_put(None, stock); return
+                            ints = [x for x in a if isinstance(x, int)]
+                            if ints:
+                                index = ints[-1]  # 單參數=index；雙參數(market,index)取後者
+                                stock, _rc = _call_stock(
+                                    osq, sk, "SKOSQuoteLib_GetStockByIndexLONG", index)
+                                if isinstance(stock, (list, tuple)):
+                                    stock = stock[0]
+                                os_put(None, stock); return
                             sym = next((x for x in a if isinstance(x, str) and "," in x), None)
                             if sym:
-                                for name in ("SKOSQuoteLib_GetStockByNoLONG", "GetStockByNoLONG",
-                                             "GetStockByNo", "GetQuote"):
-                                    fn = getattr(osq, name, None)
-                                    if fn:
-                                        stock = fn(sym)
-                                        if isinstance(stock, (list, tuple)):
-                                            stock = stock[0]
-                                        os_put(sym, stock); return
+                                stock, _rc = _call_stock(
+                                    osq, sk, "SKOSQuoteLib_GetStockByNoLONG", sym)
+                                if isinstance(stock, (list, tuple)):
+                                    stock = stock[0]
+                                os_put(sym, stock); return
                         except Exception as e:  # noqa: BLE001
                             diag["overseas_quote_error"] = str(e)[:200]
 
@@ -811,6 +871,7 @@ class CapitalAdapter:
             refresh_sec = max(15, int(self.cfg.get("account_refresh_sec") or 30))
             next_acct = time.time() + refresh_sec
             next_codes = time.time() + 60
+            next_os_poll = 0.0
             while True:  # COM 事件泵（reply_conn/quote_conn 保活中）
                 pump()
                 now = time.time()
@@ -821,20 +882,14 @@ class CapitalAdapter:
                         and now >= overseas["subscribe_at"]:
                     overseas["subscribe_at"] = None
                     # 商品清單沒回 ## 就用已收到的列比對、不足用候選字串訂閱
-                    try:
-                        mapping = match_overseas_symbols(overseas.get("products"))
-                        for key, spec in OVERSEAS_INDEX.items():
-                            mapping.setdefault(key, {"symbol": spec["candidates"][0],
-                                                     "name": "", "guessed": True,
-                                                     "different": False})
-                        overseas["symbols"] = mapping
-                        diag["overseas_symbols"] = mapping
-                        overseas["obj"].RequestStocks(
-                            -1, "#".join(v["symbol"] for v in mapping.values()))
-                        overseas["subscribed"] = True
-                        store.set_status(diag=diag)
-                    except Exception as e:  # noqa: BLE001
-                        diag["overseas_error"] = f"海外訂閱失敗：{e}"
+                    # （與 OnOverseaProducts 的 ## 路徑共用同一支 os_subscribe）
+                    if overseas.get("subscribe_fn"):
+                        overseas["subscribe_fn"]()
+                    next_os_poll = 0.0  # 訂閱完立刻輪詢拿初始快照
+                if overseas.get("subscribed") and now >= next_os_poll:
+                    if overseas.get("poll_fn"):
+                        overseas["poll_fn"]()
+                    next_os_poll = now + 5
                 if now >= next_codes:
                     refresh_codes()
                     next_codes = time.time() + 60
