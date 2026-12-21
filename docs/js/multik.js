@@ -285,6 +285,7 @@
   });
 
   function inject() {
+    if (window.__userScrolling && window.__userScrolling()) return; // 滑動中不插入/搬移節點，避免畫面跳動，停手後 interval 補上
     const main = document.getElementById('kchart-main');
     if (!main) return;
     if (!data) { load(); return; }

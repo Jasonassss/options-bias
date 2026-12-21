@@ -154,7 +154,7 @@ async function connect() {
   }
   await loadMarket();
   Store.cache = {};
-  renderAll(true); loop();
+  renderAll(true,true); loop();
 }
 function loop() {
   clearTimeout(S.t);
@@ -354,7 +354,7 @@ function route() {
       : `<button class="pill" data-x="page-${S.route}">這頁怎麼看</button>`);
   document.body.dataset.route = S.route;
   $('view').scrollTop = 0;
-  renderAll(true);
+  renderAll(true,true);
 }
 addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
@@ -375,22 +375,46 @@ function renderBar() {
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
 }
-function renderAll(full) {
+/* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
+   舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，
+   跟手指與慣性打架，畫面一直跳。改為：滑動中只更新頂欄價格，
+   停手約 0.9 秒後才重繪；重繪時先撐住舊高度避免塌陷夾捲動。 */
+let scrollBusyUntil = 0, touching = false, restoring = false;
+const markScroll = () => { if (!restoring) scrollBusyUntil = Date.now() + 900 };
+addEventListener('touchstart', () => { touching = true; markScroll() }, { passive: true, capture: true });
+addEventListener('touchmove', markScroll, { passive: true, capture: true });
+addEventListener('touchend', () => { touching = false; markScroll() }, { passive: true, capture: true });
+addEventListener('touchcancel', () => { touching = false; markScroll() }, { passive: true, capture: true });
+addEventListener('wheel', markScroll, { passive: true, capture: true });
+addEventListener('scroll', markScroll, { passive: true, capture: true });
+window.__userScrolling = () => touching || Date.now() < scrollBusyUntil;
+
+function renderAll(full, force) {
   if (!S.chain) return;
   renderBar();
   const isT = S.route === 'tquote';
   $('tq').hidden = !isT; $('pg').hidden = isT;
-  // 保存捲動位置：即時更新重繪整頁時內容高度瞬間塌陷，瀏覽器會把 scrollTop 夾回 0，
-  // 造成往下滑突然跳回上面。重繪後還原（含下一幀與稍後非同步插入圖表後再還原一次）。
+  // 使用者正在滑動：跳過這次重繪（不更新 lastPageTick，停手後下一輪立刻補上）
+  if (!force && window.__userScrolling()) return;
   const view = $('view'), sy = view.scrollTop, sx = view.scrollLeft;
-  const restore = () => { if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy; if (view.scrollLeft !== sx) view.scrollLeft = sx };
-  if (isT) { P.tquote.render(full); restore(); return }
-  const p = P[S.route];
-  if (full) { p.render($('pg')); S.lastPageTick = Date.now() }
-  else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick($('pg')); S.lastPageTick = Date.now() }
-  if (sy > 0) { restore(); requestAnimationFrame(restore); setTimeout(restore, 180) }
-  if (S.openK != null && $('sh').classList.contains('on') && S.route === 'tquote') { }
+  const pg = $('pg');
+  if (!isT && pg.offsetHeight) pg.style.minHeight = pg.offsetHeight + 'px';
+  if (isT) { P.tquote.render(full) }
+  else {
+    const p = P[S.route];
+    if (full) { p.render(pg); S.lastPageTick = Date.now() }
+    else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick(pg); S.lastPageTick = Date.now() }
+  }
+  // 立即還原一次即可；不再用延遲還原（那會把使用者剛滑到的位置拉回去）
+  restoring = true;
+  if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+  if (view.scrollLeft !== sx) view.scrollLeft = sx;
+  requestAnimationFrame(() => {
+    if (!window.__userScrolling() && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+    if (pg.style.minHeight && pg.scrollHeight >= parseInt(pg.style.minHeight)) pg.style.minHeight = '';
+    restoring = false;
+  });
 }
 // 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
-let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true) }, 250) });
+let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true,true) }, 250) });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
