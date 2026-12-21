@@ -33,8 +33,11 @@
 .multik-ta button{min-height:36px;padding:4px 9px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}
 .multik-ta button.on{background:#3a3216;border-color:#8a6d1f;color:var(--yel,#f5c518)}
 .multik-read{font-size:13px;line-height:1.6;margin:6px 0 2px}
-.multik-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 0}
-.multik-nav button{height:40px;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13.5px;font-weight:700;white-space:nowrap}
+.multik-nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;padding:10px;border:1px solid var(--line,#4a3a3a);border-radius:12px;background:#1d1416}
+.multik-nav h2{grid-column:1/-1;margin:0;font-size:16px}
+.multik-nav button{min-height:48px;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 10px;text-align:left}
+.multik-nav button b{font-size:16px;white-space:nowrap}
+.multik-nav button small{display:block;font-size:11.5px;font-weight:600}
 .multik-nav-note{grid-column:1/-1;font-size:12.5px;color:var(--muted,#9a8f8f)}
 .multik-detail-btn,.multik-back-btn{width:100%;height:42px;border-radius:8px;border:1px solid #8a6d1f;background:#3a3216;color:var(--yel,#f5c518);font-size:14px;font-weight:700;margin:6px 0}
 .multik-back-btn{margin:10px 0 0}
@@ -270,6 +273,10 @@
     const main = document.getElementById('kchart-main');
     if (!main) return;
     if (!data) { load(); return; }
+    const txp = document.getElementById('multik-nav-tx-price');
+    if (txp) { const u = document.getElementById('uprice')?.textContent?.trim();
+      const c = document.getElementById('uchg')?.textContent?.trim();
+      if (u) txp.innerHTML = u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : ''); }
     if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
       && document.getElementById('multik-nav')) return;
     // 最上方兩欄：左加權指數、右台指期主圖
@@ -294,10 +301,15 @@
       const nav = document.createElement('div');
       nav.className = 'multik-nav';
       nav.id = 'multik-nav';
-      const btn = (label, id) => `<button type="button" data-mk-jump="${id}">${label}</button>`;
-      nav.innerHTML = btn('加權指數', 'multik-taiex') + btn('台指期', 'kchart-main')
-        + REST.filter(k => data.items[k]).map(k => btn(data.items[k].label, 'multik-' + k)).join('')
-        + '<span class="multik-nav-note">共 7 張圖：上方加權＋台指期，下方富台／摩台／櫃買／美元指數／美元台幣，點按鈕進詳情頁看大圖開技術分析</span>';
+      const row = (key, label, id) => { const it = data.items[key];
+        const dec = decOf(key), cls = it?.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
+        const pct = it?.pct == null ? '' : `<small class="${cls}">${it.pct >= 0 ? '+' : ''}${it.pct}%</small>`;
+        return `<button type="button" data-mk-jump="${id}"><span>${label} ▸</span><b class="${cls}">${it ? fmt(it.last, dec) : '—'}${pct}</b></button>`; };
+      nav.innerHTML = '<h2>指數清單（共 7 項）</h2>'
+        + row('taiex', '加權指數', 'multik-taiex')
+        + `<button type="button" data-mk-jump="kchart-main"><span>台指期 ▸</span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
+        + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
+        + '<span class="multik-nav-note">點任一項進詳情頁看大圖、開關技術分析（均線／布林／KD／MACD）</span>';
       (document.getElementById('multik-top') || main).before(nav);
     }
   }
