@@ -75,7 +75,7 @@
   // 量價確認：W 底突破頸線的量比門檻（相對前 5 日均量）與金額參考線（億元），可調
   let qqqCfg = Object.assign({ on: true, zones: true, trend: true, edit: false, p: [20, 50, 100, 200], a: null, b: null }, ld('txo.qqqma.v1', {}));
   let volCfg = Object.assign({ on: true, macdOn: true, mtfOn: true, ratio: 1.5, amtYi: 12000 }, ld('txo.volmacd.v1', {}));
-  const cacheD = { d: null, m5: null, stocks: null, loading: {} };
+  const cacheD = { d: null, m5: null, stocks: null, multi: null, loading: {} };
 
   async function load(kind) {
     if (cacheD[kind] || cacheD.loading[kind]) return cacheD.loading[kind];
@@ -1245,6 +1245,131 @@ ${btRow(`首次衝進過熱事件（${hot.length} 次）`, stat(hot))}
 每日記錄存本機 txo.shulog，08:35 驗證極端事件後 5/20 日與作者新讀數對照，⑦準確度已分級。不改法人燈號。</p></section>`;
   }
 
+
+  // ---------- 618哥代理卡（來源 Threads @trader__618，代理版非原版） ----------
+  // 作者公開概念：多方618＝上漲段回踩0.618支撐、空方618＝下跌段反彈0.618反壓（空方成本區）、
+  // 1.618延伸作滿足/大壓；富台/摩台先創高（破低）、台指未同步＝之後還高（還低）；
+  // 有效突破＝中長紅站上且回踩不破；三目標管理＝第1-2關大幅減碼、突破第一關保利架第一關。
+  // 未公開（黑箱不做）：波段起訖點怎麼選（小組/大組/最大組切換）、神秘均線參數、主力多空倉判斷、
+  // 露米籌碼、時間波、三目標生成公式。本卡代理規則寫死公開：小組20日/大組60日/最大組120日，
+  // 取該窗最高/最低為波段端點，先低後高＝上漲段、先高後低＝下跌段，每日開頁重算（含最新一根K）。
+  // 研究回測（加權2025-04~2026-12極端單邊樣本）：20日區間代理多方618附近n=18，未來5日均+2.72%勝率83%；
+  // 60日區間代理零事件——選哪段波決定一切，樣本小、不可外推，空方618在多頭樣本幾乎不構成壓力。
+  function trader618Leg(bars, W) {
+    const w = bars.slice(-W);
+    if (w.length < W) return null;
+    let hi = w[0], lo = w[0];
+    for (const b of w) { if (b.h > hi.h) hi = b; if (b.l < lo.l) lo = b; }
+    const R = hi.h - lo.l, up = lo.t < hi.t, cur = bars[bars.length - 1].c;
+    const l618 = up ? hi.h - 0.618 * R : lo.l + 0.618 * R;
+    const ext = up ? lo.l + 1.618 * R : hi.h - 1.618 * R;
+    return { W, up, hi, lo, R, l618, ext,
+             dist: (cur / l618 - 1) * 100, extDist: (cur / ext - 1) * 100,
+             targets: [1, 1.272, 1.618].map(r => up ? lo.l + r * R : hi.h - r * R) };
+  }
+  // 富台/摩台領先背離代理：某日富台/摩台突破前20日高（低）、同日台指未突破自己的前20日高（低）
+  // ＝還高（還低）待補，目標＝台指當時前20日高（低），期限自訂20個交易日（作者未公開期限）。
+  // 資料：docs/data/multik.json（富台每日快照累積、摩台港交所日盤報告），非作者用的夜盤即時高低，會失真。
+  function trader618Diverge(bars, items) {
+    const out = [];
+    const txIdx = new Map(bars.map((b, i) => [b.t, i]));
+    for (const [key, label] of [['ftse', '富台指'], ['msci', '摩台指']]) {
+      const ib = items?.[key]?.bars || [];
+      if (ib.length < 21) { out.push({ label, insufficient: ib.length }); continue; }
+      let pending = null;
+      for (let i = 20; i < ib.length; i++) {
+        const prior = ib.slice(i - 20, i);
+        const ph = Math.max(...prior.map(b => b.h)), pl = Math.min(...prior.map(b => b.l));
+        const ti = txIdx.get(ib[i].d);
+        if (ti == null || ti < 20) continue;
+        const tp = bars.slice(ti - 20, ti);
+        const tph = Math.max(...tp.map(b => b.h)), tpl = Math.min(...tp.map(b => b.l));
+        if (ib[i].h > ph && bars[ti].h <= tph)
+          pending = { label, dir: '還高', date: ib[i].d, inst: ib[i].h, instPrior: ph, target: tph, ti };
+        else if (ib[i].l < pl && bars[ti].l >= tpl)
+          pending = { label, dir: '還低', date: ib[i].d, inst: ib[i].l, instPrior: pl, target: tpl, ti };
+        if (pending && ti > pending.ti) {
+          const done = pending.dir === '還高' ? bars[ti].h > pending.target : bars[ti].l < pending.target;
+          if (done) pending = null;
+        }
+      }
+      if (pending) {
+        pending.elapsed = bars.length - 1 - pending.ti;
+        pending.left = 20 - pending.elapsed;
+        pending.expired = pending.left < 0;
+      }
+      out.push(pending || { label, none: true, bars: ib.length, last: ib[ib.length - 1].d });
+    }
+    return out;
+  }
+  function trader618Section() {
+    const bars = dailyBars();
+    if (!bars || bars.length < 130) return '';
+    const cur = bars[bars.length - 1];
+    const legs = [20, 60, 120].map(W => trader618Leg(bars, W)).filter(Boolean);
+    const small = legs[0], big = legs[1];
+    const div = trader618Diverge(bars, cacheD.multi?.items);
+    // 有效突破檢核：對象＝大組關鍵壓力（下跌段空方618反壓／上漲段波段高點）
+    const keyLevel = big.up ? big.hi.h : big.l618;
+    const keyName = big.up ? '大組波段高點' : '大組空方618反壓';
+    const recent = bars.slice(-6);
+    const longRed = b => b.c > b.o && (b.c / b.o - 1) >= 0.008 && (b.h > b.l ? (b.c - b.l) / (b.h - b.l) >= 0.6 : true);
+    const breakBar = recent.find(b => longRed(b) && b.c > keyLevel);
+    let retest = null;
+    if (breakBar) {
+      const after = bars.slice(bars.indexOf(breakBar) + 1);
+      retest = after.some(b => b.l <= keyLevel * 1.005 && b.c >= keyLevel) ? 'ok'
+        : after.some(b => b.c < keyLevel) ? 'fail' : 'wait';
+    }
+    const effOk = !!breakBar && retest === 'ok';
+    try {
+      const log = ld('txo.t618log', []).filter(x => x.d !== cur.t);
+      log.push({ d: cur.t, close: cur.c,
+        legs: legs.map(L => ({ W: L.W, up: L.up, l618: Math.round(L.l618), dist: +L.dist.toFixed(2), ext: Math.round(L.ext) })),
+        div: div.map(x => x.insufficient != null ? { label: x.label, insufficient: x.insufficient }
+          : x.none ? { label: x.label, none: true }
+          : { label: x.label, dir: x.dir, date: x.date, target: Math.round(x.target), elapsed: x.elapsed, expired: !!x.expired }),
+        keyLevel: Math.round(keyLevel), effBreak: effOk });
+      sv('txo.t618log', log.slice(-180));
+    } catch (e) {}
+    const legRow = L => `<tr><td>${L.W === 20 ? '小組' : L.W === 60 ? '大組' : '最大組'}（${L.W}日）</td>
+<td>${L.up ? '上漲段' : '下跌段'}<br><span class="muted">高 ${n(L.hi.h)}（${L.hi.t}）／低 ${n(L.lo.l)}（${L.lo.t}）</span></td>
+<td>${L.up ? '多方618支撐' : '空方618反壓'} <b class="num">${n(L.l618)}</b><br>現價距 <b class="${cls(L.dist)}">${s(L.dist, 2)}%</b>${Math.abs(L.dist) <= 1 ? '（已到價±1%內）' : L.up ? (L.dist > 0 ? '（守在支撐上方）' : '（已跌破支撐）') : (L.dist < 0 ? '（還在反壓下方）' : '（已站上反壓）')}</td>
+<td>1.618延伸 <b class="num">${n(L.ext)}</b><br>現價距 <b class="${cls(L.extDist)}">${s(L.extDist, 1)}%</b></td></tr>`;
+    const divRow = x => x.insufficient != null
+      ? `<li><b>${x.label}</b>：資料不足（目前只有 ${x.insufficient} 根日K，至少要 21 根才能判 20 日新高低；每日快照累積中，不硬判）。</li>`
+      : x.none
+      ? `<li><b>${x.label}</b>：近段無未完成的領先背離（資料 ${x.bars} 根，最新 ${x.last}）。</li>`
+      : `<li><b>${x.label} ${x.dir}待補</b>：${x.date} ${x.label}${x.dir === '還高' ? '先創20日新高' : '先破20日新低'} <b class="num">${n(x.inst, 1)}</b>（前20日${x.dir === '還高' ? '高' : '低'} ${n(x.instPrior, 1)}），台指同日未同步；待補目標＝台指${x.dir === '還高' ? '突破' : '跌破'} <b class="num">${n(x.target)}</b>，已過 ${x.elapsed} 個交易日，${x.expired ? '<b>已逾自訂20日期限、視為失效不再追</b>' : `自訂期限20日還剩 ${x.left} 日`}。</li>`;
+    const tgt = small.targets;
+    return `<section class="sec" id="t618-ind"><h2>618哥代理卡（來源 Threads @trader__618｜代理版・非原版）</h2>
+<p><b>先講清楚：這是代理版，不是作者原版。</b>作者只公開概念（多方618回踩支撐、空方618反壓、1.618延伸、富摩台領先還高還低、有效突破定義、三目標管理），
+波段怎麼選段（小組/大組/最大組）沒公開。本卡規則寫死：<b>小組20日／大組60日／最大組120日</b>，取該窗最高最低為波段端點，
+先低後高＝上漲段算多方618支撐、先高後低＝下跌段算空方618反壓，每日開頁重算。與現有指標分開看，不改法人燈號。</p>
+<p>台指期 <b class="num">${n(cur.c)}</b>（${cur.t}）：小組${small.up ? '多方618支撐' : '空方618反壓'} <b class="num">${n(small.l618)}</b>（現價距 ${s(small.dist, 2)}%）、
+大組${big.up ? '多方618支撐' : '空方618反壓'} <b class="num">${n(big.l618)}</b>（現價距 ${s(big.dist, 2)}%）。小組看短線回踩/反壓、大組看波段格局，兩者方向不一致時以大組為格局、小組為進出位置。</p>
+<table class="tbl"><thead><tr><th>組別（代理選段）</th><th>波段</th><th>618位與現價距離</th><th>1.618延伸目標</th></tr></thead>
+<tbody>${legs.map(legRow).join('')}</tbody></table>
+<p class="muted">誠實提醒：研究回測（加權2025-04~2026-12極端單邊樣本）20日區間代理多方618附近 n=18、未來5日均+2.72%勝率83%，
+但60日區間代理零事件——<b>選哪段波決定一切，而選段正是作者沒公開的部分</b>；樣本小、空方618在多頭樣本幾乎不構成壓力，不要把代理位當作者的線。</p>
+<h3>富台／摩台領先背離監控（代理）</h3>
+<ul>${div.map(divRow).join('')}</ul>
+<p class="muted">規則寫死：富台/摩台突破前20日高（低）而台指同日未同步＝還高（還低）待補，期限自訂20個交易日（作者未公開期限，過去還低型曾20日內未補）。
+資料是網站 multik 日K（富台每日快照累積、摩台港交所日盤結算），不是作者看的夜盤即時高低，會失真；幅度很小的破位（如只破0.1%）訊號更弱。</p>
+<h3>有效突破檢核＋三目標管理（代理）</h3>
+<ul>
+<li>檢核對象：${keyName} <b class="num">${n(keyLevel)}</b>（現價距 ${s((cur.c / keyLevel - 1) * 100, 2)}%）。</li>
+<li>① 中長紅站上（漲≥0.8%且收盤在當日區間上段、收盤站上關鍵位）：${breakBar ? `<b>✓ ${breakBar.t} 已站上</b>` : '<b>✗ 近6日沒有</b>（有中長紅但收盤未站上關鍵位不算）'}。</li>
+<li>② 回踩不破（站上後低點回測關鍵位±0.5%內且收盤守住）：${!breakBar ? '— 未觸發' : retest === 'ok' ? '<b>✓ 已回踩守住</b>' : retest === 'fail' ? '<b>✗ 回踩跌破、假突破</b>' : '… 已站上、尚未回踩測試'}。</li>
+<li>結論：${effOk ? '<b>有效突破成立</b>，壓力轉支撐，回踩不破可追。' : '<b>有效突破未成立</b>，不追價；等中長紅站上關鍵位、回踩不破再說，確定過不了反壓才考慮空。'}</li>
+<li>三目標（代理生成、非作者公式：小組波段 1.0／1.272／1.618 延伸）：第1關 <b class="num">${n(tgt[0])}</b>（距 ${s((tgt[0] / cur.c - 1) * 100, 1)}%）、
+第2關 <b class="num">${n(tgt[1])}</b>（距 ${s((tgt[1] / cur.c - 1) * 100, 1)}%）、第3關 <b class="num">${n(tgt[2])}</b>（距 ${s((tgt[2] / cur.c - 1) * 100, 1)}%）。
+管理規則（作者公開）：到第1–2關大幅減碼保利、突破第一關把保利架在第一關；三關全達有運氣成分，不要全押最後一關。</li>
+</ul>
+<p class="muted"><b>黑箱不可複製（本卡不做）：</b>神秘均線參數、主力多空倉判斷、露米籌碼/選擇權佈局、時間波、三目標生成公式、限動/群組即時更新。
+每日記錄存本機 txo.t618log，08:35 驗證618到價後5/20日、背離還高還低是否在20日內補上、有效突破後延續率，⑦準確度已列代理待驗證。</p></section>`;
+  }
+
   // ---------- 上升／下降通道（可動態調整） ----------
   // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
   // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
@@ -2361,6 +2486,7 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     if (needM && !cacheD.m5 && cacheD.m5 !== false) { el.innerHTML = '<p class="empty">載入分 K 中…</p>'; await load('m5') }
     if (!needM && !cacheD.m5 && cacheD.m5 !== false) await load('m5'); // 多週期/4小時/Abby卡都要60分資料
     if (!cacheD.stocks) { try { cacheD.stocks = await getJSON('data/stocks.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.stocks = false } }
+    if (!cacheD.multi) { try { cacheD.multi = await getJSON('data/multik.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.multi = false } }
     const all = bars();
     if (!all.length) {
       el.innerHTML = `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`
@@ -2403,6 +2529,7 @@ ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
 ${shuSection()}
+${trader618Section()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -3043,7 +3170,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, trader618Leg, trader618Diverge, trader618Section };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
