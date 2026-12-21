@@ -33,6 +33,9 @@
 .multik-ta button{min-height:36px;padding:4px 9px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}
 .multik-ta button.on{background:#3a3216;border-color:#8a6d1f;color:var(--yel,#f5c518)}
 .multik-read{font-size:13px;line-height:1.6;margin:6px 0 2px}
+.multik-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 0}
+.multik-nav button{height:40px;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13.5px;font-weight:700;white-space:nowrap}
+.multik-nav-note{grid-column:1/-1;font-size:12.5px;color:var(--muted,#9a8f8f)}
 @media(max-width:1100px){.multik-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:640px){.multik-top{gap:6px}.multik-top>.sec{padding:7px}}
 @media(max-width:420px){.multik-grid{gap:6px}.multik-grid>.sec{padding:7px}.multik-last{font-size:18px}}`;
@@ -186,6 +189,16 @@
 
   // 開關點擊：只重畫該張圖，不動台指期主圖
   document.addEventListener('click', e => {
+    const jump = e.target.closest?.('[data-mk-jump]');
+    if (jump) {
+      const el = document.getElementById(jump.dataset.mkJump);
+      if (el) {
+        if (el.classList.contains('is-collapsed'))
+          el.querySelector('.collapse-btn')?.click();
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
     const btn = e.target.closest?.('[data-mk-ta]');
     if (!btn || !data) return;
     const [key, what] = btn.dataset.mkTa.split(':');
@@ -205,7 +218,8 @@
     const main = document.getElementById('kchart-main');
     if (!main) return;
     if (!data) { load(); return; }
-    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')) return;
+    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
+      && document.getElementById('multik-nav')) return;
     // 最上方兩欄：左加權指數、右台指期主圖
     if (main.parentElement?.id !== 'multik-top' && data.items.taiex) {
       const top = document.createElement('div');
@@ -222,6 +236,17 @@
       grid.innerHTML = '<h2>其他指數與匯率 K 線（日K）</h2>'
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
       (document.getElementById('multik-top') || main).after(grid);
+    }
+    // 七張圖快速跳轉列：上方兩張（加權/台指期）+ 下方五張，一眼看到全部都在
+    if (!document.getElementById('multik-nav')) {
+      const nav = document.createElement('div');
+      nav.className = 'multik-nav';
+      nav.id = 'multik-nav';
+      const btn = (label, id) => `<button type="button" data-mk-jump="${id}">${label}</button>`;
+      nav.innerHTML = btn('加權指數', 'multik-taiex') + btn('台指期', 'kchart-main')
+        + REST.filter(k => data.items[k]).map(k => btn(data.items[k].label, 'multik-' + k)).join('')
+        + '<span class="multik-nav-note">共 7 張圖：上方加權＋台指期，下方富台／摩台／櫃買／美元指數／美元台幣，點按鈕直接跳過去</span>';
+      (document.getElementById('multik-top') || main).before(nav);
     }
   }
 
