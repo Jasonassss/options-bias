@@ -564,7 +564,7 @@ ${groups}
     if (q.stale || age > 90) return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${(q.updated || '').slice(11, 19)} 未更新</span>`;
     if (key === 'twvix') return q.approx
       ? `<span style="color:#f5c518;font-weight:800">● 盤中自算近似 ${(q.updated || '').slice(11, 19)}（非官方）</span>`
-      : `<span class="r" style="font-weight:800">● 期交所官方即時 ${(q.updated || '').slice(11, 19)}</span>`;
+      : `<span class="r" style="font-weight:800">● 群益即時 TAIWANVIX ${(q.updated || '').slice(11, 19)}</span>`;
     return `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`; };
   const priceHtml = (key, it) => { const dec = decOf(key), q = liveOf(key);
     const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
