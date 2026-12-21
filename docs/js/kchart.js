@@ -2129,6 +2129,80 @@ ${kpi('k-cheng', '2027勞動節倒數', v.daysToMay > 0 ? v.daysToMay + ' 天' :
 <ul class="cmp-why"><li><b>分級（⑦準確度頁同步）：</b>43MA站穩、回測第二買點＝△普通；假突破灌破警示＝✗不行（回測後反而偏上）；扣抵倒數＝數學推算（價格不動假設）；CB溫度、融資四象限、安全期日曆＝？待驗證。每日08:35排程記錄狀態並結算5/20日。</li></ul>
 </section>`;
   }
+
+  // 扣抵值影響計算（2026-12-21 使用者要求）：全均線扣抵門檻＋即時動態重算。
+  // 原理：N日均線明天變化 =(明日收盤－N天前收盤)/N；N天前收盤就是「明日扣抵值」。
+  // 明日收盤高於扣抵值均線往上、低於往下；差多少除以N就是每天推升/下拉幾點。
+  // 盤中用群益即時價(S.chain.underlying.price)當暫定收盤，價格一變整卡重算（tick sig 含即時價）；
+  // 未來5/20日投影假設價格停在現價不動，是均線數學不是價格預測。不改燈號。
+  function deductImpactInfo(ind) {
+    const bars = ind.bars, i = bars.length - 1, L = bars[i];
+    if (!L || i < 300) return null;
+    const livePx = S.chain?.underlying?.price;
+    const pc = (livePx != null && livePx > 0 && Math.abs(livePx / L.c - 1) < 0.15) ? livePx : L.c;
+    const live = pc !== L.c || !!L.live;
+    const C = bars.map(b => b.c);
+    const rows = [5, 10, 20, 43, 55, 60, 87, 89, 200, 284].map(p => {
+      const maArr = Calc.sma(C, p), ma0 = maArr[i];
+      if (ma0 == null || !bars[i - p]) return null;
+      const ma = ma0 + (pc - L.c) / p;                 // 以即時價暫算的目前均線
+      const todayDed = bars[i - p];                    // 今天扣掉的舊收盤
+      const todayPush = (pc - todayDed.c) / p;         // 今天均線被推升/下拉點數
+      const nextDed = bars[i - p + 1];                 // 明日扣抵值＝明日門檻
+      const nextPush = (pc - nextDed.c) / p;           // 明日收盤=現價時均線變化
+      const fut = [];                                  // 未來20個交易日依序扣抵
+      for (let k = 1; k <= 20; k++) { const d = bars[i - p + k]; if (d) fut.push({ k, t: d.t, c: d.c, push: (pc - d.c) / p }); }
+      const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+      const proj = h => ma + fut.slice(0, h).reduce((a, x) => a + x.push, 0);
+      let turn = null;
+      for (let k = 1; k < fut.length; k++) if ((fut[k - 1].push > 0) !== (fut[k].push > 0)) { turn = fut[k]; break }
+      return { p, ma, todayDed, todayPush, nextDed, nextPush, fut,
+        avgDed5: avg(fut.slice(0, 5).map(x => x.c)), avgDed20: avg(fut.map(x => x.c)),
+        push5: avg(fut.slice(0, 5).map(x => x.push)), push20: avg(fut.map(x => x.push)),
+        proj5: proj(5), proj20: proj(20), upDays: fut.filter(x => x.push > 0).length, turn,
+        dist: pc - ma };
+    }).filter(Boolean);
+    const grp = ps => { const r = rows.filter(x => ps.includes(x.p));
+      return { n: r.length, up: r.filter(x => x.nextPush > 0).length,
+        push: r.length ? r.reduce((a, x) => a + x.nextPush, 0) / r.length : 0 }; };
+    return { date: L.t, close: L.c, pc, live, rows,
+      short: grp([5, 10, 20]), mid: grp([43, 55, 60, 87, 89]), long: grp([200, 284]) };
+  }
+  function deductImpactSection(ind) {
+    const v = deductImpactInfo(ind);
+    if (!v) return '';
+    try { // 每日記錄供08:35驗證扣抵方向與實際均線斜率
+      const log = ld('txo.deductlog', []).filter(x => x.d !== v.date);
+      log.push({ d: v.date, pc: v.pc, rows: v.rows.map(r => ({ p: r.p, ma: +r.ma.toFixed(1), nextDed: r.nextDed.c, nextPush: +r.nextPush.toFixed(2), push20: +r.push20.toFixed(2), proj20: +r.proj20.toFixed(1) })) });
+      sv('txo.deductlog', log.slice(-180));
+    } catch (e) {}
+    const dir = x => x > 0.05 ? '<b class="r">往上推</b>' : x < -0.05 ? '<b class="g">往下拉</b>' : '<b>幾乎不動</b>';
+    const grpTxt = (name, g) => `${name} ${g.up}/${g.n} 條扣抵順風（平均每天 ${s(g.push, 1)} 點）`;
+    const verdict = v.short.push > 0 && v.mid.push > 0 ? '短中線扣抵都順風：價格只要不跌破各扣抵門檻，均線自己會往上爬，拉回守門檻上方就好'
+      : v.short.push < 0 && v.mid.push < 0 ? '短中線扣抵都逆風：未來扣掉的都是高價舊收盤，均線會被往下拉，價格要漲更多才拉得動均線，反彈先保守'
+      : '扣抵方向不一致：短線與中線一順一逆，均線斜率會互相打架，等價格站穩門檻再判方向';
+    const trs = v.rows.map(r => `<tr>
+<td><b>${r.p}MA</b><br><small>${r.p <= 10 ? '短線1-2週' : r.p <= 20 ? '約1個月' : r.p <= 60 ? '約2-3個月' : r.p <= 89 ? '約4個月' : r.p <= 200 ? '約10個月' : '約14個月'}</small></td>
+<td class="num">${n(r.ma)}<br><small>現價${r.dist >= 0 ? '在上' : '在下'} ${s(r.dist)}點</small></td>
+<td class="num"><b>${n(r.nextDed.c)}</b><br><small>${r.nextDed.t} 收盤</small></td>
+<td>${dir(r.nextPush)}<br><small>明日收在現價，均線 ${s(r.nextPush, 1)} 點/日；收盤要 ${r.pc >= r.nextDed.c ? '守住' : '站上'} ${n(r.nextDed.c)} 才往上</small></td>
+<td class="num">${s(r.push5, 1)} 點/日<br><small>5日扣抵均 ${n(r.avgDed5)}</small></td>
+<td class="num">${n(r.proj20)}<br><small>20日 ${s(r.proj20 - r.ma)} 點・順風 ${r.upDays}/20天${r.turn ? `・第${r.turn.k}天換邊` : ''}</small></td></tr>`).join('');
+    const ex20 = v.rows.find(r => r.p === 20);
+    return `<section class="sec" id="deduct-impact"><h2>扣抵值影響計算：均線明天往哪走（即時動態）</h2>
+<p><b>白話：</b>均線每天會「扣掉」一個舊收盤、加入新收盤。明日收盤比扣抵值高，均線往上；比扣抵值低，均線往下。差多少÷天數，就是每天推升/下拉幾點。
+目前以 <b class="num">${n(v.pc)}</b> 試算（${v.live ? '群益即時價當暫定收盤，價格一變這張卡即時重算' : `日K收盤 ${v.date}，後端即時價未連上`}）。</p>
+<div class="calc"><p><b>扣抵值是什麼？</b>把均線想成一排固定人數的隊伍：20MA 就是最近20天收盤排隊平均。明天新收盤進隊，最舊那一天就被踢出去，被踢掉的那個舊收盤價，就叫<b>扣抵值</b>。87MA 明天踢掉的是87天前的收盤，284MA 踢掉284天前的，道理都一樣，只是隊伍長短不同。</p>
+<p><b>怎麼看？只比兩個數字：新收盤 vs 扣抵值。</b>新收盤比扣抵值高＝換進來的比踢掉的高，均線往上；新收盤比扣抵值低＝換進來的比踢掉的低，均線往下；兩個差不多，均線走平。扣抵值很低（要踢掉的是以前跌很低的日子）叫<b>低扣抵</b>，價格不用漲、均線自己就會被往上推，俗稱扣抵助漲；扣抵值很高（要踢掉的是以前漲很高的日子）叫<b>高扣抵</b>，價格要漲得比那個高價還高，均線才拉得上去，俗稱扣抵助跌。</p>
+${ex20 ? `<p><b>拿現在的20MA舉例：</b>20MA目前約 <b class="num">${n(ex20.ma)}</b>，明天要踢掉 ${ex20.nextDed.t} 的收盤 <b class="num">${n(ex20.nextDed.c)}</b>，這就是明天的門檻。明天收盤只要守在 <b class="num">${n(ex20.nextDed.c)}</b> 上方，20MA就往上；若明天就收在現價 <b class="num">${n(v.pc)}</b>，20MA一天會${ex20.nextPush >= 0 ? '往上爬' : '往下掉'}約 <b class="num">${Math.abs(ex20.nextPush).toFixed(1)}</b> 點（算法：（現價－扣抵值）÷20）。下面每一條均線都照這個算法，只是天數不同：天數越短（5MA、10MA）每天被推的點數越大、反應越快；天數越長（200MA、284MA）每天只動一點點、看的是大方向。</p>` : ''}
+<p><b>影響什麼？影響的是均線的方向，不是直接預測價格。</b>均線往上，代表平均成本往上移，拉回時支撐也跟著往上移；均線往下，支撐往下移，反彈容易被往下的均線壓住。最容易看錯的一點：<b>價格完全不動，均線也會因為扣抵自己往上或往下</b>，所以看到均線轉上，先分清楚是價格真的變強，還是只是剛好扣掉以前的低價日子、被數學推上去的；反過來均線轉下，也可能只是扣到以前的高價日子，不一定是價格變弱。扣抵告訴你的是「均線明天容易往哪走、價格要守住哪個門檻」，不是「明天價格會漲還是跌」。</p>
+<p><b>每天怎麼更新？</b>門檻（扣抵值）是舊收盤、早就定好了，不會變；會變的是現價——盤中即時價一變，下面表格的推升／下拉點數和總結就即時重算。每天收盤後隊伍往前移一格，換下一個舊收盤被踢，門檻跟著換新的一格，所以這張卡每天都要重新看，不能拿昨天的門檻用到底。</p></div>
+<p><b>總結：${verdict}。</b>${grpTxt('短線(5/10/20)', v.short)}；${grpTxt('中線(43/55/60/87/89)', v.mid)}；${grpTxt('長線(200/284)', v.long)}。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>均線（週期）</th><th>目前均線（即時試算）</th><th>明日扣抵值（門檻）</th><th>扣抵影響</th><th>未來5日平均影響</th><th>價格不動20日後均線</th></tr></thead><tbody>${trs}</tbody></table></div>
+<p class="muted">怎麼用：看「門檻」那欄——明天收盤守在門檻上方，該均線就續往上（順風）；跌破門檻，均線轉下（逆風），短線5/10/20先看、43/87看波段、200/284看大方向。
+「價格不動20日後」是假設現價每天收一樣，純均線數學、不是價格預測；價格一動，門檻不變但推升/下拉點數即時跟著變。換邊＝扣抵由低價換成高價（或反過來）的那天，均線斜率容易在那時轉折。
+每日記錄存 txo.deductlog，08:35排程對照實際均線斜率驗證；⑦準確度列待驗證。不改法人燈號。</p></section>`;
+  }
   function chengSection(ind) {
     const v = chengInfo(ind);
     if (!v) return `<section class="sec" id="cheng-ind"><h2>鄭詩翰均線系統：87MA／284MA・43月線・寶塔線</h2><p class="muted">台指期日 K 不足 284 根，還算不出 284MA。</p></section>`;
@@ -3028,6 +3102,7 @@ ${c20 != null ? kpi('k-cost2', `20 ${unit()}平均成本`, n(c20), `現價 ${s(L
 </div>
 ${chengSection(ind)}
 ${chengDeepSection(ind)}
+${deductImpactSection(ind)}
 ${patternSection(ind)}
 ${frankSection(ind)}
 ${candleSection(ind)}
@@ -3693,7 +3768,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
 
   // 定時刷新：只有最新一根 K 棒真的變了（盤中即時）才重畫，避免一直重建畫面吃掉點擊
   let sig = '';
-  const sigNow = () => { const k = S.market?.kline || [], b = k[k.length - 1]; return b ? [b.d, b.c, b.h, b.l, b.v].join() : '' };
+  const sigNow = () => { const k = S.market?.kline || [], b = k[k.length - 1]; return (b ? [b.d, b.c, b.h, b.l, b.v].join() : '') + '|' + (S.chain?.underlying?.price ?? ''); }; // 含即時價：扣抵卡盤中動態重算
   P.kline = {
     render(el) { sig = sigNow(); return render(el) },
     tick(el) {
@@ -3702,7 +3777,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection, maDispSeries, maDispInfo, maDispBacktest, maDispSection, snrSeries, snrAgg, snrBreakoutChecks, snrBacktest, snrSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection, maDispSeries, maDispInfo, maDispBacktest, maDispSection, snrSeries, snrAgg, snrBreakoutChecks, snrBacktest, snrSection, deductImpactInfo, deductImpactSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
@@ -3711,6 +3786,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     'k-candle': ['K棒型態怎麼看', '<p>自動偵測錘子／上吊／倒錘／射擊之星、吞噬、十字線、墓碑／蜻蜓十字、晨星／夜星、三白兵／三烏鴉、孕線、貫穿線、烏雲罩頂。先看位置（近20日高低檔）與趨勢背景，同一形狀在高低檔意義相反。</p><ul><li>偏多型態隔日收盤續漲或突破型態高點才算確認，跌破型態低點失效；偏空反之。</li><li>盤整區的型態參考價值低，型態不是買賣建議。</li></ul>'],
     'k-adam': ['亞當理論怎麼看', '<p>亞當理論（J. Welles Wilder）的第二次反射：把過去一段走勢以目前價格為軸心，水平＋垂直翻轉，鏡射投影到未來。未來第 j 根投影價 ＝ 2×現價 − 過去第 j 根收盤價。</p><ul><li>起點自動抓最近波段低點（趨勢向上時）或高點（向下時），也可以自己改日期；起點不同，投影完全不同。</li><li>投影目標只是「走勢重演會到哪」的參考，沒有統計保證，市場不會照鏡子走。</li><li>配合通道、關鍵價位一起看，不要單靠鏡射下單；這不是買賣建議。</li></ul>'],
     'k-bb': ['布林通道怎麼看', '<ul><li><b>中軌</b>＝20 日收盤平均（20 日均線），<b>上下軌</b>＝中軌 ± 2 倍 20 日收盤標準差（母體標準差）。週期與倍數可以在布林通道區自己改。</li><li><b>%B</b> 是價格在通道裡的位置：1＝上軌、0.5＝中軌、0＝下軌；超過 1 突破上軌、小於 0 跌破下軌。強趨勢裡價格會沿著上軌走，碰上軌不代表要跌。</li><li><b>帶寬</b>＝（上軌 − 下軌）÷ 中軌，代表波動大小；帶寬擠到很窄（擠壓）是波動壓縮，回測（2019 起 42 次）擠壓後 20 日幅度平均 4.6%、不比平常 5.0% 大，不要預設大行情；帶寬很寬代表波動劇烈、追價風險高。</li><li>只顯示台指期日 K 狀態，不改法人選擇權燈號，也不是買賣建議。</li></ul>'],
+    'k-deduct': ['扣抵值影響怎麼看','<ul><li><b>扣抵值</b>＝明天均線要扣掉的舊收盤（N日均線扣N天前那天）。明日收盤高於它均線往上、低於它往下。</li><li><b>影響點數</b>＝（現價－扣抵值）÷天數：正數每天把均線往上推、負數往下拉，天數越短影響越大。</li><li>盤中用即時價暫算、即時更新；收盤定版。未來5/20日投影假設價格不動，是數學不是預測。</li></ul>'],
     'k-turn': ['轉折判讀怎麼看', '<ul><li><b>5MA</b>＝最近5天收盤平均，短線成本線。</li><li><b>扣抵</b>＝明天5MA會扣掉哪一天的舊收盤；明日收盤高於扣抵值，5MA續往上，低於它就轉下（扣抵扭轉）。</li><li><b>空方轉折確認</b>要跌破5MA＋扣抵扭轉同時成立；只成立一個是警戒。</li><li><b>不過高長上引線</b>：高點沒過前5日高、上引線又長，代表上方賣壓；<b>測壓</b>是碰近10日高點壓力收不上去的次數，3次不過列警戒、收盤站上壓力轉強。</li><li>回測三條空方規則反而偏漲，只能降部位警戒、不能做空，見⑦準確度。</li></ul>'],
     'k-abby': ['Abby空軍守則怎麼看', '<ul><li><b>掃盤</b>：夜盤量縮時價格掃破前高/前低又快速猴回區間，是掃停損流動性；午夜12點前不追假突破，等12點後還守在區間外才算真突破。</li><li><b>Tempo</b>：1H/4H/1D方向一致＋速度強＝順勢，逆勢危險；大壓力區上下刷先等方向。</li><li><b>保本</b>：獲利達門檻把停損移到開倉價，交易計畫頁有提醒與一鍵按鈕。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
     'k-yuno': ['YUNO小浪計數怎麼看', '<ul><li><b>計數</b>：大3自34,816起、小3到40,111、小4低38,400；站上40,111小5確認、目標40,500–40,800，失守38,400劇本受損、跌破34,816作廢。數浪主觀，本站只自動判讀價位距離/觸發。</li><li><b>階梯</b>：支撐39,450/布林中(自動)/38,888/38,400，壓力39,760/34均(自動)/40,111/SAR(自動)。</li><li><b>MACD</b>：15分/5分用5分K含夜盤真算，死叉只當不追警示（回測5分死叉無預測力）；週線綠柱縮小≠見底。</li><li>獨立標註、不改燈號，回測見⑦準確度。</li></ul>'],
