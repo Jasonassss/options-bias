@@ -49,9 +49,12 @@
     const priorH = Math.max(...daily.h.slice(N - 21, N - 1)), priorL = Math.min(...daily.l.slice(N - 21, N - 1));
     const bos = lastClose > priorH ? 'BOS向上成立' : lastClose < priorL ? 'BOS向下成立' : 'BOS未成立（區間內）';
     const sweepHi = daily.h[N - 1] > priorH && lastClose < priorH, sweepLo = daily.l[N - 1] < priorL && lastClose > priorL;
-    const priceOf = r => r < 1 ? hiP - r * rg : loP + r * rg;
-    const bands = [[0,0.236],[0.236,0.382],[0.382,0.5],[0.5,0.618],[0.618,0.786],[0.786,1],[1,1.272],[1.272,1.618]]
-      .map(([r1,r2]) => ({ r1, r2, zlo: Math.min(priceOf(r1),priceOf(r2)), zhi: Math.max(priceOf(r1),priceOf(r2)) }));
+    // 回撤1=波段低、擴展1=波段高，兩個1不同價，須分開算（修0.786–1空間爆到波段高的bug）
+    const retr = r => hiP - r * rg, ext = r => loP + r * rg;
+    const bands = [[0,0.236],[0.236,0.382],[0.382,0.5],[0.5,0.618],[0.618,0.786],[0.786,1]]
+        .map(([r1,r2]) => ({ r1, r2, zlo: retr(r2), zhi: retr(r1) }))
+      .concat([[1,1.272],[1.272,1.618]].map(([r1,r2]) => ({ r1, r2, zlo: ext(r1), zhi: ext(r2) })))
+      .sort((a,b) => b.zhi - a.zhi); // 價格由高到低依序、不重疊不漏段
     const curBand = bands.find(b => price >= b.zlo && price <= b.zhi) || null;
     return { date: daily.d[N - 1], lastClose, price, e12, tLo, tHi, mTxt, hiP, loP, segTxt, lv, touch, priorH, priorL, bos, sweepHi, sweepLo, bands, curBand };
   }
@@ -81,11 +84,11 @@
       : '在日K隧道裡面（多空拉扯）';
     const card = `<h2>Abby 維加斯+斐波+PA 觀察卡（預設關・不進燈號）</h2>`
       + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波/PA數天到數月。</div>`
-      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" class="${c.on.fibozone !== false ? 'on' : ''}" style="border-color:#ff9100">斐波空間色帶：${c.on.fibozone !== false ? '開' : '關'}</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
+      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" class="${c.on.fibozone === true ? 'on' : ''}" style="border-color:#ff9100">斐波空間色帶：${c.on.fibozone === true ? '開' : '關'}</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
       + `<div class="vp-row"><b>目前讀數（${r.date}收 ${F(r.lastClose)}，現價 ${F(r.price)}）：</b>日K隧道 ${F(r.tLo)}~${F(r.tHi)}、EMA12 ${F(r.e12)}，價格${pos}；${r.mTxt}。</div>`
       + `<div class="vp-row"><b>斐波（${r.segTxt}）：</b>${r.lv.map(([k, p]) => k + '=' + F(p)).join('、')}${r.touch.length ? `；現價正觸及 ${r.touch.join('、')}（±0.5%內）` : ''}。手動覆寫：<input type="text" inputmode="decimal" data-vp-hi value="${c.vpHi || ''}" placeholder="波段高" aria-label="斐波波段高"><input type="text" inputmode="decimal" data-vp-lo value="${c.vpLo || ''}" placeholder="波段低" aria-label="斐波波段低"><button type="button" data-vp-save="1">儲存波段</button><button type="button" data-vp-clear="1">回自動波段</button></div>`
       + `<div class="vp-row"><b>斐波空間（色帶，不是斐波均線）：</b>${r.curBand ? `現價 ${F(r.price)} 落在 <b>${r.curBand.r1}–${r.curBand.r2} 空間</b>（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}）${r.curBand.r1 >= 0.5 && r.curBand.r2 <= 1 ? '，回檔已過半、還沒到0.618深回檔' : ''}` : '現價在波段空間之外'}`
-      + r.bands.slice().reverse().map((b, i) => { const cols = ['#ff80ab','#ff4081','#b388ff','#40c4ff','#69f0ae','#ffd740','#ff9100','#ff5252'];
+      + r.bands.map((b, i) => { const cols = ['#ff80ab','#ff4081','#ff5252','#ff9100','#ffd740','#69f0ae','#40c4ff','#b388ff'];
           const cur = r.curBand && b.r1 === r.curBand.r1;
           return `<div style="background:${cols[i]}${cur ? '55' : '22'};border:${cur ? '2.5px' : '1px'} solid ${cols[i]};border-radius:6px;padding:3px 8px;margin:2px 0;font-size:14.5px">${b.r1}–${b.r2} 空間　${F(b.zlo)} ~ ${F(b.zhi)}${cur ? '　◀ 現價在這' : ''}</div>`; }).join('') + `</div>`
       + `<div class="vp-row"><b>PA：</b>前20日高 ${F(r.priorH)}、前20日低 ${F(r.priorL)}，${r.bos}${r.sweepHi ? '；今日掃高回收（假突破警示、不要做空）' : ''}${r.sweepLo ? '；今日掃低回收（不殺低警示）' : ''}。HH/HL/LH/LL標記在詳情圖上。</div>`
@@ -130,7 +133,7 @@
     if (!all && !tog && !save && !clear) return;
     saveTx(c => {
       if (all) { const on = !(c.on.vegas && c.on.fibo && c.on.pa); c.on.vegas = c.on.fibo = c.on.pa = on; if (on) c.on.fibozone = true; }
-      if (tog) { const id = tog.dataset.vpToggle; c.on[id] = id === 'fibozone' ? !(c.on.fibozone !== false) : !c.on[id]; }
+      if (tog) { const id = tog.dataset.vpToggle; c.on[id] = id === 'fibozone' ? !(c.on.fibozone === true) : !c.on[id]; }
       if (save) { c.vpHi = parseFloat(document.querySelector('[data-vp-hi]')?.value) || '';
         c.vpLo = parseFloat(document.querySelector('[data-vp-lo]')?.value) || '';
         if (c.vpHi && c.vpLo) c.on.fibo = true; }

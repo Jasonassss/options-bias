@@ -481,16 +481,20 @@
         for (const r of [1.272, 1.618]) lv.push([r, upSeg ? loP + r * rg : hiP - r * rg]);
         lv.forEach(([r, p]) => hlines.push({ p, col: r > 1 ? '#ff4081' : '#ffd740', label: '斐波' + r }));
         // 斐波「空間」色帶（使用者2026-12-22要求：不能只有線，要畫出各比例之間的空間；與斐波均線13/34/55/89不同）
-        const priceOf = r => r < 1 ? (upSeg ? hiP - r * rg : loP + r * rg) : (upSeg ? loP + r * rg : hiP - r * rg);
-        const bands = [[0, 0.236], [0.236, 0.382], [0.382, 0.5], [0.5, 0.618], [0.618, 0.786], [0.786, 1], [1, 1.272], [1.272, 1.618]];
-        const bandCol = ['#ff5252', '#ff9100', '#ffd740', '#69f0ae', '#40c4ff', '#b388ff', '#ff4081', '#ff80ab'];
+        // 回撤1與擴展1不同價（上漲段：回撤1=波段低、擴展1=波段高；下跌段鏡像），分開算才不重疊
+        const retr = r => upSeg ? hiP - r * rg : loP + r * rg;
+        const ext = r => upSeg ? loP + r * rg : hiP - r * rg;
+        const bands = [[0, 0.236], [0.236, 0.382], [0.382, 0.5], [0.5, 0.618], [0.618, 0.786], [0.786, 1]]
+            .map(([r1, r2]) => [r1, r2, Math.min(retr(r1), retr(r2)), Math.max(retr(r1), retr(r2))])
+          .concat([[1, 1.272], [1.272, 1.618]].map(([r1, r2]) => [r1, r2, Math.min(ext(r1), ext(r2)), Math.max(ext(r1), ext(r2))]))
+          .sort((a, b) => b[3] - a[3]); // 價格由高到低
+        const bandCol = ['#ff80ab', '#ff4081', '#ff5252', '#ff9100', '#ffd740', '#69f0ae', '#40c4ff', '#b388ff'];
         let curBand = null;
-        if (c.on.fibozone !== false) bands.forEach(([r1, r2], bi) => {
-          const p1 = priceOf(r1), p2 = priceOf(r2), zlo = Math.min(p1, p2), zhi = Math.max(p1, p2);
+        if (c.on.fibozone === true) bands.forEach(([r1, r2, zlo, zhi], bi) => {
           const isCur = last >= zlo && last <= zhi; if (isCur) curBand = [r1, r2, zlo, zhi];
           zones.push({ lo: zlo, hi: zhi, col: bandCol[bi], opacity: isCur ? 0.34 : 0.15, strong: isCur,
             label: `斐波空間 ${r1}–${r2} ${F(zlo)}~${F(zhi)}${isCur ? ' ◀現價在這' : ''}` }); });
-        else bands.forEach(([r1, r2]) => { const zlo = Math.min(priceOf(r1), priceOf(r2)), zhi = Math.max(priceOf(r1), priceOf(r2));
+        else bands.forEach(([r1, r2, zlo, zhi]) => {
           if (last >= zlo && last <= zhi) curBand = [r1, r2, zlo, zhi]; });
         const spaceTxt = curBand ? `現價落在斐波 ${curBand[0]}–${curBand[1]} 空間（${F(curBand[2])}~${F(curBand[3])}）${upSeg && curBand[0] >= 0.5 && curBand[1] <= 1 ? '，回檔已過半、還沒到0.618深回檔' : upSeg && curBand[1] <= 0.382 ? '，屬淺回檔、強勢區' : ''}；色帶可與線分開開關（斐波空間色帶開關）`
           : '現價在斐波空間之外（波段外）';
@@ -646,7 +650,7 @@
       + btn('cost', '20成本線', c.on.cost, '#ff1ab2', avail(key, 'cost'));
     const groups = INDGROUPS.map(([gname, ids]) =>
       `<div class="multik-group"><span class="multik-gname">${gname}</span><div class="multik-ta">`
-      + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, id === 'fibozone' ? c.on.fibozone !== false : c.on[id], col, avail(key, id)); }).join('')
+      + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（與台指期主圖同一套）">
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
@@ -806,7 +810,7 @@ ${groups}
     const c = cfg(key);
     if (/^ma\d+$/.test(what)) { const p = +what.slice(2);
       c.ma = c.ma.includes(p) ? c.ma.filter(x => x !== p) : [...c.ma, p].sort((a, b) => a - b);
-    } else if (what === 'fibozone') c.on.fibozone = !(c.on.fibozone !== false);
+    } else if (what === 'fibozone') c.on.fibozone = !c.on.fibozone;
     else c.on[what] = !c.on[what];
     save();
     if (!data.items[key]) return;
