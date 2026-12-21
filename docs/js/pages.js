@@ -88,6 +88,7 @@ ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣�
 ${fl ? Chart.hbars([{ label: '外資', v: fl.foreign }, { label: '投信', v: fl.trust }, { label: '自營商', v: fl.dealer }], { fmt: v => s(v) + ' 口' }) : '<p class="muted">沒有資料</p>'}
 <p>正數＝淨做多、負數＝淨做空。外資部位最大，市場最常看它。<a href="#futchip">看歷史變化 →</a></p></section>
 </div>
+${typeof Margin8 !== 'undefined' ? Margin8.cards() : ''}
 <section class="sec"><h2>結算：${esc(c.expiry || '')}</h2>
 <p>這組合約的最後交易日是 ${esc(c.expiry_date || '–')}，當天 13:30 用台股加權指數的特別結算價結算。最大痛點 ${n(mp.k)}：如果結算在這裡，買方能拿回的錢最少。<a href="#chips">看最大痛點曲線 →</a></p></section>
 ${srcNote('kline', 'inst_fut', 'pcr')}`;
