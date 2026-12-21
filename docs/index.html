@@ -358,7 +358,7 @@ body button.pri{border-radius:8px;min-height:42px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/calc.js?v=1"></script>
-<script src="js/core.js?v=27"></script>
+<script src="js/core.js?v=28"></script>
 <script src="js/tquote.js?v=10"></script>
 <script src="js/pages.js?v=14"></script>
 <script src="js/turn.js?v=2"></script>
@@ -368,7 +368,7 @@ body button.pri{border-radius:8px;min-height:42px}
 <script src="js/kchart.js?v=43"></script>
 <script src="js/decision.js?v=14"></script>
 <script src="js/stocks.js?v=4"></script>
-<script src="js/accuracy.js?v=29"></script>
+<script src="js/accuracy.js?v=30"></script>
 <script src="js/endyoung.js?v=4"></script>
 <script src="js/global.js?v=7"></script>
 <script src="js/multik.js?v=20"></script>
@@ -389,7 +389,7 @@ body button.pri{border-radius:8px;min-height:42px}
 <select id="cMs">${[[1000, '每 1 秒'], [1500, '每 1.5 秒'], [3000, '每 3 秒'], [5000, '每 5 秒']].map(([v, t]) => `<option value="${v}"${+S.cfg.ms === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
 <label for="cRg">T 字報價顯示範圍</label>
 <select id="cRg">${[[0, '全部履約價'], [12, '價平上下各 12 檔'], [8, '價平上下各 8 檔'], [5, '價平上下各 5 檔']].map(([v, t]) => `<option value="${v}"${+S.cfg.range === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
-<label for="cAlert">盤中警示（即時價穿越動態關鍵價／自動關鍵價／通道軌／劇本觸發失效價時聲音＋畫面提醒）</label>
+<label for="cAlert">盤中警示（即時價穿越關鍵價／通道軌／劇本價，或均線金叉死叉：5/20、13/34、20/60、55/89、50/200、87/284日均線翻邊時聲音＋畫面提醒，白話標週期）</label>
 <select id="cAlert">${[[1, '開啟'], [0, '關閉']].map(([v, t]) => `<option value="${v}"${(S.cfg.alerts !== false) === !!v ? ' selected' : ''}>${t}</option>`).join('')}</select>
 <div class="row"><button id="cTest">測試連線</button><button id="cSave" class="pri">儲存</button></div>
 <p class="msg" id="cMsg">GitHub Pages 是 https，連 http://127.0.0.1 後端可能被瀏覽器擋（mixed content）；被擋時改用後端網址直接開網頁（後端會供同一個網站）。說明在 backend/README.md。</p>`);

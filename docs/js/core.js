@@ -214,10 +214,12 @@ function loop() {
 }
 setInterval(() => { if (!document.hidden) loadMarket() }, 60 * 1000); // 每分鐘重抓market（即時/盤後都更新，CB等盤後欄位跟著換日）
 
-/* ---------- 盤中警示：即時價穿越關鍵位（聲音＋畫面，同觸發不重複轟炸） ----------
+/* ---------- 盤中警示：即時價穿越關鍵位＋均線金叉/死叉（聲音＋畫面，同觸發不重複轟炸） ----------
    價位：動態關鍵價（通道中線，隨行情更新，不寫死）、自動關鍵價位最近壓力/支撐、通道上下軌、
-   劇本觸發/失效價。只在群益即時報價時觸發；穿越才響，同一價位同方向
-   30 分鐘內不重複，且價格離開價位 0.15% 後才重新武裝。開關在連線設定。 */
+   劇本觸發/失效價。均線交叉：5/20、13/34、20/60、55/89、50/200、87/284 日均線，
+   以即時價當今日暫定收盤與昨日均線差比較，盤中翻邊就跳、白話標週期，收盤守住才算確認。
+   只在群益即時報價時觸發；穿越才響，同一價位同方向 30 分鐘內不重複，
+   且價格離開價位 0.15% 後才重新武裝；同一組均線同方向一天只提醒一次。開關在連線設定。 */
 const Alerts = {
   levels: [], at: 0, prev: null, fired: {},
   enabled: () => S.cfg.alerts !== false,
@@ -291,9 +293,42 @@ const Alerts = {
     this.banner(text, up, opts?.sound); toast(text);
     return true;
   },
+  maPairs: [ // [短天數, 長天數, 白話週期, 金叉白話, 死叉白話]
+    [5, 20, '短線（5日約1週、20日約1個月）', '近1週平均成本站上近1個月，短線轉強跡象', '近1週平均成本跌破近1個月，短線轉弱跡象'],
+    [13, 34, '短中線（13日約3週、34日約7週）', '近3週平均成本站上近7週，短中線轉強跡象', '近3週平均成本跌破近7週，短中線轉弱跡象'],
+    [20, 60, '中線（20日約1個月、60日約3個月）', '近1個月平均成本站上近3個月，中線轉強跡象', '近1個月平均成本跌破近3個月，中線轉弱跡象'],
+    [55, 89, '中長線（55日約11週、89日約18週，高🎡多空/大方向）', '55日多空線站上89日大方向線，中長線轉強跡象', '55日多空線跌破89日大方向線，中長線轉弱跡象'],
+    [50, 200, '長線（50日約2.5個月、200日約10個月）', '50日線站上200日線，長線格局轉強跡象', '50日線跌破200日線，長線格局轉弱跡象'],
+    [87, 284, '鄭詩翰中期架構（87日約4個月、284日約14個月）', '87MA站上284MA，中期架構轉多跡象', '87MA跌破284MA，中期架構轉空跡象'],
+  ],
+  checkMaCross(px) {
+    const k = S.market?.kline; if (!k?.length || k.length < 285) return;
+    const today = todayISO();
+    const hist = k.filter(b => b.d < today).map(b => b.c).filter(v => v != null);
+    if (hist.length < 284) return;
+    const sma = (arr, p) => arr.slice(-p).reduce((a, b) => a + b, 0) / p;
+    let firedDay = {}; try { firedDay = JSON.parse(localStorage.getItem('txo.macrossFired') || '{}') } catch (e) {}
+    if (firedDay.date !== today) firedDay = { date: today, keys: [] };
+    let log = []; try { log = JSON.parse(localStorage.getItem('txo.macrosslog') || '[]') } catch (e) {}
+    let changed = false;
+    for (const [a, b, period, upTxt, dnTxt] of this.maPairs) {
+      const prevDiff = sma(hist, a) - sma(hist, b);
+      const now = [...hist, px], diff = sma(now, a) - sma(now, b);
+      const up = prevDiff <= 0 && diff > 0, down = prevDiff >= 0 && diff < 0;
+      if (!up && !down) continue;
+      const key = `${a}/${b}${up ? 'u' : 'd'}`;
+      if (firedDay.keys.includes(key)) continue;
+      firedDay.keys.push(key); changed = true;
+      const text = `⚠️ 均線${up ? '金叉' : '死叉'}：${a}日均線${up ? '上穿' : '下穿'}${b}日均線（${period}），現價 ${n(px)}。白話：${up ? upTxt : dnTxt}；盤中暫算，收盤守住才算確認，不要只靠它${up ? '追價' : '做空'}（交叉回測見⑦準確度）`;
+      this.beep(up); this.banner(text, up); toast(text);
+      log.push({ date: today, time: new Date().toISOString(), pair: `${a}/${b}`, dir: up ? 'golden' : 'death', px, diff: Math.round(diff) });
+    }
+    if (changed) { save('txo.macrossFired', JSON.stringify(firedDay)); save('txo.macrosslog', JSON.stringify(log.slice(-200))) }
+  },
   check() {
     if (!this.enabled() || S.src !== 'live' || S.chain?.demo) { this.prev = null; return }
     const px = S.chain?.underlying?.price; if (px == null) return;
+    try { this.checkMaCross(px) } catch (e) { pipeFail('均線交叉提醒', e) }
     this.refreshLevels();
     const prev = this.prev; this.prev = px;
     if (prev == null || prev === px) return;
