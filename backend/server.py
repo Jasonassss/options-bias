@@ -175,7 +175,10 @@ class Backend:
             if code in invalid:
                 item["note"] = "群益代碼驗證不過（證券行情可能未簽 API 同意書），顯示延遲"
             sym = (diag.get("overseas_symbols") or {}).get(key) or {}
-            if sym.get("different"):
+            if price is None and key in (diag.get("overseas_agreement_keys") or []):
+                item["note"] = ("群益回 1074：此商品需簽同意書但尚未簽署，"
+                                "簽完重開後端即轉即時；目前顯示延遲")
+            elif sym.get("different"):
                 item["note"] = "Eurex 摩根台灣 NTR，與港交所摩台水準不同"
             elif price is None and diag.get("overseas_error") and code.startswith("OS:"):
                 item["note"] = "海外連線未就緒，顯示延遲"

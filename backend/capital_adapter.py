@@ -537,20 +537,47 @@ class CapitalAdapter:
                                             "guessed": True}
                     state["symbols"] = mapping
                     diag["overseas_symbols"] = mapping
-                    syms = "#".join(v["symbol"] for v in mapping.values())
-                    diag["overseas_request_syms"] = syms
-                    try:
-                        # 官方說明 4-5-6：方法名 SKOSQuoteLib_RequestStocks、
-                        # psPageNo 固定帶 1。舊版少了 SKOSQuoteLib_ 前綴且頁號 -1，
-                        # 方法不存在直接 AttributeError，海外四項從未訂閱成功。
-                        fn = getattr(osq, "SKOSQuoteLib_RequestStocks", None) \
-                            or getattr(osq, "RequestStocks")
-                        rc = fn(1, syms)
-                        diag["overseas_request_rc"] = rc[-1] if isinstance(rc, (list, tuple)) else rc
-                        state["subscribed"] = True
+                    # 官方說明 4-5-6：方法名 SKOSQuoteLib_RequestStocks、
+                    # psPageNo 固定帶 1。舊版少了 SKOSQuoteLib_ 前綴且頁號 -1，
+                    # 方法不存在直接 AttributeError，海外四項從未訂閱成功。
+                    # 逐檔訂閱：一檔壞代碼/未簽同意書（rc=1074）不能毒死整批
+                    # （2026-12-21 真機：ICEUS,DX0000 需同意書，整批回 1074
+                    # 連富台/摩台/美元台幣都沒訂到）。
+                    fn = getattr(osq, "SKOSQuoteLib_RequestStocks", None) \
+                        or getattr(osq, "RequestStocks")
+                    ok_keys = []
+                    for key, v in mapping.items():
+                        cands = [v["symbol"]]
+                        if v.get("guessed"):
+                            cands += [c for c in OVERSEAS_INDEX[key]["candidates"]
+                                      if c != v["symbol"]]
+                        for cand in cands:
+                            try:
+                                rc = fn(1, cand)
+                                rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
+                            except Exception as e:  # noqa: BLE001
+                                diag[f"overseas_request_{key}_error"] = str(e)[:200]
+                                continue
+                            diag[f"overseas_request_{key}_rc"] = rc
+                            diag[f"overseas_request_{key}_sym"] = cand
+                            if rc == 0:
+                                v.update(symbol=cand, guessed=False)
+                                ok_keys.append(key)
+                                break
+                            if rc == 1074:
+                                # 商品存在但需簽同意書：記下來給前端白話說明
+                                diag.setdefault("overseas_agreement_keys", [])
+                                if key not in diag["overseas_agreement_keys"]:
+                                    diag["overseas_agreement_keys"].append(key)
+                                v.update(symbol=cand, guessed=False,
+                                         agreement=True)
+                                break
+                    diag["overseas_request_syms"] = "#".join(
+                        v["symbol"] for v in mapping.values())
+                    diag["overseas_subscribed_keys"] = ok_keys
+                    state["subscribed"] = bool(ok_keys)
+                    if ok_keys:
                         diag.pop("overseas_error", None)
-                    except Exception as e:  # noqa: BLE001
-                        diag["overseas_error"] = f"海外訂閱失敗：{e}"
                     store.set_status(diag=diag)
 
                 state["subscribe_fn"] = os_subscribe
