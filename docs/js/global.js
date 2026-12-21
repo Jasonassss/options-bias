@@ -44,7 +44,7 @@ const Global = (() => {
     if (['overview', 'ext', 'vix'].includes(S.route)) renderAll(true);
   }
   function load() {
-    if (!timer) { timer = setInterval(refresh, 60000); refresh(); }
+    if (!timer) { timer = setInterval(refresh, 15000); refresh(); }
   }
   const pctTxt = v => v == null ? '–' : s(v, 2) + '%';
   const sigCls = k => k === 'bottom' ? 'sig-bottom' : k === 'top' ? 'sig-top'
@@ -60,9 +60,10 @@ const Global = (() => {
       : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
         + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
     if (v.signal) {
+      const liveWhy = lv ? `盤中近似值 ${n(lv.value, 2)}（${esc(lv.at)} 更新，每 15 秒刷新）：${lv.value >= 35 ? '仍在 35 以上恐慌偏高區' : lv.value >= 22 ? '已降到偏高區（22–35）' : lv.value >= 15 ? '已降到正常區（15–22）' : '已降到平靜區（15 以下）'}；官方百分位與訊號仍以官方日線為準。` : '';
       return `<div class="vixalert ${sigCls(v.signal.kind)}" role="alert">
         <b>${v.signal.kind.startsWith('bottom') ? '🟢' : '🔴'} ${esc(v.signal.name)}：${head}</b>
-        <span>${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
+        <span>${liveWhy}${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
         <a href="#ext">看訊號定義與歷史統計 →</a></span></div>`;
     }
     return `<div class="vixalert sig-none"><b>${head}</b>
@@ -171,7 +172,7 @@ ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.pr
 <li>台股 VIX 歷史由期交所每日收盤累積（期交所只保留最近幾個月，百分位區間會隨累積變長，卡片有寫筆數）；美國 VIX 用近 5 年。</li>
 <li><b>重要</b>：訊號是參考、不是買賣建議。VIX 高不代表立刻反彈，恐慌可以維持很久；VIX 低也不代表馬上跌。請跟法人燈號、價格型態一起看。</li>
 </ul></section>
-<p class="muted">日線資料更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}；VIX 盤中每 60 秒更新（美國 VIX 為 TradingView 延遲行情、台股 VIX 為群益即時或自算近似，橫幅有標來源與時間），百分位/訊號用官方日線。</p>`;
+<p class="muted">日線資料更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}；VIX 盤中每 15 秒更新（美國 VIX 為 TradingView 延遲行情、台股 VIX 為群益即時或自算近似，橫幅有標來源與時間），百分位/訊號用官方日線。</p>`;
   }
   X['page-ext'] = ['富台・摩台・VIX・夜盤怎麼看', '<ul><li>夜盤價差：台指期夜盤比日盤高/低多少，隔天開盤大概往那邊跳。</li><li>富台、摩台：外資在海外交易的台股期貨，台股休市時先看它們的方向。</li><li>VIX：恐慌指數，衝到歷史高百分位常是底部區、壓到低百分位常是頂部風險，訊號會在總覽跳警示。</li><li>美國 VIX 與 VIX 期貨是美國指標，標明區隔，用來看全球恐慌會不會傳染台股。</li></ul>'];
   P.ext = { render: page };

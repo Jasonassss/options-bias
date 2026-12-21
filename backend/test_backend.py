@@ -110,7 +110,7 @@ class TestMerge(unittest.TestCase):
 
     def test_live_merge(self):
         store = QuoteStore()
-        store.put("TX00", {"price": 39010, "ref": 38757})
+        store.put("TX00", {"price": 39010, "ref": 38757, "vol": 12345})
         store.put("TX439000L6", {"price": 150.0, "bid": 149.0, "ask": 151.0,
                                  "vol": 33, "ref": 90.0})
         out = merge_live_chain(CHAIN, store)
@@ -118,6 +118,8 @@ class TestMerge(unittest.TestCase):
         self.assertFalse(out["eod"])
         self.assertEqual(out["underlying"]["price"], 39010)
         self.assertEqual(out["underlying"]["change"], 253)
+        self.assertEqual(out["underlying"]["vol"], 12345)
+        self.assertAlmostEqual(out["underlying"]["pct"], 0.65, places=2)
         c = out["rows"][0]["c"]
         self.assertEqual((c["px"], c["bid"], c["ask"], c["vol"], c["chg"]),
                          (150.0, 149.0, 151.0, 33, 60.0))

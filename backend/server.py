@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-vix-live"
+BACKEND_BUILD = "2026-12-21-ov-pct-vol"
 import json
 import os
 import re
@@ -265,6 +265,8 @@ class Backend:
             if price is not None and ref:
                 item["chg"] = round(price - ref, 3)
                 item["pct"] = round((price - ref) / ref * 100, 2)
+            if q.get("vol") is not None:
+                item["vol"] = q["vol"]
             if code in invalid:
                 item["note"] = "群益代碼驗證不過（證券行情可能未簽 API 同意書），顯示延遲"
             sym = (diag.get("overseas_symbols") or {}).get(key) or {}

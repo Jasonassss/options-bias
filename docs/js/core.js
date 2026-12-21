@@ -384,7 +384,8 @@ function renderBar() {
   b.textContent = S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? (S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示示範') : '示範資料';
   $('uname').textContent = c.underlying.name || '台指期';
   $('uprice').textContent = n(c.underlying.price);
-  const uc = $('uchg'); uc.textContent = c.underlying.change != null ? s(c.underlying.change) : ''; uc.className = cls(c.underlying.change);
+  const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
+  uc.textContent = c.underlying.change != null ? s(c.underlying.change) + (upct != null ? ` (${s(upct, 2)}%)` : '') + (c.underlying.vol > 0 ? `・量 ${n(c.underlying.vol)} 口` : '') : ''; uc.className = cls(c.underlying.change);
   $('exp').textContent = c.expiry ? '合約 ' + c.expiry : '';
   const d = c.updated ? new Date(c.updated) : new Date();
   // 更新時間要帶日期：只顯示時刻，週末/假日會誤以為是今天剛更新
