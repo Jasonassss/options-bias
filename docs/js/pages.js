@@ -12,7 +12,9 @@
   /* ================= ① 總覽 ================= */
   function ruleNow() {
     const k = S.market?.kline || [], p = params();
-    return Calc.RULES.filter(r => r.id !== 'hold').map(r => { const pos = r.pos(k, p, S.market); return { r, now: pos[pos.length - 1] || 0 } });
+    return Calc.RULES.filter(r => r.id !== 'hold').map(r => { const pos = r.pos(k, p, S.market || {});
+      const na = (r.id === 'fx' && !(S.market?.inst_fut || []).length) || (r.id === 'pcr' && !(S.market?.pcr || []).length);
+      return { r, now: pos[pos.length - 1] || 0, na }; });
   }
   function overview() {
     const c = S.chain, sum = Calc.oiSummary(c), mp = Calc.maxPain(c), m = S.market || {};
@@ -32,7 +34,7 @@
       pcr: { period: '看最新一個交易日的盤後值（不是幾天平均）', how: `算法：全市場賣權未平倉÷買權未平倉×100%，≥${pp.pcrHi}%偏多、≤${pp.pcrLo}%偏空、中間觀望。未平倉是還沒結清的部位，盤後更新。` },
     };
     const sigs = [
-      ...ruleNow().map(({ r, now }) => ({ name: r.name, v: now, period: sigMeta[r.id]?.period || '', why: sigMeta[r.id]?.how || r.plain })),
+      ...ruleNow().map(({ r, now, na }) => ({ name: r.name, v: now, na, period: sigMeta[r.id]?.period || '', why: sigMeta[r.id]?.how || r.plain })),
       { name: '選擇權主動買賣', v: hasFlow ? Math.sign(flowBias) : 0, na: !hasFlow, period: '看今天到現在（當日累積）', why: hasFlow ? `買權累積淨 ${s(sum.cN)}、賣權累積淨 ${s(sum.pN)}：${flowBias > 0 ? '主動買買權的人比較多，市場偏向追漲' : flowBias < 0 ? '主動買賣權的人比較多，市場偏向避險或看跌' : '雙方差不多'}。算法：把今天後端累積到的主動買賣淨口數，買權總和和賣權總和比，買權那邊大偏多、賣權那邊大偏空；後端沒開的那段累積不到。` : '無資料：目前是盤後資料、沒有後端累積的主動買賣淨口數，這張不投票（不是多空打平）。接上群益後端盤中累積後才會出現。' },
       { name: '最大痛點拉力', v: mpBias, period: `看到這組選擇權結算為止（還剩${dl < 1 ? n(dl * 24, 0) + '小時' : n(dl, 1) + '天'}）`, why: mp.k == null ? '沒有未平倉資料，算不出來。' : `指數 ${n(u)}，最大痛點 ${n(mp.k)}，相差 ${s(u - mp.k)} 點。算法：用目前這組各履約價未平倉算出最大痛點（結算在哪買方拿回最少），指數高過它150點以上投偏空、低過它150點以上投偏多、相差150點內觀望。有一種說法是結算前價格容易被拉向最大痛點，僅供參考。` },
     ];
@@ -331,7 +333,7 @@ ${srcNote('inst_opt')}`;
   /* ================= ④ 訊號驗證：排行榜 ================= */
   function results() {
     const k = S.market?.kline || [], p = params();
-    return Calc.RULES.map(r => ({ r, ...Calc.backtest(k, r.pos(k, p, S.market), 200) })).sort((a, b) => b.total - a.total);
+    return Calc.RULES.map(r => ({ r, ...Calc.backtest(k, r.pos(k, p, S.market || {}), 200) })).sort((a, b) => b.total - a.total);
   }
   function rank(el) {
     const res = results(), k = S.market?.kline || [];

@@ -527,6 +527,8 @@ class Backend:
 
     def market(self):
         m = read_json(os.path.join(DOCS, "data", "market.json"), {})
+        if not isinstance(m, dict):
+            m = {}
         tx = self.store.get(self.cfg["tx_code"])
         if tx and tx.get("price") and m.get("kline"):
             today = dt.datetime.now(TW).date().isoformat()

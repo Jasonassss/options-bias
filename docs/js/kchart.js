@@ -2581,7 +2581,7 @@ C 浪時間窗 ${e.cDays} 根，預估走完約 <b class="c-info">${e.cEnd.t}</b
       out.push({ type: 'MACD線底背離（✗回測不行）', txt: `價格低點 ${n(lows[0].p)}→${n(lows[1].p)} 破低，DIF ${n(macd[lows[0].i].dif)}→${n(macd[lows[1].i].dif)} 卻墊高；底背離回測全不行/樣本不足（超額-1.00%~-7.59%），✗不當抄底、不當止跌確認` });
     return { macd, last: macd[macd.length - 1], prev: macd[macd.length - 2], divergence: out };
   }
-  const yi = v => v == null ? '–' : v >= 1e12 ? (v / 1e12).toFixed(3) + ' 兆' : Math.round(v / 1e8).toLocaleString() + ' 億';
+  const yi = v => v == null ? '–' : v >= 1e12 ? (v / 1e12).toFixed(3) + ' 兆' : Math.round(v / 1e8).toLocaleString('en-US') + ' 億';
   // 量價確認：上市成交金額（證交所 FMTQIK 盤後）5/10 日均量（不含今日）、量比、價量背離、W 底量能條件
   function volumeInfo(turnover, bars, opts) {
     const cfg = { ...volCfg, ...(opts || {}) };

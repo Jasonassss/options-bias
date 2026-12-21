@@ -17,7 +17,7 @@ const pipeFail = (name, e) => { const msg = name + '失敗：' + (e?.name === 'A
 const pipeOk = name => { S.pipe = S.pipe.filter(x => !x.startsWith(name)) };
 
 /* ---------- 格式 ---------- */
-const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true });
 const s = (v, d = 0) => v == null || isNaN(v) ? '–' : (v > 0 ? '+' : '') + n(v, d);
 const cls = v => v == null ? '' : v > 0 ? 'r' : v < 0 ? 'g' : '';
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -110,7 +110,7 @@ function liveBar() {
   const k = S.market?.kline, U = S.chain?.underlying?.price; if (!k?.length || U == null) return;
   if (S.chain.demo || S.src !== 'live') return;   // 示範／盤後報價不要畫進 K 線
   let b = k[k.length - 1];
-  if (S.market.flags?.kline === 'taifex' && b.d < todayISO()) { b = { d: todayISO(), o: U, h: U, l: U, c: U, v: 0, live: true }; k.push(b) }
+  if (S.market?.flags?.kline === 'taifex' && b.d < todayISO()) { b = { d: todayISO(), o: U, h: U, l: U, c: U, v: 0, live: true }; k.push(b) }
   b.c = U; b.h = Math.max(b.h, U); b.l = Math.min(b.l, U);
 }
 
@@ -119,7 +119,7 @@ async function loadMarket() {
   let gotLive = false;
   if (backendProbeDue()) {
     S.beProbeAt = Date.now();
-    try { S.market = await getJSON(apiBase() + '/api/market', 8000); S.market.live = true; S.beOk = true; S.noBackend = false; pipeOk('後端market'); gotLive = true }
+    try { const mk = await getJSON(apiBase() + '/api/market', 8000); if (!mk || typeof mk !== 'object') throw new Error('market 回傳空資料'); S.market = mk; S.market.live = true; S.beOk = true; S.noBackend = false; pipeOk('後端market'); gotLive = true }
     catch (e) {
       if (backendWanted()) pipeFail('後端market', e); // 有設定/曾連上後端卻失敗才是真故障
       else { S.noBackend = true; pipeOk('後端market') } // 無後端盤後模式：正常退回，不誤報
@@ -127,8 +127,8 @@ async function loadMarket() {
   }
   if (!gotLive) {
     // GitHub Pages：每天由 GitHub Actions 從期交所更新的盤後資料
-    try { S.market = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 60000), 8000); S.market.live = false; S.market.eod = true; pipeOk('盤後market') }
-    catch (e1) { pipeFail('盤後market', e1); try { S.market = await getJSON('sample_market.json'); S.market.live = false; pipeFail('market', '改用示範資料') } catch (e2) { pipeFail('示範market', e2) } }
+    try { const mk = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 60000), 8000); if (!mk || typeof mk !== 'object') throw new Error('market.json 空資料'); S.market = mk; S.market.live = false; S.market.eod = true; pipeOk('盤後market') }
+    catch (e1) { pipeFail('盤後market', e1); try { const mk = await getJSON('sample_market.json'); if (!mk || typeof mk !== 'object') throw new Error('示範 market 空資料'); S.market = mk; S.market.live = false; pipeFail('market', '改用示範資料') } catch (e2) { pipeFail('示範market', e2) } }
   }
   // 台指 VIX：後端有裝 extras 就用即時累積的資料，沒有就用快照
   if (S.market?.live) {
