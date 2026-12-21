@@ -71,3 +71,4 @@
 - 2026-12-21 Claude 群益後端稽核修正（使用者要求，branch fix/capital-backend-review，PR 待使用者同意才合併）：①CORS 由 * 改白名單 cors_origins（預設 https://jasonassss.github.io＋同源），其他網站讀不到 /api/account 等、PUT/POST 回 403（免密碼 Tailscale 設定下原本任何網站都能讀持倉）；②群益回 0 的價/買/賣當沒報價，T 字不再顯示 0 與 -100%、價差警示不誤響；③OnConnection 3002/3021 斷線自動 LeaveMonitor→EnterMonitorLONG→等 3003→重訂閱，失敗退避 15 秒起最多 5 分鐘；④每分鐘重讀 chain.json，換約自動改訂新合約，op_flow code_map 只加不刪；⑤今日 K 開盤用群益 nOpen。build=2026-12-21-cors-reconnect，69 測試通過，另用假 SKCOM 模擬斷線重連與換約成功；真機未驗證。燈號未動。需使用者電腦拉新版 server.py/capital_adapter.py 並重開後端才生效，config.json 不用改。
 - 2026-12-21 Muse K線頁七張圖跳轉列：使用者截圖以為只剩加權+台指期，查證富台/摩台/櫃買/美元指數/美元台幣五張仍在下方（被上方兩張大圖擠出手機畫面）。multik.js v3 加七張圖快速跳轉按鈕列（點了自動打開摺疊並捲過去）+共7張說明。燈號未動、backend無改不需重開後端。
 - 2026-12-21 Muse 指數詳情頁：列表簡潔（價格+圖+判讀），點進獨立詳情頁（大圖全寬）再開關均線/布林/KD/MACD，返回回列表；跳轉列按鈕直接進詳情。燈號未動。
+- 2026-12-21 Muse 七張圖入口修復：K線頁最上方固定「指數清單（共7項）」兩欄清單，每項名稱+價格+漲跌%（台指期讀頁首即時價並隨更新），點任一項進詳情頁開技術分析；multik.js v4 破快取。手機寬度DOM模擬驗證七項齊全、清單在最上方。燈號未動、backend無改不需重開後端。
