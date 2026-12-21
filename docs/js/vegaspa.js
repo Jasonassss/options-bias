@@ -92,7 +92,7 @@
           const cur = r.curBand && b.r1 === r.curBand.r1;
           return `<div style="background:${cols[i]}${cur ? '55' : '22'};border:${cur ? '2.5px' : '1px'} solid ${cols[i]};border-radius:6px;padding:3px 8px;margin:2px 0;font-size:14.5px">${b.r1}–${b.r2} 空間　${F(b.zlo)} ~ ${F(b.zhi)}${cur ? '　◀ 現價在這' : ''}</div>`; }).join('') + `</div>`
       + `<div class="vp-row"><b>PA：</b>前20日高 ${F(r.priorH)}、前20日低 ${F(r.priorL)}，${r.bos}${r.sweepHi ? '；今日掃高回收（假突破警示、不要做空）' : ''}${r.sweepLo ? '；今日掃低回收（不殺低警示）' : ''}。HH/HL/LH/LL標記在詳情圖上。</div>`
-      + `<div class="vp-row"><b>對後續行情的影響：</b>日K隧道下方反彈先看隧道與斐波0.5附近壓不壓，站回隧道才算格局翻多；60分隧道上方只代表短波段偏多、跟日K格局打架時縮小部位。BOS破前20日高是順勢確認、不是追價理由。</div>`
+      + `<div class="vp-row"><b>對行情判斷【${r.price > r.tHi ? '偏多格局' : r.price < r.tLo ? '格局未翻多・反彈看待' : '中性拉扯'}】</b>（日K看約7個月格局、60分看約6天）：${r.price > r.tHi ? `價格在日K隧道上方，順勢優先、拉回守隧道頂 ${F(r.tHi)} 不破格局不變；收盤跌回隧道內轉中性、跌破隧道底 ${F(r.tLo)} 格局翻空。` : r.price < r.tLo ? `價格在日K隧道下方，反彈先看隧道底 ${F(r.tLo)}~頂 ${F(r.tHi)} 與斐波0.5（${F(r.lv.find(([k]) => k === 0.5)?.[1])}）壓不壓，收盤站回隧道上方才算格局翻多；60分偏多只代表短波段、跟日K打架時縮小部位。` : `價格在隧道裡多空拉扯，站上隧道頂 ${F(r.tHi)} 偏多、跌破隧道底 ${F(r.tLo)} 偏空，沒出去之前不預設立場。`}${r.curBand ? `斐波空間在 ${r.curBand.r1}–${r.curBand.r2}（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}），守住下緣 ${F(r.curBand.zlo)} 看上一空間、跌破往下一空間看。` : ''}PA ${r.bos}：破前20日高 ${F(r.priorH)} 是順勢確認不是追價理由，跌破前20日低 ${F(r.priorL)} 結構轉弱。</div>`
       + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波回撤？待驗證（事件太少、分段翻號，單獨不當買點）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日記錄存 txo.vegaslog 供08:35驗證。</div>`;
     return { bar, card };
   }

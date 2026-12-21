@@ -34,20 +34,60 @@
       chainPcr: totC ? totP / totC * 100 : null };
   }
 
+  // 對行情判斷白話（2026-12-22 使用者要求圖卡加解釋）：依牆位距離/PCR/正價差/外資即時組裝，非固定模板
+  function judge(d) {
+    if (d.thin) return { bias: '中性・無判斷', text: '籌碼偏薄、牆未成形：未平倉合計 ' + fmt(d.totC + d.totP) +
+      ' 口太少，最大 OI 價位先不要當支撐壓力；等累積幾天、牆變厚再判。現在只看現價與其他指標，不靠這張圖下方向。' };
+    const spot = d.spot, cw = d.wallC?.k, pw = d.wallP?.k;
+    const dC = spot != null && cw ? (cw / spot - 1) * 100 : null;   // 距Call牆%
+    const dP = spot != null && pw ? (spot / pw - 1) * 100 : null;   // 高於Put牆%
+    const pcr = d.pcr?.oi;
+    const reasons = [];
+    let score = 0;
+    if (dC != null && dP != null) {
+      if (dP < 1.5) { score += 1; reasons.push('現價貼近 Put 牆 ' + fmt(pw) + '（只高 ' + dP.toFixed(2) + '%），下方有部位堆積區當緩衝、但跌破要防加速'); }
+      else if (dC < 1.5) { score -= 1; reasons.push('現價貼近 Call 牆 ' + fmt(cw) + '（只差 ' + dC.toFixed(2) + '%），上方壓力近、追高賠率差'); }
+      else reasons.push('現價在兩牆中間（距 Call 牆 ' + fmt(cw) + ' 還有 ' + dC.toFixed(2) + '%、高於 Put 牆 ' + fmt(pw) + ' ' + dP.toFixed(2) + '%），牆只給區間、方向要看價格往哪邊靠');
+    }
+    if (pcr != null) {
+      if (pcr < 70) { score += 1; reasons.push('PCR(OI) ' + fmt(pcr) + '% 偏低＝Call 部位相對多、市場偏樂觀（也代表避險買得少、跌時緩衝薄）'); }
+      else if (pcr > 110) { score -= 1; reasons.push('PCR(OI) ' + fmt(pcr) + '% 偏高＝Put 避險/看跌部位多，情緒偏保守'); }
+      else reasons.push('PCR(OI) ' + fmt(pcr) + '% 中性，Call/Put 部位沒有一面倒');
+    }
+    if (d.basis != null) {
+      if (d.basis > 50) { score += 1; reasons.push('正價差 +' + fmt(Math.round(d.basis)) + ' 點，期貨比現貨貴、短線買盤偏積極'); }
+      else if (d.basis < -50) { score -= 1; reasons.push('逆價差 ' + fmt(Math.round(d.basis)) + ' 點，期貨比現貨便宜、短線偏保守'); }
+      else reasons.push('正逆價差 ' + sgn(d.basis) + ' 點接近平水，期現貨態度中性');
+    }
+    if (d.foreign) {
+      const f = d.foreign.foreign;
+      if (f < -60000) { score -= 1; reasons.push('外資期貨淨空 ' + fmt(-f) + ' 口偏大，是上方壓抑/避險未退（但空單也是回補燃料，不能單看它做空）'); }
+      else if (f > 0) { score += 1; reasons.push('外資期貨淨多 ' + fmt(f) + ' 口，法人期貨站在多方'); }
+      else reasons.push('外資期貨淨空 ' + fmt(-f) + ' 口不算極端，壓抑有限');
+    }
+    const bias = score >= 2 ? '偏多' : score <= -2 ? '偏空' : score === 1 ? '中性偏多' : score === -1 ? '中性偏空' : '中性';
+    const flip = (cw ? '轉強條件：收盤站上 Call 牆 ' + fmt(cw) + ' 且守住，壓力解除、上看下一檔 Call 堆積；' : '') +
+      (pw ? '轉弱條件：收盤跌破 Put 牆 ' + fmt(pw) + '，下方緩衝失效、防加速下探下一檔 Put 堆積。' : '');
+    return { bias, text: '目前對行情判斷【' + bias + '】（結算前這幾天的短線區間判斷）：' + reasons.join('；') + '。' + flip };
+  }
+  function explain(d) {
+    return '解釋：未平倉(OI)＝還沒結算/平倉的合約口數，柱子越長代表那個履約價堆的部位越多。' +
+      'Call 牆＝現價上方 Call 未平倉最多的價位，常被當壓力區；Put 牆＝現價下方 Put 最多的價位，常被當支撐區。' +
+      '但牆只是部位堆積區，不知道是買方還是賣方建的，不保證撐得住/壓得住，準度待驗證（⑦準確度）。' +
+      '現價離牆越近，越快碰到壓力/緩衝；離兩牆都遠時，這張圖只給區間不給方向。' +
+      'PCR(OI)＝Put 未平倉÷Call 未平倉，低=偏樂觀、高=避險濃；正價差＝期貨減現貨，正=短線積極、逆=保守；' +
+      '外資淨部位看法人期貨站哪邊，淨空大是壓抑也是回補燃料。';
+  }
   function verdict(d) {
-    if (d.thin) return '籌碼偏薄、牆未成形：這組契約未平倉還太少（合計 ' + fmt(d.totC + d.totP) +
-      ' 口），最大 OI 價位先不要當支撐壓力，等累積幾天再看。';
-    const parts = [];
-    if (d.wallC) parts.push('上方 Call 最大 OI 在 ' + fmt(d.wallC.k) + '（' + fmt(d.wallC.c.oi) +
-      ' 口），接近時容易有壓、站穩穿過才算壓力解除');
-    if (d.wallP) parts.push('下方 Put 最大 OI 在 ' + fmt(d.wallP.k) + '（' + fmt(d.wallP.p.oi) +
-      ' 口），接近時常有撐、跌破要防加速');
-    parts.push('牆只是「部位堆積處」，不知道是買方還是賣方建的，準度待驗證（⑦準確度），不單獨當買賣訊號');
-    return parts.join('；') + '。';
+    const j = judge(d);
+    if (d.thin) return j.text + explain(d);
+    return '上方 Call 最大 OI 在 ' + fmt(d.wallC?.k) + '（' + fmt(d.wallC?.c.oi) + ' 口），接近時容易有壓、站穩穿過才算壓力解除；' +
+      '下方 Put 最大 OI 在 ' + fmt(d.wallP?.k) + '（' + fmt(d.wallP?.p.oi) + ' 口），接近時常有撐、跌破要防加速。' +
+      j.text + explain(d);
   }
 
   function drawCard(d) {
-    const W = 1080, rowH = 30, top = 430, H = top + d.rows.length * rowH + 330;
+    const W = 1080, rowH = 30, top = 430, H = top + d.rows.length * rowH + 760;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     x.fillStyle = '#171214'; x.fillRect(0, 0, W, H);
@@ -92,7 +132,7 @@
       if (!d.thin && ((d.wallC && r.k === d.wallC.k) || (d.wallP && r.k === d.wallP.k))) { x.strokeStyle = d.wallC && r.k === d.wallC.k ? '#ff8a3d' : '#4be38f'; x.lineWidth = 3; x.strokeRect(24, y + 2, W - 48, rowH - 4); }
     });
     const fy = top + d.rows.length * rowH + 46;
-    x.font = '400 27px "Noto Sans TC",sans-serif'; x.fillStyle = '#f0e7e4';
+    x.font = '400 28px "Noto Sans TC",sans-serif'; x.fillStyle = '#f0e7e4';
     wrap(x, '白話判讀：' + verdict(d), 48, fy, W - 96, 38);
     x.font = '400 23px "Noto Sans TC",sans-serif'; x.fillStyle = '#c9bab6';
     x.fillText('做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。牆準度待驗證（⑦準確度），不進燈號、非買賣建議。', 48, H - 88);
@@ -157,7 +197,7 @@
           '<p>做什麼用：看 Call／Put 未平倉堆在哪，判斷支撐壓力區；看多久：結算前這幾天。' +
           (d.thin ? '<b class="warn">目前籌碼偏薄、牆未成形，不硬湊支撐壓力。</b>'
             : 'Call牆 <b class="num">' + fmt(d.wallC?.k) + '</b>（' + fmt(d.wallC?.c.oi) + '口）、Put牆 <b class="num">' + fmt(d.wallP?.k) + '</b>（' + fmt(d.wallP?.p.oi) + '口），現價 ' + fmt(d.spot) + '。') +
-          '</p><p class="muted">' + esc(verdict(d)) + ' 每日盤後排程自動產圖存檔，按鈕可匯出 PNG 下載/分享。</p>' +
+          '</p><p><b>對行情判斷：</b>' + esc(judge(d).text) + '</p><p class="muted">' + esc(explain(d)) + ' 每日盤後排程自動產圖存檔，按鈕可匯出 PNG 下載/分享。</p>' +
           '<div class="acts"><button class="pri" id="oiCardBtn2">匯出OI圖卡</button>' +
           '<a href="data/oi-card.svg" download style="align-self:center">下載盤後存檔圖（SVG）</a></div>';
         const b2 = $('oiCardBtn2'); if (b2) b2.onclick = exportCard;
@@ -167,5 +207,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
   else mount();
-  window.__oiCard = { oiData, verdict, drawCard, exportCard };
+  window.__oiCard = { oiData, verdict, judge, explain, drawCard, exportCard };
 })();
