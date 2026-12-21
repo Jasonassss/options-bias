@@ -6,6 +6,9 @@
    每張是 .sec 大區塊，摺疊開關由 collapse.js 自動加上並記住狀態。紅漲綠跌。 */
 (() => {
   const REST = ['ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd'];
+  const WATCH = [['s2330', '2330', '台積電'], ['s2412', '2412', '中華電信']]; // 自選（②K線清單下方＋⑥個股同步）
+  const isWatch = key => WATCH.some(w => w[0] === key);
+  let watchLive = null, watchLiveAt = 0; // 後端 /api/heatmap watch 即時價（每20秒）
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
   let data = null, loading = false, liveQ = null, backendK = null;
@@ -84,7 +87,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
     : Number(v).toLocaleString('zh-TW', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-  const decOf = key => (key === 'usdtwd' ? 3 : key === 'dxy' || key === 'tpex' || key === 'twvix' ? 2 : 0);
+  const decOf = key => (key === 'usdtwd' ? 3 : key === 'dxy' || key === 'tpex' || key === 'twvix' ? 2 : isWatch(key) ? 1 : 0);
 
   // ---- 指標計算（用全部日K算，畫最後 120 根）----
   const sma = (a, p) => a.map((_, i) => i + 1 < p ? null : a.slice(i + 1 - p, i + 1).reduce((s, v) => s + v, 0) / p);
@@ -167,7 +170,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
   const dailyOf = key => mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
   const minuteOf = key => backendK?.items?.[key]?.minute?.bars || [];
-  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : '');
+  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K由群益歷史K提供，需後端同步新版並重開一次後自動出現；日K/週K/月K現在就能看' : '');
   const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
     for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
       const tot = (+hm.slice(0, 2)) * 60 + (+hm.slice(3, 5)), bucket = Math.floor(tot / mins) * mins;
@@ -787,25 +790,67 @@ ${groups}
   }
 
 
+  // 台北時間與盤別：盤前/收盤誠實標示，不讓國內四項看起來凍結
+  const tpNow = () => new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+  const tpClock = () => { const d = tpNow(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); };
+  function sessionOf(key) {
+    const d = tpNow(), mins = d.getHours() * 60 + d.getMinutes(), dow = d.getDay();
+    if (dow === 0 || dow === 6) return { open: false, label: '週末未開盤・顯示上一交易日收盤', next: '下個交易日開盤自動切即時' };
+    if (key === 'tx') {
+      if (mins >= 525 && mins < 825) return { open: true, label: '早盤交易中（08:45–13:45）' };
+      if (mins >= 900 || mins < 300) return { open: true, label: '夜盤交易中（15:00–05:00）' };
+      return { open: false, label: mins < 525 ? '夜盤已收盤・早盤 08:45 開盤' : '早盤已收盤・夜盤 15:00 開盤', next: '開盤自動切即時' };
+    }
+    if (['taiex', 'tpex', 'twvix'].includes(key) || isWatch(key)) {
+      const openM = isWatch(key) ? 540 : 535, closeM = isWatch(key) ? 810 : 830; // 個股09:00-13:30、指數約08:55-13:50
+      if (mins >= openM && mins <= closeM) return { open: true, label: isWatch(key) ? '交易中（09:00–13:30）' : '盤中（約08:55–13:50）' };
+      return { open: false, label: mins < openM ? `未開盤・顯示昨收，${isWatch(key) ? '09:00' : '約08:55'} 開盤` : '已收盤・顯示今日收盤', next: '開盤自動切即時' };
+    }
+    return { open: true, label: '海外即時' };
+  }
+  const sessionNote = () => {
+    const tx = sessionOf('tx'), tw = sessionOf('taiex');
+    return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・富台/摩台/美元海外即時跳動中。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
+  };
   // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
   const liveOf = key => { const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key]; return q?.live ? q : null; };
-  const badge = key => { const q = liveOf(key);
-    if (!q) return `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`;
+  const badge = key => { const sess = sessionOf(key);
+    if (isWatch(key)) {
+      const w = watchLive?.[key];
+      if (w && sess.open) return `<span class="r" style="font-weight:800">● 證交所即時 ${watchLiveAt ? new Date(watchLiveAt).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : ''}</span>`;
+      if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
+      return `<span style="color:#f5c518;font-weight:800">○ 即時價載入中（後端連上自動切即時）</span>`;
+    }
+    const q = liveOf(key);
+    if (!q) return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`
+      : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
+    const qtime = q.updated ? new Date(q.updated).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : '';
     // 報價停滯（後端事件凍結）不要還標即時：2026-12-21 國內停在 11:01 卻顯示即時
-    if (q.stale || age > 90) { const t=(q.updated||'').slice(11,19);
-      const tp=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
-      const mins=tp.getHours()*60+tp.getMinutes(), dow=tp.getDay();
-      const domestic=['taiex','tpex','twvix'].includes(key);
-      const closed = dow===0||dow===6 || (domestic && (mins<535||mins>830))
-        || (key==='tx' && !((mins>=525&&mins<=825)||mins>=900||mins<=300));
-      if (closed) return `<span style="color:#c9b8b8;font-weight:800">○ 群益收盤 ${t}</span>`;
+    if (q.stale || age > 90) { const t=qtime;
+      if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}（最後報價 ${t}）</span>`;
       return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${t} 未更新</span>`; }
     if (key === 'twvix') return q.approx
-      ? `<span style="color:#f5c518;font-weight:800">● 盤中自算近似 ${(q.updated || '').slice(11, 19)}（非官方）</span>`
-      : `<span class="r" style="font-weight:800">● 群益即時 TAIWANVIX ${(q.updated || '').slice(11, 19)}</span>`;
-    return `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`; };
-  const priceHtml = (key, it) => { const dec = decOf(key), q = liveOf(key);
+      ? `<span style="color:#f5c518;font-weight:800">● 盤中自算近似 ${qtime}（非官方）</span>`
+      : `<span class="r" style="font-weight:800">● 群益即時 TAIWANVIX ${qtime}</span>`;
+    return `<span class="r" style="font-weight:800">● 群益即時 ${qtime}</span>`; };
+  const watchVolHtml = key => {
+    const bars = data?.items[key]?.bars || [], w = watchLive?.[key];
+    const prior = bars.slice(-21, -1).map(b => b.v).filter(v => v > 0);
+    const avg = prior.length >= 5 ? prior.reduce((a, v) => a + v, 0) / prior.length : null;
+    const vol = w?.vol ?? bars[bars.length - 1]?.v;
+    if (vol == null) return '量資料累積中';
+    const lots = Math.round(vol / 1000).toLocaleString('en-US');
+    const ratio = avg ? vol / avg : null;
+    return `量 ${lots} 張${ratio != null ? `・量比 ${ratio.toFixed(2)} 倍（vs前${prior.length}日均量${w && sessionOf(key).open ? '，盤中累積量、收盤才定版' : ''}）` : '・量比累積中'}`;
+  };
+  const priceHtml = (key, it) => { const dec = decOf(key);
+    if (isWatch(key) && watchLive?.[key] && sessionOf(key).open) {
+      const w = watchLive[key], cls = w.pct >= 0 ? 'r' : 'g';
+      const chg = it.last != null && w.pct != null ? +(w.price - w.price / (1 + w.pct / 100)).toFixed(1) : null;
+      return { cls, html: fmt(w.price, dec) + (w.pct == null ? '' : ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${w.pct >= 0 ? '+' : ''}${w.pct}%）</span>`) };
+    }
+    const q = liveOf(key);
     const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
     if (q && pct == null && it.last) { chg = +(q.price - it.last).toFixed(2); pct = +((q.price / it.last - 1) * 100).toFixed(2); }
     const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
@@ -826,9 +871,10 @@ ${groups}
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
   function detailHtml(key) {
     const it = data.items[key], p = priceHtml(key, it);
-    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回指數清單（共 8 項）</button>`
+    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回指數清單（共 8 項）＋自選</button>`
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
+      + (isWatch(key) ? `<p class="multik-read" data-mk-watchvol="${key}">${watchVolHtml(key)}・${sessionOf(key).label}（自選與⑥個股同步，點進來就是這檔的主圖）</p>` : '')
       + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div><div data-mk-zoombar="${key}">${zoomBar(key)}</div>`
       + taBar(key)
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
@@ -1046,6 +1092,8 @@ ${groups}
     }
     // 清單已可點進詳情，下方不再重複放各指數卡片（台指期主圖保留在清單下方）
     document.getElementById('multik-grid')?.remove();
+    const navNow = document.getElementById('multik-nav');
+    if (navNow && (!document.getElementById('multik-watch') || !document.getElementById('multik-session')) && !detailKey) navNow.remove(); // 舊版清單缺自選/盤別列就重建
     if (document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden
       && !detailKey && (document.getElementById('multik-nav').compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
     const existingNav = document.getElementById('multik-nav');
@@ -1063,11 +1111,16 @@ ${groups}
       const row = (key, label, id) => { const it = data.items[key] || {};
         const p = priceHtml(key, it);
         return `<button type="button" data-mk-jump="${id}"><span>${label} ▸<small data-mk-badge="${key}">${badge(key)}</small></span><b class="${p.cls}" data-mk-price="${key}">${p.html}</b></button>`; };
+      const watchRow = ([key, code, name]) => { const it = data.items[key] || {}; const p = priceHtml(key, it);
+        return `<button type="button" data-mk-open="${key}"><span>${name} ${code} ▸<small data-mk-badge="${key}">${badge(key)}</small></span><b class="${p.cls}" data-mk-price="${key}">${p.html}</b><span data-mk-watchvol="${key}" style="font-size:12.5px;font-weight:600">${watchVolHtml(key)}</span></button>`; };
       nav.innerHTML = '<h2>指數清單（共 8 項）</h2>'
+        + `<span class="multik-nav-note" id="multik-session">${sessionNote()}</span>`
         + row('taiex', '加權指數', 'multik-taiex')
         + `<button type="button" data-mk-open="tx"><span>台指期 ▸<small data-mk-badge="tx">${badge('tx')}</small></span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
         + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
-        + '<span class="multik-nav-note">點任一項進去就是該指數的主圖、開關全部指標（每張主圖同一套：週期／均線／型態／通道／時間窗／量價等；資料不足會標需幾根）</span>';
+        + '<h2 id="multik-watch">自選清單（台積電＋中華電信）</h2>'
+        + WATCH.map(watchRow).join('')
+        + '<span class="multik-nav-note">點任一項進去就是它的主圖、開關全部指標（每張主圖同一套：週期／均線／型態／通道／時間窗／量價等；資料不足會標需幾根）。自選與⑥個股同步，即時價盤中每20秒更新、未開盤顯示昨收。</span>';
       const pg = document.getElementById('pg');
       if (pg) pg.prepend(nav); else main.before(nav);
     }
@@ -1117,10 +1170,13 @@ ${groups}
       if (!r.ok) return;
       liveQ = await r.json();
     } catch (e) { return; }
+    if (kPollN % 10 === 0) pollWatch(api);
     if (kPollN++ % 15 === 0) pollKlines(api);
+    const sessEl = document.getElementById('multik-session');
+    if (sessEl && sessEl.textContent !== sessionNote()) sessEl.textContent = sessionNote(); // 時鐘每2秒走，證明沒凍結
     if (!data) return;
     if (window.__hasTextSelection && window.__hasTextSelection()) return; // 選字複製中不換價格文字，免得選取跳掉
-    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd']) {
+    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd', 's2330', 's2412']) {
       const bh = badge(key);
       document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => { if (el.innerHTML !== bh) el.innerHTML = bh });
       const it = data.items[key]; if (!it) continue;
@@ -1129,7 +1185,21 @@ ${groups}
         if (el.innerHTML !== p.html) el.innerHTML = p.html;
         el.classList.toggle('r', p.cls === 'r'); el.classList.toggle('g', p.cls === 'g');
       });
+      if (isWatch(key)) { const vh = watchVolHtml(key);
+        document.querySelectorAll(`[data-mk-watchvol="${key}"]`).forEach(el => {
+          const txt = el.closest('#multik-detail-card') ? `${vh}・${sessionOf(key).label}（自選與⑥個股同步，點進來就是這檔的主圖）` : vh;
+          if (el.textContent !== txt) el.textContent = txt; }); }
     }
+  }
+  async function pollWatch(api) {
+    try { const r = await fetch(api + '/api/heatmap', { cache: 'no-store' });
+      if (!r.ok) return; const j = await r.json();
+      if (!j.watch?.length) return;
+      const out = {};
+      for (const row of j.watch) { const w = WATCH.find(x => x[1] === row[0]);
+        if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7] }; }
+      if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.now(); }
+    } catch (e) {}
   }
   pollLive(); setInterval(pollLive, 2000);
 

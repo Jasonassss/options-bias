@@ -970,11 +970,12 @@ class CapitalAdapter:
             subscribe(codes)
             overseas = start_overseas()
 
-            # 國內歷史K：加權/櫃買/台指期 日K（補長歷史）＋分K（前端合成5-180分）
+            # 國內歷史K：加權/櫃買/台積電/中華電信/台指期 日K（補長歷史）＋分K（前端合成5-180分）
             def queue_domestic_klines():
                 today = dt.datetime.now(TW).date()
                 jobs = []
                 for key, code, session in (("taiex", "TSEA", 1), ("tpex", "OTCA", 1),
+                                           ("s2330", "2330", 1), ("s2412", "2412", 1),
                                            ("tx", self.cfg.get("tx_code", "TX00"), 0)):
                     jobs.append({"key": key, "code": code, "kind": "daily", "type": 4,
                                  "session": session,

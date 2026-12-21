@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-K 線頁小圖資料：加權指數、富台指、摩台指、櫃買指數、美元指數、美元/台幣（日 K）。
+K 線頁小圖資料：加權指數、富台指、摩台指、櫃買指數、美元指數、美元/台幣、自選台積電/中華電信（日 K）。
 
 來源（公開資料，抓不到就保留上次並標示，不編造）：
   加權指數    Yahoo Finance ^TWII 日 K（延遲）
@@ -200,6 +200,8 @@ def main():
         ("taiex", "加權指數", "%5ETWII", "Yahoo Finance ^TWII 日K（延遲）"),
         ("dxy", "美元指數", "DX-Y.NYB", "Yahoo Finance DX-Y.NYB 日K（延遲）"),
         ("usdtwd", "美元/台幣", "TWD%3DX", "Yahoo Finance TWD=X 日K（延遲）"),
+        ("s2330", "台積電 2330", "2330.TW", "Yahoo Finance 2330.TW 日K（延遲）＋證交所MIS即時價＋群益分K"),
+        ("s2412", "中華電信 2412", "2412.TW", "Yahoo Finance 2412.TW 日K（延遲）＋證交所MIS即時價＋群益分K"),
     ]:
         try:
             items[key] = item(key, label, source, yahoo(sym))
@@ -261,7 +263,7 @@ def main():
         vb = []
     items["twvix"] = item("twvix", "台股 VIX", "期交所官方每日收盤（只公布收盤，開高低以昨收合成非真OHLC）；盤中價後端自算近似/期交所MIS官方",
                           vb, note="官方只公布收盤、非真OHLC；分K為盤中累積")
-    order = ["taiex", "ftse", "msci", "tpex", "twvix", "dxy", "usdtwd"]
+    order = ["taiex", "ftse", "msci", "tpex", "twvix", "dxy", "usdtwd", "s2330", "s2412"]
     obj = {"updated": now.isoformat(timespec="seconds"),
            "items": {k: items[k] for k in order}}
     os.makedirs(a.out, exist_ok=True)
