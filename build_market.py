@@ -822,13 +822,24 @@ def oi_card_svg(c, m, out):
                  key=lambda r: (r.get("p") or {}).get("oi") or 0, default=None)
     thin = (tot_c + tot_p) < 5000 or max((wall_c or {}).get("c", {}).get("oi") or 0,
                                           (wall_p or {}).get("p", {}).get("oi") or 0) < 500
+    # 第一壓力/第一支撐（2026-12-22 使用者要求雙層標示）：由現價往外第一個
+    # OI 達最大牆 50% 的履約價；最近一檔太薄就往外找。最大牆定義不變。
+    # 與 docs/js/oicard.js 同門檻（50%）。
+    first_c = next((r for r in sorted(rows, key=lambda r: r["k"])
+                    if (spot is None or r["k"] >= spot)
+                    and ((r.get("c") or {}).get("oi") or 0) >= ((wall_c or {}).get("c", {}).get("oi") or 0) * 0.5),
+                   wall_c) if wall_c else None
+    first_p = next((r for r in sorted(rows, key=lambda r: -r["k"])
+                    if (spot is None or r["k"] <= spot)
+                    and ((r.get("p") or {}).get("oi") or 0) >= ((wall_p or {}).get("p", {}).get("oi") or 0) * 0.5),
+                   wall_p) if wall_p else None
     pcr = [x for x in m.get("pcr") or [] if x.get("oi") is not None]
     inst = [x for x in m.get("inst_fut") or [] if x.get("foreign") is not None]
     tx = [x for x in m.get("taiex") or [] if x.get("v")]
     basis = (spot - tx[-1]["v"]) if spot is not None and tx else None
     fmt = lambda v: "–" if v is None else f"{round(v):,}"
     sgn = lambda v: "–" if v is None else ("+" if v > 0 else "") + fmt(v)
-    W, row_h, top = 1080, 30, 430
+    W, row_h, top = 1080, 30, 478
     max_oi = max([1] + [max((r.get("c") or {}).get("oi") or 0, (r.get("p") or {}).get("oi") or 0) for r in rows])
     e = []  # svg 開頭與背景等圖高算完（判讀換行行數）再 insert 到最前面
     t = lambda x, y, s, size=29, fill="#f0e7e4", weight=400, anchor="start": e.append(
@@ -840,11 +851,19 @@ def oi_card_svg(c, m, out):
     t(48, 190, f"台指期 {fmt(spot)}" + (f"（{sgn(chg)}）" if chg is not None else ""), 40, "#f5c518", 700)
     t(48, 246, f"正價差 {sgn(basis) + ' 點' if basis is not None else '–'}　PCR(OI) {fmt(pcr[-1]['oi']) + '%' if pcr else '–'}　加權 {fmt(tx[-1]['v']) if tx else '–'}")
     t(48, 296, f"外資淨部位 {sgn(inst[-1]['foreign']) + ' 口' if inst else '–'}　Call OI {fmt(tot_c)}／Put OI {fmt(tot_p)}")
+    pct = lambda k: f"{(k / spot - 1) * 100:+.2f}%" if spot and k else "–"
     if thin:
-        t(48, 352, "⚠ 籌碼偏薄、牆未成形，不硬湊支撐壓力", 30, "#ff8a3d", 700)
+        t(48, 352, "⚠ 籌碼偏薄、牆未成形，不硬湊第一壓力/支撐", 27, "#ff8a3d", 700)
     else:
-        t(48, 352, f"Call牆 {fmt(wall_c['k'])}（{fmt(wall_c['c'].get('oi'))}口）　Put牆 {fmt(wall_p['k'])}（{fmt(wall_p['p'].get('oi'))}口）", 30, "#4be38f", 700)
-    t(48, 400, "左紅=Call未平倉　右綠=Put未平倉　黃底=現價附近", 25, "#c9bab6")
+        t(48, 352, (f"第一壓力＝最大Call牆 {fmt(wall_c['k'])}（{fmt(wall_c['c'].get('oi'))}口，{pct(wall_c['k'])}）"
+                    if first_c["k"] == wall_c["k"] else
+                    f"第一壓力 {fmt(first_c['k'])}（{fmt(first_c['c'].get('oi'))}口，{pct(first_c['k'])}）　最大Call牆 {fmt(wall_c['k'])}（{fmt(wall_c['c'].get('oi'))}口，{pct(wall_c['k'])}）"),
+          27, "#ff8a3d", 700)
+        t(48, 400, (f"第一支撐＝最大Put牆 {fmt(wall_p['k'])}（{fmt(wall_p['p'].get('oi'))}口，{pct(wall_p['k'])}）"
+                    if first_p["k"] == wall_p["k"] else
+                    f"第一支撐 {fmt(first_p['k'])}（{fmt(first_p['p'].get('oi'))}口，{pct(first_p['k'])}）　最大Put牆 {fmt(wall_p['k'])}（{fmt(wall_p['p'].get('oi'))}口，{pct(wall_p['k'])}）"),
+          27, "#4be38f", 700)
+    t(48, 448, "左紅Call右綠Put　橘框最大Call牆　粉虛框第一壓力　綠框最大Put牆　青虛框第一支撐　黃底現價", 23, "#c9bab6")
     cx = W // 2
     for i, r in enumerate(rows):
         y = top + i * row_h
@@ -861,9 +880,14 @@ def oi_card_svg(c, m, out):
             t(cx - 96 - cw, y + 21, fmt(coi), 22, "#ffb3b4", 400, "end")
         if poi:
             t(cx + 96 + pw, y + 21, fmt(poi), 22, "#a9ecc6")
-        if not thin and ((wall_c and r["k"] == wall_c["k"]) or (wall_p and r["k"] == wall_p["k"])):
-            col = "#ff8a3d" if wall_c and r["k"] == wall_c["k"] else "#4be38f"
-            e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="{col}" stroke-width="3"/>')
+        if not thin:
+            if first_c and r["k"] == first_c["k"] and r["k"] != (wall_c or {}).get("k"):
+                e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="#ff5da2" stroke-width="3" stroke-dasharray="10 6"/>')
+            if first_p and r["k"] == first_p["k"] and r["k"] != (wall_p or {}).get("k"):
+                e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="#2dd4bf" stroke-width="3" stroke-dasharray="10 6"/>')
+            if (wall_c and r["k"] == wall_c["k"]) or (wall_p and r["k"] == wall_p["k"]):
+                col = "#ff8a3d" if wall_c and r["k"] == wall_c["k"] else "#4be38f"
+                e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="{col}" stroke-width="3"/>')
     fy = top + len(rows) * row_h + 60
     # 對行情判斷白話（2026-12-22 使用者要求圖卡加解釋）：與 oicard.js judge() 同邏輯
     if thin:
@@ -871,16 +895,24 @@ def oi_card_svg(c, m, out):
                    " 口太少，最大 OI 先不要當支撐壓力；等累積幾天、牆變厚再判。")
     else:
         cw, pw = wall_c["k"], wall_p["k"]
+        fc, fp = first_c["k"], first_p["k"]
         dc = (cw / spot - 1) * 100 if spot else None
         dp = (spot / pw - 1) * 100 if spot else None
+        dfc = (fc / spot - 1) * 100 if spot else None
+        dfp = (spot / fp - 1) * 100 if spot else None
         score, reasons = 0, []
         if dc is not None and dp is not None:
+            # 計分維持原最大牆距離邏輯不變；第一壓力/支撐只補近端攻防說明
             if dp < 1.5:
-                score += 1; reasons.append(f"現價貼近 Put 牆 {fmt(pw)}（只高 {dp:.2f}%），下方有緩衝、跌破防加速")
+                score += 1; reasons.append(f"現價貼近最大 Put 牆 {fmt(pw)}（只高 {dp:.2f}%），下方有緩衝、跌破防加速")
             elif dc < 1.5:
-                score -= 1; reasons.append(f"現價貼近 Call 牆 {fmt(cw)}（只差 {dc:.2f}%），上方壓力近、追高賠率差")
+                score -= 1; reasons.append(f"現價貼近最大 Call 牆 {fmt(cw)}（只差 {dc:.2f}%），上方壓力近、追高賠率差")
             else:
-                reasons.append(f"現價在兩牆中間（距 Call 牆 {fmt(cw)} 還有 {dc:.2f}%、高於 Put 牆 {fmt(pw)} {dp:.2f}%），牆只給區間")
+                reasons.append(f"現價在兩道最大牆中間（距最大 Call 牆 {fmt(cw)} 還有 {dc:.2f}%、高於最大 Put 牆 {fmt(pw)} {dp:.2f}%），牆只給區間")
+            if fc != cw:
+                reasons.append(f"但第一壓力 {fmt(fc)} 只差 {dfc:.2f}% 就碰到，先看站不站得上它、站穩才輪到最大牆 {fmt(cw)}")
+            if fp != pw:
+                reasons.append(f"第一支撐 {fmt(fp)} 在下方 {dfp:.2f}%，跌破它先轉弱、最大支撐牆 {fmt(pw)} 是下一道")
         pv = pcr[-1]["oi"] if pcr else None
         if pv is not None:
             if pv < 70:
@@ -905,10 +937,15 @@ def oi_card_svg(c, m, out):
             else:
                 reasons.append(f"外資淨空 {fmt(-f)} 口不極端")
         bias = "偏多" if score >= 2 else "偏空" if score <= -2 else "中性偏多" if score == 1 else "中性偏空" if score == -1 else "中性"
+        flip_up = (f"轉強分兩層：收盤先站上第一壓力 {fmt(fc)} 守住才算突破第一道，再站上最大 Call 牆 {fmt(cw)} 壓力才解除"
+                   if fc != cw else f"轉強：收盤站上第一壓力＝最大 Call 牆 {fmt(cw)} 守住，壓力解除")
+        flip_dn = (f"轉弱分兩層：收盤跌破第一支撐 {fmt(fp)} 先轉弱，再跌破最大 Put 牆 {fmt(pw)} 緩衝失效防加速"
+                   if fp != pw else f"轉弱：收盤跌破第一支撐＝最大 Put 牆 {fmt(pw)}，緩衝失效防加速")
         verdict = (f"目前對行情判斷【{bias}】（結算前短線區間）：" + "；".join(reasons) +
-                   f"。轉強：收盤站上 Call 牆 {fmt(cw)} 守住，壓力解除；轉弱：收盤跌破 Put 牆 {fmt(pw)}，緩衝失效防加速。")
-    verdict += ("解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；Call牆=上方Call最多處常當壓力、"
-                "Put牆=下方Put最多處常當支撐，但牆只是部位堆積區、不知道買賣方，不保證撐壓、準度待驗證。"
+                   f"。{flip_up}；{flip_dn}。")
+    verdict += ("解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；最大Call牆=上方Call最多處、"
+                "最大Put牆=下方Put最多處，第一壓力/第一支撐=由現價往外第一個OI達最大牆一半(50%)的價位，"
+                "是先碰到的攻防、最大牆是最厚的一道，要分開看；但牆只是部位堆積區、不知道買賣方，不保證撐壓、準度待驗證。"
                 "PCR低=偏樂觀、高=避險濃；正價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。")
     # 手機放大看得清：28px、每行約34字自動換行；行距只算一次，
     # 圖高依判讀＋頁尾實際換行行數動態計算（2026-12-22 修下方文字被切/壓頁尾）
