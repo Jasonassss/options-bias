@@ -29,12 +29,13 @@ const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${Stri
 const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
-const apiBase = () => S.cfg.api.trim().replace(/\/$/, '');
+const apiBase = () => String(S.cfg.api || '').trim().replace(/\/$/, '');
 const authH = () => S.cfg.token ? { Authorization: 'Bearer ' + S.cfg.token } : {};
 async function getJSON(url, ms = 4000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(url, { signal: ctl.signal, headers: authH(), cache: 'no-store' });
+    const base = apiBase(), isBackend = url.startsWith('/api/') || (base && url.startsWith(base + '/api/'));
+    const r = await fetch(url, { signal: ctl.signal, headers: isBackend ? authH() : {}, cache: 'no-store' }); // 密碼只送後端，不送 GitHub Pages
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!(r.headers.get('content-type') || '').includes('json')) throw new Error('不是 JSON');
     return await r.json();
@@ -294,9 +295,17 @@ const Store = {
   cache: {},
   async load(name) {
     if (this.cache[name]) return this.cache[name];
-    let v = null;
+    let v = null, local = [];
+    try { local = JSON.parse(localStorage.getItem('txo.' + name) || '[]') } catch (e) {}
     if (S.src === 'live') { try { v = await getJSON(apiBase() + '/api/store/' + name) } catch (e) {} }
-    if (!Array.isArray(v)) { try { v = JSON.parse(localStorage.getItem('txo.' + name) || '[]') } catch (e) { v = [] } }
+    if (!Array.isArray(v)) v = local;
+    else if (Array.isArray(local) && local.length) {
+      // 離線建立的資料與後端合併，不消失：以 id/date 為鍵，後端版優先同鍵
+      const key = x => x && (x.id ?? x.date ?? JSON.stringify(x));
+      const seen = new Set(v.map(key));
+      const extra = local.filter(x => !seen.has(key(x)));
+      if (extra.length) { v = [...v, ...extra]; this.cache[name] = v; this.save(name, v); return v; }
+    }
     return this.cache[name] = v;
   },
   async save(name, items) {
@@ -446,3 +455,15 @@ function renderAll(full, force) {
 // 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
 let rz, lastW = innerWidth; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (innerWidth === lastW) return; lastW = innerWidth; if (S.route !== 'tquote') renderAll(true) }, 250) });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.chain) renderAll() });
+// 自我更新檢查：PWA/主畫面可能長期停在舊 index，每 10 分鐘比對版號，有新版且使用者沒在操作就重載一次
+setInterval(async () => {
+  if (document.hidden || (window.__userInteracting && window.__userInteracting())) return;
+  try {
+    const html = await (await fetch('index.html?t=' + Date.now(), { cache: 'no-store' })).text();
+    const ver = (html.match(/core\.js\?v=(\d+)/) || [])[1];
+    const cur = (document.querySelector('script[src*="core.js"]')?.src.match(/v=(\d+)/) || [])[1];
+    if (ver && cur && +ver > +cur && sessionStorage.getItem('txo.reloadedFor') !== ver) {
+      sessionStorage.setItem('txo.reloadedFor', ver); toast('有新版，自動更新中…'); setTimeout(() => location.reload(), 800);
+    }
+  } catch (e) {}
+}, 10 * 60 * 1000);
