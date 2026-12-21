@@ -26,16 +26,20 @@
   document.head.appendChild(style);
 
   const apply = (el, btn, collapsed) => {
-    el.classList.toggle('is-collapsed', collapsed);
-    btn.textContent = collapsed ? '打開 ▸' : '隱藏 ▾';
-    btn.setAttribute('aria-expanded', String(!collapsed));
-    btn.setAttribute('aria-label', (collapsed ? '打開' : '隱藏') + '這個區塊');
+    if (el.classList.contains('is-collapsed') !== collapsed) el.classList.toggle('is-collapsed', collapsed);
+    const txt = collapsed ? '打開 ▸' : '隱藏 ▾';
+    if (btn.textContent !== txt) btn.textContent = txt;   // 值沒變不寫，避免 MutationObserver 自我觸發無限重跑
+    const ex = String(!collapsed);
+    if (btn.getAttribute('aria-expanded') !== ex) btn.setAttribute('aria-expanded', ex);
+    const lab = (collapsed ? '打開' : '隱藏') + '這個區塊';
+    if (btn.getAttribute('aria-label') !== lab) btn.setAttribute('aria-label', lab);
   };
 
   function keyFor(el, seen) {
     const route = (typeof S !== 'undefined' && S.route) || document.body.dataset.route || location.hash || 'page';
     const head = el.querySelector(':scope>h2,:scope>h1');
-    const title = (head ? head.textContent : '').replace(/隱藏\s*▾|打開\s*▸/g, '').trim().slice(0, 80);
+    const title = (head ? head.textContent : '').replace(/隱藏\s*▾|打開\s*▸/g, '')
+      .replace(/[0-9０-９][0-9０-９,，.．%％+＋\-−/／:：]*/g, '#').replace(/\s+/g, ' ').trim().slice(0, 80); // 標題含即時數字時 key 不跟著變
     const base = route + '|' + (el.id || title || el.className);
     const n = seen.get(base) || 0;
     seen.set(base, n + 1);
@@ -82,8 +86,11 @@
   }
 
   let queued = false;
-  const obs = new MutationObserver(() => {
+  const obs = new MutationObserver(muts => {
     if (queued) return;
+    const relevant = muts.some(m => [...m.addedNodes].some(n => n.nodeType === 1 &&
+      (n.matches?.('.sec,.hero,.lvbox') || n.querySelector?.('.sec,.hero,.lvbox'))));
+    if (!relevant) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; enhance() });
   });

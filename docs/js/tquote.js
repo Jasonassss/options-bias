@@ -134,6 +134,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
   }
   function chipCard(c) {
     const el = $('chipcard'); if (!el) return;
+    if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox') return;
     const rows = c.rows.filter(r => Math.abs(r.k - c.atm) <= 1500);
     const hasNet = rows.some(r => r.c.net != null || r.p.net != null);
     const maxVol = Math.max(0, ...rows.map(r => Math.max(r.c.vol || 0, r.p.vol || 0)));
@@ -150,7 +151,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 <span>主力壓 <b style="font-size:26px">${v.main ? n(v.main.k) + ' ' + (v.main.sd === 'c' ? '買權' : '賣權') : '–'}</b><br><small class="muted">淨流最大的履約價${v.main ? '（' + s(v.main.net) + '）' : ''}，資金最集中處</small></span>
 <span>合成價 <b style="font-size:26px">${v.syn == null ? '–' : n(v.syn, 0)}</b>${v.synDiff == null ? '' : `（比期貨${v.synDiff > 5 ? '貴' : v.synDiff < -5 ? '便宜' : '差不多'} ${s(v.synDiff, 0)}）`}<br><small class="muted">用選擇權價格反推的指數，偏貴＝買權相對熱</small></span>
 </div>
-<label style="font-size:15px"><input type="checkbox" id="chipAlertOn" ${alertsOn ? 'checked' : ''}> 籌碼即時提醒（後端監控，頁面沒開也跳 Windows 通知＋聲音；同條件30分鐘不重複。電腦關機/後端沒開就不會響，手機推播目前做不到）</label> <button id="chipAlertTest" type="button">測試通知</label>
+${chipControls}
 </div>` : `<div style="border:2px solid #ffb020;border-radius:12px;padding:14px 16px;margin:10px 0"><div style="font-size:24px;font-weight:800;color:#ffb020">等即時報價累積中</div><p style="font-size:16px">盤後資料沒有內外盤，判讀要等群益後端盤中累積後自動出現。先看下方總量：量最大的履約價（黃底）就是目前最熱門的價位。</p>${chipControls}</div>`;
     const bar = v2 => v2 == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v2))}%"></span></span> ${n(v2, 1)}`;
     const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
@@ -175,6 +176,7 @@ ${verdict}
   let spreadAt = 0, spreadAlerted = {};
   async function spreadCard() {
     const el = $('spreadcard'); if (!el || Date.now() - spreadAt < 10000) return;
+    if (el.contains(document.activeElement)) return; // 正在改門檻，不要重建洗掉輸入
     spreadAt = Date.now();
     const warn = +(localStorage.getItem('txo.spreadWarn') || 30), strong = +(localStorage.getItem('txo.spreadStrong') || 50);
     let d = null; const base = apiBase();
@@ -216,8 +218,8 @@ ${verdict}
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
       chipCard(c); spreadCard();
-      if (first) setTimeout(toATM, 50);
-      if (S.openK != null && $('sh').classList.contains('on')) { const r = c.rows.find(x => x.k === S.openK); if (r) $('sbody').innerHTML = rowExplain(r) }
+      if (first && !S.tqEntered) { S.tqEntered = true; setTimeout(toATM, 50) }
+      if (S.openK != null && $('sh').classList.contains('on') && !(window.__userInteracting && window.__userInteracting())) { const r = c.rows.find(x => x.k === S.openK); if (r && $('sbody')) $('sbody').innerHTML = rowExplain(r) }
     },
   };
 
