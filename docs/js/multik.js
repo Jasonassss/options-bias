@@ -124,8 +124,12 @@
     ['secondbuy', '第二買點(回測87/284)', 284, '#b388ff'], ['deduct', '扣抵倒數(87/284)', 87, '#c6ff00'],
     ['ma43m', '43月線', 43, '#a1887f'], ['chen', '三關價/乖離(飛鳥代理)', 250, '#c0ca33'],
     ['fib618', '618回撤(代理)', 120, '#4dd0c4'], ['mtf', '多週期判讀(日/週/月)', 60, '#7c4dff'],
+    ['vegas', '維加斯隧道EMA144/169+EMA12', 169, '#00e5ff'], ['fibo', '斐波回撤/擴展線', 60, '#ffd740'],
+    ['fibozone', '斐波空間色帶', 60, '#ff9100'],
+    ['pa', 'PA結構HH/HL/BOS/掃盤', 25, '#76ff03'],
   ];
   const INDGROUPS = [
+    ['Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）', ['vegas', 'fibo', 'fibozone', 'pa']],
     ['型態與通道', ['cloud', 'pagoda', 'bb', 'channel', 'levels', 'srzones', 'trend', 'pattern', 'candle', 'gaps', 'hsWatch', 'retrace', 'adam', 'elliott']],
     ['時間窗', ['fibwin', 'lucas']],
     ['副圖與動能', ['kd', 'macd', 'htf', 'shu', 'mtf']],
@@ -438,6 +442,81 @@
         const s20 = seg(20), s60 = seg(60), s120 = seg(120);
         [s20, s60, s120].forEach(s => hlines.push({ p: s.upSeg ? s.sup : s.res, col: '#4dd0c4', label: `618(${s.n}) ` + F(s.upSeg ? s.sup : s.res) }));
         notes.push(`618回撤代理（小20/大60/最大120根選段寫死）：${[s20, s60, s120].map(s => `${s.n}根${s.upSeg ? '多方618支撐' : '空方618反壓'} ${F(s.upSeg ? s.sup : s.res)}`).join('、')}。原作者選段與黑箱未公開、代理版。`); } }
+
+    // ---- Abby「維加斯+斐波+PA」觀察組（使用者2026-12-22要求加入；預設關、不進燈號、非買賣訊號）----
+    const emaArr = (a, p) => { const k = 2 / (p + 1); let e = a[0]; return a.map((v, i) => (e = i === 0 ? v : v * k + e * (1 - k))); };
+    const tfName = /^\d+$/.test(c.tf) ? c.tf + '分K' : c.tf === 'W' ? '週K' : c.tf === 'M' ? '月K' : '日K';
+    const tfMeaning = c.tf === 'D' ? '日K隧道看約7個月格局（144/169個交易日）'
+      : c.tf === '60' ? '60分隧道看約6天波段（144/169根60分K）'
+      : c.tf === 'W' ? '週K隧道看約3年格局（144/169週）'
+      : c.tf === 'M' ? '月K隧道看十多年（144/169個月），多半資料不足'
+      : tfName + '隧道看144/169根' + tfName + '的波段格局，週期越短看越短、不要拿短週期隧道當長線格局';
+    if (c.on.vegas) { if (!on('vegas')) notes.push(`維加斯隧道：${lackTxt(avail(key, 'vegas'))}。`);
+      else { const e12 = emaArr(closes, 12), e144 = emaArr(closes, 144), e169 = emaArr(closes, 169);
+        lines.push({ arr: e144, col: '#00e5ff', label: '維加斯EMA144' });
+        lines.push({ arr: e169, col: '#0091ea', label: '維加斯EMA169' });
+        lines.push({ arr: e12, col: '#84ffff', label: 'EMA12濾線', dash: 'stroke-dasharray="5 3"' });
+        const tHi = Math.max(e144[N - 1], e169[N - 1]), tLo = Math.min(e144[N - 1], e169[N - 1]);
+        const pos = last > tHi ? `在隧道上方（距隧道頂 ${pct((last / tHi - 1) * 100)}，格局偏多、拉回看隧道守不守）`
+          : last < tLo ? `在隧道下方（距隧道底 ${pct((last / tLo - 1) * 100)}，格局未翻多、反彈先看隧道壓不壓）`
+          : '在隧道裡面（多空拉扯、方向未定）';
+        notes.push(`維加斯隧道（做什麼用：用EMA144/169兩條慢線框出中期格局、EMA12當快慢濾線；看多久：${tfMeaning}；目前${tfName}隧道 ${F(tLo)}~${F(tHi)}、EMA12 ${F(e12[N - 1])}，價格 ${F(last)} ${pos}；對後續影響：隧道上方順勢優先、隧道下方不重倉做多，EMA12${e12[N - 1] > tHi ? '已在隧道上方、短線動能配合' : e12[N - 1] < tLo ? '在隧道下方、短線動能未配合' : '在隧道內、動能未確認'}。回測分級△普通：台指日K隧道上方20日僅小幅贏基準、與87MA一致89.7%，只當格局濾網；✗不行用法：站上/跌破隧道首日追價兩段回測皆虧，不要穿越當天追、等回踩守住）。`); } }
+    if (c.on.fibo) { if (!on('fibo')) notes.push(`斐波回撤：${lackTxt(avail(key, 'fibo'))}。`);
+      else { let hiP, loP, upSeg, segTxt;
+        if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; upSeg = true; segTxt = '手動波段'; }
+        else { // 自動近波段（與回測腳本同法）：近60根（不含最近4根）高點、其前180根低點；下跌鏡像
+          let hiI = Math.max(0, N - 61);
+          for (let i = hiI; i < N - 4; i++) if (bars[i].h > bars[hiI].h) hiI = i;
+          let loI = Math.max(0, hiI - 180);
+          for (let i = loI; i <= hiI; i++) if (bars[i].l < bars[loI].l) loI = i;
+          let loI2 = Math.max(0, N - 61);
+          for (let i = loI2; i < N - 4; i++) if (bars[i].l < bars[loI2].l) loI2 = i;
+          let hiI2 = Math.max(0, loI2 - 180);
+          for (let i = hiI2; i <= loI2; i++) if (bars[i].h > bars[hiI2].h) hiI2 = i;
+          const upMove = bars[hiI].h / bars[loI].l - 1, dnMove = bars[hiI2].h / bars[loI2].l - 1;
+          if (upMove >= dnMove) { hiP = bars[hiI].h; loP = bars[loI].l; upSeg = true; segTxt = `自動波段 ${bars[loI].d}低${F(loP)}→${bars[hiI].d}高${F(hiP)}`; }
+          else { hiP = bars[hiI2].h; loP = bars[loI2].l; upSeg = false; segTxt = `自動波段 ${bars[hiI2].d}高${F(hiP)}→${bars[loI2].d}低${F(loP)}`; } }
+        const rg = hiP - loP, lv = [];
+        for (const r of [0.236, 0.382, 0.5, 0.618, 0.786]) lv.push([r, upSeg ? hiP - r * rg : loP + r * rg]);
+        for (const r of [1.272, 1.618]) lv.push([r, upSeg ? loP + r * rg : hiP - r * rg]);
+        lv.forEach(([r, p]) => hlines.push({ p, col: r > 1 ? '#ff4081' : '#ffd740', label: '斐波' + r }));
+        // 斐波「空間」色帶（使用者2026-12-22要求：不能只有線，要畫出各比例之間的空間；與斐波均線13/34/55/89不同）
+        const priceOf = r => r < 1 ? (upSeg ? hiP - r * rg : loP + r * rg) : (upSeg ? loP + r * rg : hiP - r * rg);
+        const bands = [[0, 0.236], [0.236, 0.382], [0.382, 0.5], [0.5, 0.618], [0.618, 0.786], [0.786, 1], [1, 1.272], [1.272, 1.618]];
+        const bandCol = ['#ff5252', '#ff9100', '#ffd740', '#69f0ae', '#40c4ff', '#b388ff', '#ff4081', '#ff80ab'];
+        let curBand = null;
+        if (c.on.fibozone !== false) bands.forEach(([r1, r2], bi) => {
+          const p1 = priceOf(r1), p2 = priceOf(r2), zlo = Math.min(p1, p2), zhi = Math.max(p1, p2);
+          const isCur = last >= zlo && last <= zhi; if (isCur) curBand = [r1, r2, zlo, zhi];
+          zones.push({ lo: zlo, hi: zhi, col: bandCol[bi], opacity: isCur ? 0.34 : 0.15, strong: isCur,
+            label: `斐波空間 ${r1}–${r2} ${F(zlo)}~${F(zhi)}${isCur ? ' ◀現價在這' : ''}` }); });
+        else bands.forEach(([r1, r2]) => { const zlo = Math.min(priceOf(r1), priceOf(r2)), zhi = Math.max(priceOf(r1), priceOf(r2));
+          if (last >= zlo && last <= zhi) curBand = [r1, r2, zlo, zhi]; });
+        const spaceTxt = curBand ? `現價落在斐波 ${curBand[0]}–${curBand[1]} 空間（${F(curBand[2])}~${F(curBand[3])}）${upSeg && curBand[0] >= 0.5 && curBand[1] <= 1 ? '，回檔已過半、還沒到0.618深回檔' : upSeg && curBand[1] <= 0.382 ? '，屬淺回檔、強勢區' : ''}；色帶可與線分開開關（斐波空間色帶開關）`
+          : '現價在斐波空間之外（波段外）';
+        const above = lv.filter(([, p]) => p > last).sort((a, b) => a[1] - b[1])[0];
+        const below = lv.filter(([, p]) => p < last).sort((a, b) => b[1] - a[1])[0];
+        notes.push(`斐波回撤/擴展空間（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：${tfName}波段、約數週到數月；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級？待驗證：台指觸及守住事件太少且分段翻號，證明不了支撐力；✗不行用法：單獨拿斐波位當買點/停損，選段不同價位全不同，可在設定區手動覆寫波段高低）。`); } }
+    if (c.on.pa) { if (!on('pa')) notes.push(`PA結構：${lackTxt(avail(key, 'pa'))}。`);
+      else { const psw = swing(bars, 3), lastH = {}, labs = [];
+        for (const s of psw) { const prev = lastH[s.type];
+          const lab = prev == null ? (s.type === 'H' ? 'H' : 'L') : s.type === 'H' ? (s.p > prev ? 'HH' : 'LH') : (s.p > prev ? 'HL' : 'LL');
+          lastH[s.type] = s.p; labs.push({ ...s, lab }); }
+        labs.slice(-8).forEach(s => markers.push({ i: s.i, p: s.p, col: '#76ff03', txt: 'PA ' + s.lab, label: s.lab }));
+        const prior = bars.slice(N - 21, N - 1);
+        const pHi = Math.max(...prior.map(b => b.h)), pLo = Math.min(...prior.map(b => b.l));
+        hlines.push({ p: pHi, col: '#76ff03', label: 'BOS前20高' });
+        hlines.push({ p: pLo, col: '#00c853', label: 'BOS前20低' });
+        let sweeps = 0;
+        for (let i = Math.max(20, N - 60); i < N && sweeps < 6; i++) { const w = bars.slice(i - 20, i);
+          const wh = Math.max(...w.map(b => b.h)), wl = Math.min(...w.map(b => b.l));
+          if (bars[i].h > wh && bars[i].c < wh) { markers.push({ i, p: bars[i].h, col: '#ff5252', txt: '掃高回收', label: '掃高' }); sweeps++; }
+          else if (bars[i].l < wl && bars[i].c > wl) { markers.push({ i, p: bars[i].l, col: '#69f0ae', txt: '掃低回收', label: '掃低' }); sweeps++; } }
+        const bos = last > pHi ? `收盤已破前20${tfName === '日K' ? '日' : '根'}高 ${F(pHi)}、BOS向上成立（順勢確認、不是追價理由）`
+          : last < pLo ? `收盤已破前20低 ${F(pLo)}、BOS向下成立（結構轉弱）`
+          : `尚未BOS：前20高 ${F(pHi)}（距 ${pct((pHi / last - 1) * 100)}）、前20低 ${F(pLo)}（距 ${pct((pLo / last - 1) * 100)}），區間內不預設立場`;
+        const struct = labs.slice(-4).map(s => s.lab).join('→') || '資料不足';
+        notes.push(`PA價格行為（做什麼用：看高低點墊高/降低（HH/HL偏多結構、LH/LL偏空結構）與突破前20高低的BOS確認；看多久：${tfName}結構、約數天到數週；目前最近結構 ${struct}，${bos}；對後續影響：HH+HL且BOS向上，拉回守HL較健康；LH+LL且BOS向下，反彈先當壓力。回測分級△普通：台指日K BOS破前20日高20日兩段贏基準（+1.97%/+3.16%），與SNR突破檢核同源不重複加分；✗不行用法：掃高回收做空兩段皆虧（-1.26%/-3.58%），掃盤標記只當假突破警示、不要逆勢做空）。`); } }
     if (c.on.mtf) { if (!on('mtf')) notes.push(`多週期判讀：${lackTxt(avail(key, 'mtf'))}。`);
       else { const dirOf = tf => { const b = groupBars(daily, tf), cl = b.map(x => x.c), m20 = lastOf(sma(cl, 20)), m60 = lastOf(sma(cl, 60));
           const k = lastOf(kd(b)), m = macd(cl)[cl.length - 1];
@@ -463,7 +542,7 @@
     let hi = Math.max(...k.map(b => b.h)), lo = Math.min(...k.map(b => b.l));
     const span0 = (hi - lo) || 1, cand = [];
     A.lines.forEach(l => cand.push(...l.arr.slice(off, off + slots)));
-    A.hlines.forEach(h => cand.push(h.p)); A.zones.forEach(z => cand.push(z.lo, z.hi));
+    A.hlines.forEach(h => { if (h.p > lo - span0 * .3 && h.p < hi + span0 * .3) cand.push(h.p); }); A.zones.forEach(z => { if (z.hi > lo && z.lo < hi) cand.push(Math.max(z.lo, lo - span0 * .15), Math.min(z.hi, hi + span0 * .15)); });
     for (const v of cand) if (v != null && isFinite(v) && v > lo - span0 * .45 && v < hi + span0 * .45) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
     const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
     const bw = Math.max(1, (W - padR) / slots * .65);
@@ -471,7 +550,9 @@
     for (const v of [hi, (hi + lo) / 2, lo])
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/><text x="${W - padR + 4}" y="${Y(v) + 4}" font-size="13" fill="#cbb">${fmt(v, dec)}</text>`;
     A.zones.forEach(z => { const y1 = Y(Math.min(z.hi, hi)), y2 = Y(Math.max(z.lo, lo));
-      if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity=".13"/><text x="4" y="${y1 + 13}" font-size="12" fill="${z.col}">${z.label}</text>`; });
+      if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity="${z.opacity ?? 0.13}"/>`
+        + (z.strong ? `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="none" stroke="${z.col}" stroke-width="2.5"/>` : '')
+        + (y2 - y1 >= 16 ? `<text x="6" y="${Math.min(y2 - 4, y1 + 17)}" font-size="15" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label}</text>` : ''); });
     A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots)
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${X(i) + 2}" y="${padT + 12}" font-size="11" fill="${v.col}">${v.label}</text>`; });
     k.forEach((b, i) => { const col = b.c >= b.o ? '#ff4d4f' : '#35d07f';
@@ -482,7 +563,7 @@
     A.hlines.forEach(h => { if (h.p < lo || h.p > hi) return;
       g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/><text x="${W - padR + 4}" y="${Y(h.p) + 4}" font-size="11.5" fill="${h.col}">${h.label}</text>`; });
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
-      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>`; });
+      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${X(i)}" y="${Y(m.p) - 6}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<text x="0" y="${H - 4}" font-size="12" fill="#cbb">${k[0].d.slice(2)}</text><text x="${X(showN - 1)}" y="${H - 4}" font-size="12" fill="#cbb" text-anchor="end">${k[k.length - 1].d.slice(2)}${fut ? ' →未來投影' : ''}</text></svg>`;
@@ -565,13 +646,19 @@
       + btn('cost', '20成本線', c.on.cost, '#ff1ab2', avail(key, 'cost'));
     const groups = INDGROUPS.map(([gname, ids]) =>
       `<div class="multik-group"><span class="multik-gname">${gname}</span><div class="multik-ta">`
-      + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
+      + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, id === 'fibozone' ? c.on.fibozone !== false : c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（與台指期主圖同一套）">
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
+<div class="multik-group"><span class="multik-gname">維加斯+斐波+PA 一鍵組合（觀察・不進燈號）／斐波波段手動覆寫</span>
+<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA 一起${c.on.vegas && c.on.fibo && c.on.pa ? '關' : '開'}</button>
+<input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:110px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
+<input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:110px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
+<button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>
+<p class="multik-sub">三項預設關閉、每個指數各自保存；切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用自動近波段，填高低價按儲存就覆寫。</p></div>
 <div class="multik-group"><span class="multik-gname">手動關鍵價位（逗號分隔，存本機；留空用自動支撐壓力）</span>
 <div class="multik-ta"><input type="text" inputmode="decimal" data-mk-levels="${key}" value="${String(c.levels || '').replace(/"/g, '')}" placeholder="例如 39300, 38500" style="min-height:42px;flex:1;min-width:160px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)"><button type="button" data-mk-levels-save="${key}">儲存關鍵價位</button></div></div>
 <p class="multik-sub">每個商品的開關各自存這台裝置。按鈕下方小字＝資料不足（需幾根／目前幾根），累積夠了會自動能算，不硬算。燈號邏輯不變、不用重開後端。</p></div>`;
@@ -688,6 +775,18 @@ ${groups}
       c.ma = allOn ? c.ma.filter(p => ![13, 34, 55, 89].includes(p))
                    : [...new Set([...c.ma, 13, 34, 55, 89])].sort((a, b) => a - b);
       save(); refreshDetail(key); return; }
+    const vpAll = e.target.closest?.('[data-mk-vpall]');
+    if (vpAll && data) { const key = vpAll.dataset.mkVpall, c = cfg(key);
+      const allOn = c.on.vegas && c.on.fibo && c.on.pa;
+      c.on.vegas = c.on.fibo = c.on.pa = !allOn; if (!allOn) c.on.fibozone = true; save(); refreshDetail(key); return; }
+    const vpSave = e.target.closest?.('[data-mk-vpsave]');
+    if (vpSave && data) { const key = vpSave.dataset.mkVpsave, c = cfg(key);
+      c.vpHi = parseFloat(document.querySelector(`[data-mk-vphi="${key}"]`)?.value) || '';
+      c.vpLo = parseFloat(document.querySelector(`[data-mk-vplo="${key}"]`)?.value) || '';
+      if (c.vpHi && c.vpLo) c.on.fibo = true; save(); refreshDetail(key); return; }
+    const vpClear = e.target.closest?.('[data-mk-vpclear]');
+    if (vpClear && data) { const key = vpClear.dataset.mkVpclear, c = cfg(key);
+      c.vpHi = ''; c.vpLo = ''; save(); refreshDetail(key); return; }
     const tfB = e.target.closest?.('[data-mk-tf]');
     if (tfB && data) { const [key, v] = tfB.dataset.mkTf.split(':'); cfg(key).tf = v; cfg(key).off = 0; save(); refreshDetail(key); return; }
     const nB = e.target.closest?.('[data-mk-n]');
@@ -707,7 +806,8 @@ ${groups}
     const c = cfg(key);
     if (/^ma\d+$/.test(what)) { const p = +what.slice(2);
       c.ma = c.ma.includes(p) ? c.ma.filter(x => x !== p) : [...c.ma, p].sort((a, b) => a - b);
-    } else c.on[what] = !c.on[what];
+    } else if (what === 'fibozone') c.on.fibozone = !(c.on.fibozone !== false);
+    else c.on[what] = !c.on[what];
     save();
     if (!data.items[key]) return;
     refreshDetail(key);
