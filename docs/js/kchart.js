@@ -20,7 +20,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', yunoWave: '#ba68c8', yunoSup: '#26c6da', yunoRes: '#ef5350',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', maDisp: '#64ffda', maDispExp: '#ff5252', maDispConv: '#69f0ae', yunoWave: '#ba68c8', yunoSup: '#26c6da', yunoRes: '#ef5350',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -47,6 +47,7 @@
     ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
     ['chen36', '飛鳥36MA'], ['chen60', '飛鳥60MA'], ['chen250', '飛鳥250MA年線'], ['chenGate', '飛鳥三關價'],
     ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'],
+    ['maDisp', '均線離散度線'], ['maDispExp', '離散度擴散中'], ['maDispConv', '離散度收斂中'],
     ['yunoWave', 'YUNO波浪狀態'], ['yunoSup', 'YUNO支撐階梯'], ['yunoRes', 'YUNO壓力階梯'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
@@ -805,6 +806,114 @@ ${mg.periods.map((p, j) => `<label>均線${j + 1}週期<input id="qqqP${j}" type
 <li>區間由波段點群聚＋成交密集自動算，換月跳空會讓舊區間失真；這是參考，不是買賣建議，不改燈號。</li></ul></section>`;
   }
 
+
+
+  // ---------- 均線離散度（陳韋廷 Andrew Chen 2026-12-21 概念量化） ----------
+  // 作者主張：真底要型態確認＋均線向下擴散後收斂向上。本站把「擴散/收斂」
+  // 量化寫死：離散度=(20/50/100/200日均線最高-最低)/收盤×100%。
+  // 數字大=四條均線散很開；20日變化≥+0.5個百分點=擴散中、≤-0.5=收斂中。
+  // 只當底部確認的背景濾網，不當買訊、不改法人燈號。每日存 txo.madisplog。
+  function maDispSeries(bars) {
+    const C = bars.map(b => b.c);
+    const mas = [20, 50, 100, 200].map(p => Calc.sma(C, p));
+    return bars.map((b, i) => {
+      const vals = mas.map(a => a[i]);
+      if (vals.some(v => v == null)) return null;
+      return { i, t: b.t, c: b.c, vals,
+               disp: (Math.max(...vals) - Math.min(...vals)) / b.c * 100 };
+    });
+  }
+  function maDispInfo(bars) {
+    const ser = maDispSeries(bars), valid = ser.filter(Boolean);
+    if (valid.length < 80) return null;
+    const cur = valid[valid.length - 1], i = cur.i;
+    const d20 = ser[i - 20] ? cur.disp - ser[i - 20].disp : null;
+    const d5 = ser[i - 5] ? cur.disp - ser[i - 5].disp : null;
+    const pct = valid.filter(x => x.disp <= cur.disp).length / valid.length * 100;
+    const above = cur.vals.filter(v => cur.c >= v).length;
+    const state = d20 == null ? '資料不足' : d20 >= 0.5 ? '擴散中' : d20 <= -0.5 ? '收斂中' : '持平';
+    const verdict = state === '擴散中' ? '擴散中・底部未確認'
+      : state === '收斂中' && cur.c >= cur.vals[0] ? '收斂中＋站回20日線・初步轉強觀察'
+      : state === '收斂中' ? '收斂中・觀察（還沒站回20日線）' : '持平・觀察';
+    return { ser, valid, cur, d20, d5, pct, above, state, verdict };
+  }
+  function maDispBacktest(bars) {
+    const ser = maDispSeries(bars);
+    const stat = idxs => [5, 20, 60].map(hz => {
+      const rs = idxs.filter(j => j + hz < bars.length).map(j => bars[j + hz].c / bars[j].c * 100 - 100);
+      return rs.length ? { n: rs.length, win: rs.filter(r => r > 0).length / rs.length * 100,
+                           avg: rs.reduce((a, r) => a + r, 0) / rs.length } : null;
+    });
+    const dedup = idxs => { const out = []; let last = -999;
+      for (const j of idxs) if (j - last >= 60) { out.push(j); last = j } return out };
+    const all = [], conv = [], convUp = [], exp = [];
+    for (let i = 220; i < bars.length; i++) {
+      if (!ser[i] || !ser[i - 20]) continue;
+      all.push(i);
+      const d = ser[i].disp - ser[i - 20].disp;
+      if (ser[i].disp >= 8 && d <= -0.5) { conv.push(i); if (bars[i].c >= ser[i].vals[0]) convUp.push(i) }
+      if (d >= 0.5) exp.push(i);
+    }
+    return { base: stat(all), conv: stat(dedup(conv)), convN: dedup(conv).length,
+             convUp: stat(dedup(convUp)), convUpN: dedup(convUp).length,
+             exp: stat(exp), expN: exp.length };
+  }
+  function maDispSection(ind) {
+    const bars = ind.bars, info = maDispInfo(bars);
+    if (!info) return '';
+    const { cur, d20, d5, pct, above, state, verdict } = info;
+    try {
+      const log = ld('txo.madisplog', []).filter(x => x.d !== cur.t);
+      log.push({ d: cur.t, close: cur.c, disp: +cur.disp.toFixed(2),
+                 d20: d20 == null ? null : +d20.toFixed(2), pct: +pct.toFixed(1),
+                 above, state, verdict });
+      sv('txo.madisplog', log.slice(-180));
+    } catch (e) {}
+    const bt = maDispBacktest(bars);
+    const seg = info.valid.slice(-60);
+    const lo = Math.min(...seg.map(x => x.disp)), hi = Math.max(...seg.map(x => x.disp));
+    const W = 720, H = 110;
+    const px = j => 30 + j * (W - 60) / Math.max(1, seg.length - 1);
+    const py = v => H - 12 - (v - lo) / Math.max(0.1, hi - lo) * (H - 24);
+    const pts = seg.map((x, j) => `${px(j).toFixed(1)},${py(x.disp).toFixed(1)}`).join(' ');
+    const stateCol = state === '擴散中' ? COL.maDispExp : state === '收斂中' ? COL.maDispConv : '#ffd54f';
+    const btRow = (label, a) => `<tr><td>${label}</td>${a.map(x => x
+      ? `<td>${x.n} 次，勝率 <b class="num">${n(x.win, 0)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b></td>` : '<td>—</td>').join('')}</tr>`;
+    const maTxt = [20, 50, 100, 200].map((p, j) =>
+      `<span style="color:${[COL.ma20, COL.ma50, COL.ma100, COL.ma200][j]}"><b>${p}日 ${n(cur.vals[j])}</b></span>（現價${cur.c >= cur.vals[j] ? '在上' : '在下'} <b class="${cls(cur.c - cur.vals[j])}">${s(cur.c - cur.vals[j])}</b> 點）`).join('　');
+    return `<section class="sec" id="madisp-ind"><h2>均線離散度：擴散還是收斂（陳韋廷 Andrew Chen 概念・本站量化）</h2>
+<p>白話：四條均線（20／50／100／200日）散得越開，代表短、中、長線成本差越大、趨勢還在拉開；
+散開到高點後開始往中間靠（收斂），才像跌勢慢慢停下來。作者說真底要<b>型態確認＋均線先向下擴散、再收斂向上</b>，
+本卡只量化後半段，型態確認看上方 W 底檢核表，兩邊都過才算初步轉強。</p>
+<p>公式寫死：<b>離散度＝（四條均線最高 − 最低）÷ 收盤 × 100%</b>。
+20日變化 <b class="num">≥+0.5</b> 個百分點＝擴散中、<b class="num">≤−0.5</b>＝收斂中、中間＝持平（門檻本站自訂、非作者原參數）。</p>
+<p style="font-size:17px">目前（${cur.t} 日K收盤 <b class="num">${n(cur.c)}</b>）：離散度
+<b style="color:${COL.maDisp};font-size:22px">${n(cur.disp, 2)}%</b>，
+歷史百分位 <b class="num">${n(pct, 0)}</b>（比過去 ${info.valid.length} 天裡 ${n(pct, 0)}% 的日子還散），
+20日變化 <b class="${cls(d20)}">${s(d20, 2)}</b> 個百分點、近5日 <b class="${cls(d5)}">${s(d5, 2)}</b> 個百分點，
+現價站上 <b class="num">${above}／4</b> 條均線。</p>
+<p style="border-left:6px solid ${stateCol};padding:6px 10px"><b style="color:${stateCol};font-size:18px">判讀：${verdict}</b><br>
+${state === '擴散中' ? '均線還在散開，依作者規則底部未確認；反彈先當修正看，要等離散度由高點往下縮（20日變化轉負）＋站回20日線＋W底頸線確認，才升級。注意：擴散中不等於會繼續跌（回測見下），只是「還沒確認」不是做空訊號。'
+  : state === '收斂中' && cur.c >= cur.vals[0] ? '離散度在縮、價格也站回20日線，初步轉強觀察；還要 W 底頸線突破量價確認才算型態確認，收斂本身不是買訊。'
+  : state === '收斂中' ? '離散度開始縮是好事，但價格還在20日線下方，先觀察；站回20日線才升級初步轉強。'
+  : '離散度變化不大，方向未明，照燈號與結構判讀。'}
+${d5 != null && d20 != null && Math.sign(d5) !== Math.sign(d20) ? `近5日與20日方向相反（短線${d5 < 0 ? '微縮' : '微擴'}、20日仍${d20 > 0 ? '擴散' : '收斂'}），以20日為準、不因幾天就翻判讀。` : ''}</p>
+<p>${maTxt}。</p>
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="近60日均線離散度走勢">
+<polyline points="${pts}" fill="none" stroke="${COL.maDisp}" stroke-width="2.5"/>
+<circle cx="${px(seg.length - 1).toFixed(1)}" cy="${py(cur.disp).toFixed(1)}" r="4" fill="${stateCol}"/></svg>
+<p class="muted">近60個交易日離散度（${seg[0].t} <b class="num">${n(seg[0].disp, 2)}%</b> → ${cur.t} <b class="num">${n(cur.disp, 2)}%</b>，
+區間 ${n(lo, 2)}%–${n(hi, 2)}%；線色可在改色面板「均線離散度線」改）。大區塊右上角可隱藏／打開。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>回測（台指日K開頁即時重算，2019起）</th><th>後5日</th><th>後20日</th><th>後60日</th></tr></thead><tbody>
+${btRow('基準（全部日子）', bt.base)}
+${btRow(`高檔收斂事件（離散度≥8%且20日縮≥0.5，60日內只算第一次，共${bt.convN}次）`, bt.conv)}
+${btRow(`高檔收斂＋站回20日線（共${bt.convUpN}次）`, bt.convUp)}
+${btRow(`擴散中日子（20日擴≥0.5，共${bt.expN}天、重疊樣本）`, bt.exp)}
+</tbody></table></div>
+<p class="muted">誠實判讀：<b>？待驗證</b>。高檔收斂事件數字看起來贏基準，但去重後只有 ${bt.convN} 次、門檻是本站事後自訂，
+樣本太小不能當買訊；擴散中日子後續反而常反彈，所以「擴散中」只能說底部未確認、<b>不能反著做空</b>。
+每日記錄存本機 txo.madisplog，每日08:35回測排程結算狀態變化後5/20/60日，累積30次事件再評分級（⑦準確度已列）。不改法人燈號、不是買賣建議。</p></section>`;
+  }
 
   // ---------- 海伊手法台股版：共振區＋VRVP＋台積電權重＋相對強弱 ----------
   // 來源：海伊股倉 SPX 雙底貼文（阻力共振區、VRVP 大量成交區、NVDA 權重、
@@ -2795,6 +2904,7 @@ ${frankSection(ind)}
 ${candleSection(ind)}
 ${bbSection(ind)}
 ${qqqSection(ind)}
+${maDispSection(ind)}
 ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
@@ -3462,7 +3572,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection, maDispSeries, maDispInfo, maDispBacktest, maDispSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
