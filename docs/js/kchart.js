@@ -2882,12 +2882,8 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     const order = on.slice().sort((a, b) => a - b).map(lastMA);
     const bull = order.length > 1 && order.every((v, i) => !i || order[i - 1] >= v), bear = order.length > 1 && order.every((v, i) => !i || order[i - 1] <= v);
 
-    // 排版（2026-12-21 使用者要求）：K 線圖放最上面，設定整包放圖下面；每個大區塊可隱藏/打開（collapse.js）
+    // 排版（2026-12-21 使用者要求）：台指期主圖已移除（與指數清單台指期詳情重複，拉條縮放/往前看已加進全部清單標的詳情）；下方保留判讀卡與設定
     el.innerHTML = `
-<section class="sec kchart-main" id="kchart-main"><h2>台指期 K 線圖</h2>
-<div class="chart" id="kc2"></div><p class="kinfo" id="kinfo2">在圖上滑動或點一下，看那根 K 棒的開高低收和均線。</p>
-${all.length > st.n ? `<div class="seg"><span class="muted">往前看</span><input type="range" id="koff" min="0" max="${maxOff}" value="${maxOff - st.off}" style="flex:1;min-width:160px"><button data-klast>回到最新</button></div>` : ''}
-</section>
 <section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
 <p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
 <section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2>

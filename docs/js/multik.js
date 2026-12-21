@@ -24,7 +24,7 @@
     for (const [k, v] of Object.entries(old)) ta[k] = { tf: 'D', n: 120, ma: v.ma || [5, 13, 20, 34, 55, 60, 89], levels: '', on: { bb: !!v.bb, kd: !!v.kd, macd: !!v.macd } }; } catch (e) {} }
   const cfg = k => { const c = ta[k] || (ta[k] = { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} });
     if (!c.fibInit) { c.fibInit = 1; for (const p of [13, 34, 55, 89]) if (!c.ma.includes(p)) c.ma.push(p); c.ma.sort((a, b) => a - b); }
-    c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
+    c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.off = c.off || 0; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ta)) } catch (e) { } };
 
   const style = document.createElement('style');
@@ -60,7 +60,12 @@
 .multik-group{margin:8px 0}
 .multik-gname{display:block;font-size:13px;font-weight:800;color:var(--yel,#f5c518);margin:4px 0 2px}
 .multik-legend{font-size:12px;line-height:1.7;margin:2px 0 6px}
-.multik-note{font-size:13.5px;line-height:1.65;margin:3px 0}`;
+.multik-note{font-size:13.5px;line-height:1.65;margin:3px 0}
+.multik-zoom{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.multik-zoom input[type=range]{flex:1;min-width:140px;height:42px;accent-color:#f5c518}
+.multik-zoom .mz-lab{font-size:13px;font-weight:800;color:var(--yel,#f5c518);white-space:nowrap}
+.multik-zoom .mz-val{font-size:13px;font-weight:700;white-space:nowrap}
+.multik-zoom button{min-height:42px;padding:4px 12px;border-radius:999px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:13px;font-weight:700}`;
   document.head.appendChild(style);
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
@@ -451,7 +456,9 @@
     }
     const A = analyze(key), all = A.bars, N = all.length;
     if (!N) return '<p class="multik-sub">資料暫缺</p>';
-    const showN = c.n === 0 ? N : Math.min(c.n, N), k = all.slice(-showN), off = N - showN, fut = A.fut;
+    const showN = c.n === 0 ? N : Math.min(Math.max(c.n, 1), N);
+    c.off = Math.max(0, Math.min(c.off || 0, N - showN));
+    const endI = N - c.off, off = endI - showN, k = all.slice(off, endI), fut = c.off ? 0 : A.fut;
     const W = 720, H = 300, padR = 86, padT = 8, padB = 20, dec = decOf(key), slots = showN + fut;
     let hi = Math.max(...k.map(b => b.h)), lo = Math.min(...k.map(b => b.l));
     const span0 = (hi - lo) || 1, cand = [];
@@ -477,17 +484,17 @@
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
       g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>`; });
     // 圖例（已開且畫得出的線）
-    const legend = A.lines.filter(l => l.arr.slice(off).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
+    const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<text x="0" y="${H - 4}" font-size="12" fill="#cbb">${k[0].d.slice(2)}</text><text x="${X(showN - 1)}" y="${H - 4}" font-size="12" fill="#cbb" text-anchor="end">${k[k.length - 1].d.slice(2)}${fut ? ' →未來投影' : ''}</text></svg>`;
     if (legend) g += `<div class="multik-legend">${legend}</div>`;
     for (const s of A.subs) {
-      if (s.volBars) { const vb = s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
+      if (s.volBars) { const vb = k.some(b => b.v > 0) ? k : s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
         let vg = `<svg viewBox="0 0 ${W} 70" role="img" aria-label="成交量">`;
         vb.forEach((b, i) => { const x = (i + .5) * (W - padR) / vb.length, h = (b.v || 0) / mx * 54;
           vg += `<rect x="${x - bw / 2}" y="${58 - h}" width="${bw}" height="${Math.max(1, h)}" fill="${b.c >= b.o ? '#ff4d4f' : '#35d07f'}" opacity=".6"/>`; });
         g += vg + `<text x="${W - padR + 4}" y="16" font-size="13" fill="#cbb">成交量</text></svg>`; continue; }
-      const seg = s.raw ? s.seg : s.seg.slice(off);
-      g += subPanel(seg, s.series, s.lo, s.hi, s.label, s.hist ? (s.raw ? s.hist : s.hist.slice(off)) : null);
+      const seg = s.raw ? s.seg : s.seg.slice(off, off + showN);
+      g += subPanel(seg, s.series, s.lo, s.hi, s.label, s.hist ? (s.raw ? s.hist : s.hist.slice(off, off + showN)) : null);
     }
     return g;
   }
@@ -526,6 +533,20 @@
     if (!A.notes.length) return '尚未開啟任何指標：在上方開關區點選（均線／型態／時間窗／副圖／量價），這裡會逐項白話判讀；資料不足的項目會標明需幾根、目前幾根。';
     return A.notes.map(n => `<div class="multik-note">• ${n}</div>`).join('')
       + '<div class="multik-note" style="opacity:.75">以上是狀態判讀、不是買賣建議，也不改法人選擇權燈號。代理版指標（溫度計/618/飛鳥/HTF）原公式未公開，已標明。</div>';
+  }
+
+  // 拉條縮放＋往前看（原台指期主圖功能，2026-12-21 使用者要求加進全部清單標的詳情）
+  function zoomBar(key) {
+    const c = cfg(key), total = barsForTf(key, c.tf).length;
+    if (total < 21) return `<p class="multik-sub">目前週期只有 ${total} 根，拉條縮放需 21 根以上，累積中。</p>`;
+    const showN = c.n === 0 ? total : Math.min(Math.max(c.n, 20), total);
+    const maxOff = total - showN, off = Math.max(0, Math.min(c.off || 0, maxOff));
+    return `<div class="multik-zoom"><span class="mz-lab">拉條縮放</span>`
+      + `<input type="range" data-mk-zoom="${key}" min="20" max="${total}" step="1" value="${showN}" aria-label="拉條縮放K線顯示根數">`
+      + `<span class="mz-val" data-mk-zoom-val="${key}">顯示 ${showN}／${total} 根</span></div>`
+      + (maxOff > 0 ? `<div class="multik-zoom"><span class="mz-lab">往前看</span>`
+        + `<input type="range" data-mk-off="${key}" min="0" max="${maxOff}" step="1" value="${maxOff - off}" aria-label="往前看歷史K線">`
+        + `<button type="button" data-mk-last="${key}">回到最新</button></div>` : '');
   }
 
   function taBar(key) {
@@ -600,7 +621,7 @@ ${groups}
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + taBar(key)
-      + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div>`
+      + `<div class="multik-chart">${chart(key, it.bars || [], true)}${zoomBar(key)}</div>`
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
       + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
       + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
@@ -655,7 +676,7 @@ ${groups}
     const refreshDetail = key => { const detail = document.getElementById('multik-detail-card');
       if (detail && detailKey === key) { detail.querySelector('.multik-settings')?.remove();
         detail.querySelector('.multik-chart').insertAdjacentHTML('beforebegin', taBar(key));
-        detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true);
+        detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
         const rd = detail.querySelector('.multik-read'); if (rd) rd.innerHTML = reading(key, data.items[key].bars || [], true); }
       };
     if (e.target.closest?.('[data-mk-nomin]')) return; // 無分K：按鈕小字已說明，不跳頁不假算
@@ -668,9 +689,9 @@ ${groups}
                    : [...new Set([...c.ma, 13, 34, 55, 89])].sort((a, b) => a - b);
       save(); refreshDetail(key); return; }
     const tfB = e.target.closest?.('[data-mk-tf]');
-    if (tfB && data) { const [key, v] = tfB.dataset.mkTf.split(':'); cfg(key).tf = v; save(); refreshDetail(key); return; }
+    if (tfB && data) { const [key, v] = tfB.dataset.mkTf.split(':'); cfg(key).tf = v; cfg(key).off = 0; save(); refreshDetail(key); return; }
     const nB = e.target.closest?.('[data-mk-n]');
-    if (nB && data) { const [key, v] = nB.dataset.mkN.split(':'); cfg(key).n = +v; save(); refreshDetail(key); return; }
+    if (nB && data) { const [key, v] = nB.dataset.mkN.split(':'); cfg(key).n = +v; cfg(key).off = 0; save(); refreshDetail(key); return; }
     const clr = e.target.closest?.('[data-mk-clear]');
     if (clr && data) { const [key, what] = clr.dataset.mkClear.split(':'); const c = cfg(key);
       if (what === 'ma') { c.ma = []; c.on.cost = false; } else what.split(',').forEach(id => c.on[id] = false);
@@ -692,11 +713,42 @@ ${groups}
     refreshDetail(key);
   });
 
+  // 拉條即時重畫圖（不重建設定區，拖曳不中斷）；rAF 合併連續 input
+  let zoomQueued = false;
+  document.addEventListener('input', e => {
+    const z = e.target.closest?.('[data-mk-zoom]'), o = e.target.closest?.('[data-mk-off]');
+    if ((!z && !o) || !data) return;
+    const key = (z || o).dataset.mkZoom || (z || o).dataset.mkOff, c = cfg(key);
+    const total = barsForTf(key, c.tf).length;
+    if (z) { c.n = +z.value >= total ? 0 : +z.value;
+      const val = document.querySelector(`[data-mk-zoom-val="${key}"]`);
+      if (val) val.textContent = `顯示 ${Math.min(+z.value, total)}／${total} 根`; }
+    if (o) c.off = +o.max - +o.value;
+    save();
+    if (zoomQueued) return; zoomQueued = true;
+    requestAnimationFrame(() => { zoomQueued = false;
+      const detail = document.getElementById('multik-detail-card');
+      if (detail && detailKey === key) {
+        const keepZ = document.activeElement?.dataset?.mkZoom ? 'zoom' : document.activeElement?.dataset?.mkOff ? 'off' : null;
+        detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
+        if (keepZ) detail.querySelector(`[data-mk-${keepZ}="${key}"]`)?.focus({ preventScroll: true });
+      } });
+  });
+  document.addEventListener('click', e => {
+    const last = e.target.closest?.('[data-mk-last]');
+    if (!last || !data) return;
+    const key = last.dataset.mkLast; cfg(key).off = 0; save();
+    const detail = document.getElementById('multik-detail-card');
+    if (detail && detailKey === key)
+      detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true) + zoomBar(key);
+  });
+
   function inject() {
     // 舊版殘留的下方重複卡片一律清掉（滑動中/詳情開啟中也清，避免快取舊 DOM 還在）
     document.querySelectorAll('#multik-grid, section.multik-card[id^="multik-"]:not(#multik-detail-card)').forEach(el => el.remove());
     if (window.__userScrolling && window.__userScrolling()) return; // 滑動中不插入/搬移節點，避免畫面跳動，停手後 interval 補上
-    const main = document.getElementById('kchart-main');
+    document.getElementById('kchart-main')?.remove(); // 台指期主圖已移除（與清單台指期詳情重複）
+    const main = document.getElementById('k-settings') || document.getElementById('pg');
     if (!main) return;
     if (!data) { load(); return; }
     const txp = document.getElementById('multik-nav-tx-price');
@@ -744,7 +796,7 @@ ${groups}
       const pg = document.getElementById('pg');
       if (pg) pg.prepend(nav); else main.before(nav);
     }
-    // 清單下方直接接台指期主圖（分K/設定區功能不變），不再重複各指數卡片
+    // 清單下方接判讀卡與設定區，不再重複各指數卡片與台指期主圖
     const navEl = document.getElementById('multik-nav');
     if (navEl && !(navEl.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) navEl.after(main);
     if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
@@ -764,7 +816,7 @@ ${groups}
               const L = bars[bars.length - 1], P = bars[bars.length - 2];
               data.items.tx = { label: '台指期', source: '期交所日K（kline_d.json，近月拼接）＋群益即時價', bars,
                 date: L.d, last: L.c, chg: P ? L.c - P.c : null, pct: P ? +((L.c / P.c - 1) * 100).toFixed(2) : null,
-                note: '分K在主圖設定區' }; } } catch (e) {}
+                note: '分K在詳情週期列（拉條縮放/往前看在圖下方）' }; } } catch (e) {}
           inject(); }
         else { loadFails++; setTimeout(load, Math.min(30000, 3000 * loadFails)); } }); // 失敗退避重試，不永久缺席
   }
