@@ -153,7 +153,7 @@ ${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th>
 
 async function connect() {
   try {
-    const c = norm(await getJSON(apiBase() + '/api/chain'));
+    const c = norm(await getJSON(apiBase() + '/api/chain', 8000));
     S.chain = c; S.err = 0; pipeOk('後端chain'); seedTrends(S.chain);
     // 後端有回應但群益即時報價還沒連上（live:false）→ 顯示盤後，不要假裝即時
     if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
@@ -183,7 +183,7 @@ function loop() {
         if (S.cfg.api && Date.now() - (S.beAt ||= 0) > 15000) {
           S.beAt = Date.now();
           try {
-            const c = norm(await getJSON(apiBase() + '/api/chain'));
+            const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain');
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
@@ -191,7 +191,7 @@ function loop() {
       }
       else {
         try {
-          const c = norm(await getJSON(apiBase() + '/api/chain'));
+          const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain');
           if (S.src === 'live') for (const r of c.rows) for (const sd of ['c', 'p']) {
             const old = S.chain.rows.find(x => x.k === r.k)?.[sd];
             if (!r[sd].trend && old?.trend) { r[sd].trend = old.trend.slice(-39); if (r[sd].px != null) r[sd].trend.push(r[sd].px) }
