@@ -103,7 +103,19 @@ class Backend:
             settings_path=os.path.join(HERE, "data", "chip_alert_settings.json"))
 
     def eod_chain(self):
-        return read_json(os.path.join(DOCS, "data", "chain.json"), {"rows": []})
+        # chain.json 每日才換：依 mtime 快取，避免每次 /api/chain 都讀檔解析
+        # （手機經 Tailscale 每1.5秒抓一次，讀檔慢會逾時）
+        path = os.path.join(DOCS, "data", "chain.json")
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            mt = None
+        cache = getattr(self, "_eod_cache", None)
+        if cache and cache[0] == mt:
+            return cache[1]
+        data = read_json(path, {"rows": []})
+        self._eod_cache = (mt, data)
+        return data
 
     def start_adapter(self):
         mode = self.cfg.get("mode", "capital")
@@ -160,7 +172,7 @@ class Backend:
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
                 self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES \
-            + DOMESTIC_VIX_CANDIDATES + list(opt)
+            + list(opt)  # 台股VIX候選代碼真機全驗不過(2026-12-21)，不再試訂免得頂欄一直顯示驗證不過；改自算近似
 
 
     def atm_iv_approx(self):

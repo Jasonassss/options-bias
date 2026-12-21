@@ -731,7 +731,8 @@ class TestVixLive(unittest.TestCase):
         item = be.indices()["items"]["tw_vix"]
         self.assertTrue(item["live"]); self.assertFalse(item["approx"])
         self.assertEqual(item["price"], 36.5)
-        self.assertIn("TXVIX", be.live_codes())
+        # 候選代碼真機全驗不過，已不再試訂（免頂欄一直顯示驗證不過）
+        self.assertNotIn("TXVIX", be.live_codes())
 
     def test_tw_vix_atm_iv_approx(self):
         # 無群益 VIX 代碼時，用即時 TXO 價平 IV 自算近似並明標

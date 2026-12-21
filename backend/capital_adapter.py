@@ -1047,6 +1047,51 @@ class CapitalAdapter:
 
             stale_state = {"stage": 0, "last_action": 0.0}
 
+            index_poll_state = {"last": 0.0}
+
+            def index_stale_poll():
+                """加權/櫃買單獨停滯自救：台指期事件正常時全域偵測不會觸發，
+                但 TSEA/OTCA 可能單獨凍結（2026-12-21 13:33停滯、台指期正常）。
+                日盤時段內任一指數 >60秒沒更新：輪詢快照（價/量有變才寫入，
+                不假裝更新）＋重訂閱該代碼。"""
+                now = dt.datetime.now(TW)
+                mins = now.hour * 60 + now.minute
+                if now.weekday() >= 5 or not (8 * 60 + 40 <= mins <= 13 * 60 + 50):
+                    return
+                if time.time() - index_poll_state["last"] < 60:
+                    return
+                stale_codes = []
+                for code in DOMESTIC_INDEX_CODES:
+                    q = store.get(code) or {}
+                    age = quote_age_sec(q.get("updated"))
+                    if q.get("price") is not None and age is not None and age > 60:
+                        stale_codes.append(code)
+                if not stale_codes:
+                    return
+                index_poll_state["last"] = time.time()
+                diag["index_stale_codes"] = stale_codes
+                diag["index_stale_at"] = now.isoformat(timespec="seconds")
+                for code in stale_codes:
+                    try:
+                        stock, rc = _call_stock(quote, sk,
+                                                "SKQuoteLib_GetStockByNoLONG", code)
+                        q = _stock_to_quote(stock) if rc == 0 else None
+                    except Exception:  # noqa: BLE001
+                        q = None
+                    if q and q.get("price") is not None:
+                        old_q = store.get(code) or {}
+                        if (q["price"], q.get("vol")) != (old_q.get("price"), old_q.get("vol")):
+                            q.pop("code", None)
+                            store.put(code, q)
+                            diag[f"index_poll_{code}"] = "updated"
+                        else:
+                            diag[f"index_poll_{code}"] = "same"
+                try:
+                    quote.SKQuoteLib_RequestStocks(9, ",".join(stale_codes))
+                except Exception as e:  # noqa: BLE001
+                    diag["index_resub_error"] = str(e)[:200]
+                store.set_status(diag=diag)
+
             def domestic_stale_check():
                 """國內事件停滯自救（2026-12-21 真機：11:01 起國內報價凍結、
                 海外輪詢正常、無斷線事件，畫面停在舊價 37 分鐘）。
@@ -1262,6 +1307,7 @@ class CapitalAdapter:
                     next_os_poll = now + 5
                 if now >= next_stale_check:
                     domestic_stale_check()
+                    index_stale_poll()
                     next_stale_check = now + 5
                 if now >= next_codes:
                     refresh_codes()
