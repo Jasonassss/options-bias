@@ -123,6 +123,41 @@ def _safe_mtw(d):
         return None
 
 
+def twvix_bars(cache):
+    """台股 VIX 日K：期交所官方只公布收盤 txt（近5個月）+cache/vix.json 累積；
+    開盤以昨收合成、高低取開收極值（非真 OHLC，畫面明標），無量、無分K歷史。"""
+    import requests
+    fn = os.path.join(cache, "vix.json")
+    data = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
+    today = dt.datetime.now(TW).date()
+    for i in range(5):
+        y, mo = today.year, today.month - i
+        while mo <= 0:
+            y, mo = y - 1, mo + 12
+        if i > 1 and sum(1 for d in data if d.startswith(f"{y}-{mo:02d}")) >= 15:
+            continue
+        try:
+            r = requests.get(f"https://www.taifex.com.tw/file/taifex/Dailydownload/vix/log2data/{y}{mo:02d}new.txt",
+                             headers=UA, timeout=30)
+            for line in r.text.splitlines():
+                q = line.split()
+                if len(q) >= 3 and re.fullmatch(r"\d{8}", q[0]) and num(q[2]):
+                    data[f"{q[0][:4]}-{q[0][4:6]}-{q[0][6:]}"] = num(q[2])
+            time.sleep(0.6)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  台股 VIX {y}-{mo:02d} 失敗：{ex}")
+    data = dict(sorted(data.items()))
+    os.makedirs(cache, exist_ok=True)
+    with open(fn, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    bars, prev = [], None
+    for d, c in data.items():
+        o = prev if prev is not None else c
+        bars.append({"d": d, "o": o, "h": max(o, c), "l": min(o, c), "c": c, "v": 0})
+        prev = c
+    return bars[-KEEP:]
+
+
 def merge(hist, key, bars):
     """bars 合併進 hist[key]（dict 日期->bar），回傳排序後清單。"""
     slot = hist.setdefault(key, {})
@@ -219,7 +254,14 @@ def main():
     os.makedirs(a.cache, exist_ok=True)
     with open(hist_fn, "w", encoding="utf-8") as f:
         json.dump(hist, f, ensure_ascii=False)
-    order = ["taiex", "ftse", "msci", "tpex", "dxy", "usdtwd"]
+    try:
+        vb = twvix_bars(a.cache)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  台股 VIX 失敗，沿用上次：{ex}")
+        vb = []
+    items["twvix"] = item("twvix", "台股 VIX", "期交所官方每日收盤（只公布收盤，開高低以昨收合成非真OHLC）；盤中價後端自算近似/期交所MIS官方",
+                          vb, note="官方只公布收盤、非真OHLC；分K為盤中累積")
+    order = ["taiex", "ftse", "msci", "tpex", "twvix", "dxy", "usdtwd"]
     obj = {"updated": now.isoformat(timespec="seconds"),
            "items": {k: items[k] for k in order}}
     os.makedirs(a.out, exist_ok=True)

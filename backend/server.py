@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-ov-pct-vol"
+BACKEND_BUILD = "2026-12-21-twvix-k"
 import json
 import os
 import re
@@ -97,6 +97,10 @@ class Backend:
             history_path=os.path.join(HERE, "data", "tail_history.json"),
             demo=cfg.get("mode") == "mock")
         self.store.listener = self.opflow.observe
+        self.twvix_official = None  # {price, updated} 期交所MIS官方盤中值
+        self.twvix_mis_status = "尚未抓取"
+        self.twvix_minute = read_json(os.path.join(HERE, "data", "twvix_minute.json"),
+                                      {"bars": [], "official": False})
         self.chip_alerts = ChipAlertMonitor(
             log_path=os.path.join(HERE, "data", "chip_alert_log.jsonl"),
             settings=cfg.get("chip_alerts", True),
@@ -128,6 +132,7 @@ class Backend:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         self._start_chip_alert_thread()
         self._start_diag_dump_thread()
+        self._start_twvix_thread()
 
     def _start_diag_dump_thread(self):
         """每 10 秒把七項指數狀態＋diag 寫到 backend/data/diag.json，
@@ -143,6 +148,8 @@ class Backend:
                     ks = self.store.kline_snapshot()
                     payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
                                "indices": self.indices(),
+                               "twvix_mis_status": self.twvix_mis_status,
+                               "twvix_minute_bars": len(self.twvix_minute.get("bars", [])),
                                "os_kline_raw": (self.store.status.get("diag") or {}).get("os_kline_raw_sample"),
                                "klines": {k: {kind: {"bars": len(v[kind]["bars"]),
                                                       "error": v[kind].get("error", "")}
@@ -172,7 +179,7 @@ class Backend:
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
                 self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES \
-            + list(opt)  # 台股VIX候選代碼真機全驗不過(2026-12-21)，不再試訂免得頂欄一直顯示驗證不過；改自算近似
+            + DOMESTIC_VIX_CANDIDATES + list(opt)  # 台股VIX候選擴大再試訂；驗不過只記diag不顯示頂欄
 
 
     def atm_iv_approx(self):
@@ -228,8 +235,83 @@ class Backend:
         vals.sort()
         return round(vals[len(vals) // 2], 2)
 
+    def _fetch_twvix_mis(self):
+        """期交所 MIS 盤中官方 VIX（09:00-13:45 每15秒揭示）。
+        VM 實測被 Cloudflare 擋（429），使用者電腦住宅IP可能可達；抓不到記狀態不假裝。"""
+        import urllib.request
+        bodies = [
+            {"MarketType": "0", "SymbolType": "F", "KindID": "1", "CID": "VIX",
+             "ExpireMonth": "", "RowSize": "全部", "PageNo": "", "SortColumn": "", "AscDesc": "A"},
+            {"SymbolID": "VIX"}, {"SymbolID": "VIXTWN"},
+        ]
+        for path in ("getQuoteList", "getQuoteDetail"):
+            for body in bodies:
+                try:
+                    req = urllib.request.Request(
+                        f"https://mis.taifex.com.tw/futures/api/{path}",
+                        data=json.dumps(body).encode(),
+                        headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
+                                 "Referer": "https://mis.taifex.com.tw/futures/"})
+                    with urllib.request.urlopen(req, timeout=8) as r:
+                        txt = r.read().decode("utf-8", "ignore")
+                    m = re.search(r'"(?:LastPrice|CLastPrice|Price|last)"\s*:\s*"?([0-9]+\.[0-9]+)', txt)
+                    if m and 5 <= float(m.group(1)) <= 150 and ("VIX" in txt or "波動率" in txt):
+                        return float(m.group(1))
+                    self.twvix_mis_status = f"MIS {path} 回應無VIX值（{len(txt)}字元）"
+                except Exception as ex:  # noqa: BLE001
+                    self.twvix_mis_status = f"MIS抓不到：{type(ex).__name__} {ex}"[:160]
+        return None
+
+    def _start_twvix_thread(self):
+        """盤中每15秒：官方MIS優先、否則自算近似，累積1分K存檔（官方無分K歷史）。"""
+        import threading
+        import time as _time
+        def loop():
+            while True:
+                _time.sleep(15)
+                try:
+                    now = dt.datetime.now(TW)
+                    mins = now.hour * 60 + now.minute
+                    if now.weekday() >= 5 or not (9 * 60 <= mins <= 13 * 60 + 45):
+                        continue
+                    price, official = self._fetch_twvix_mis(), True
+                    if price is not None:
+                        self.twvix_official = {"price": price,
+                            "updated": now.isoformat(timespec="seconds")}
+                        self.twvix_mis_status = "MIS官方抓取成功"
+                    else:
+                        price, official = self.atm_iv_approx(), False
+                    if not price:
+                        continue
+                    key = now.strftime("%Y-%m-%d %H:%M")
+                    bars = self.twvix_minute.setdefault("bars", [])
+                    if bars and bars[-1]["d"] == key:
+                        b = bars[-1]
+                        b["h"] = max(b["h"], price); b["l"] = min(b["l"], price); b["c"] = price
+                    else:
+                        bars.append({"d": key, "o": price, "h": price, "l": price,
+                                     "c": price, "v": 0})
+                    self.twvix_minute["bars"] = bars[-20000:]
+                    self.twvix_minute["official"] = official
+                    path = os.path.join(HERE, "data", "twvix_minute.json")
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    with open(path + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(self.twvix_minute, f, ensure_ascii=False)
+                    os.replace(path + ".tmp", path)
+                except Exception:  # noqa: BLE001
+                    pass
+        threading.Thread(target=loop, daemon=True, name="twvix").start()
+
     def tw_vix_item(self):
-        """台股 VIX 盤中：群益候選代碼訂到用即時，否則價平 IV 自算近似。"""
+        """台股 VIX 盤中：期交所MIS官方優先，其次群益候選代碼，否則價平 IV 自算近似。"""
+        off = self.twvix_official
+        if off and off.get("price"):
+            age = (dt.datetime.now(TW) - dt.datetime.fromisoformat(off["updated"])).total_seconds()
+            if age < 120:
+                return {"label": "台股 VIX", "code": "TAIFEX-MIS", "live": True,
+                        "price": off["price"], "ref": None, "approx": False,
+                        "updated": off["updated"], "stale": age > 60,
+                        "age_sec": int(age), "source": "期交所官方即時（MIS，每15秒揭示）"}
         for code in DOMESTIC_VIX_CANDIDATES:
             q = self.store.get(code) or {}
             price = q.get("price")
@@ -457,7 +539,12 @@ def make_handler(backend):
                 return self._json(backend.indices())
             if path == "/api/klines":
                 # 七項群益歷史K（分K1分鐘+日K）；抓不到的項目帶 error 原因
-                return self._json({"items": backend.store.kline_snapshot(),
+                items = backend.store.kline_snapshot()
+                items["twvix"] = {"daily": {"bars": [], "error": ""},
+                    "minute": {"bars": backend.twvix_minute.get("bars", []),
+                               "error": "" if backend.twvix_minute.get("bars") else
+                               "台股VIX分K盤中累積中（官方無分K歷史）"}}
+                return self._json({"items": items,
                                    "demo": backend.cfg.get("mode") == "mock",
                                    "backend_status": dict(backend.store.status),
                                    "updated": dt.datetime.now(TW).isoformat(

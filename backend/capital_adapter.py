@@ -35,7 +35,7 @@ DOMESTIC_INDEX_CODES = ["TSEA", "OTCA"]
 # 台股 VIX（臺指選擇權波動率指數）群益代碼未公開確認：逐一試訂，
 # 驗不過自動排除（invalid_codes），訂到且數值合理才用；訂不到後端
 # 用 TXO 價平 IV 自算近似並明標，不假裝官方 VIX。
-DOMESTIC_VIX_CANDIDATES = ["VIX", "TXVIX", "VIXA", "TWVIX", "TXOVIX"]
+DOMESTIC_VIX_CANDIDATES = ["VIX", "TXVIX", "VIXA", "TWVIX", "TXOVIX", "VIXTWN", "VIXTW", "TVIX", "TAIWANVIX", "TXOVI", "VIX00"]
 
 def in_domestic_session(now=None):
     """國內行情時段（台北）：日盤 08:40–13:50、夜盤 15:00–05:10。
@@ -627,6 +627,9 @@ class CapitalAdapter:
                     page += 1
                 if grace:  # 停滯重訂閱不重置計時，否則永遠走不到重連那一步
                     diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                diag["vix_candidates"] = {"valid": [c for c in valid if c in DOMESTIC_VIX_CANDIDATES],
+                                          "invalid": [c for c in invalid if c in DOMESTIC_VIX_CANDIDATES]}
+                invalid = [c for c in invalid if c not in DOMESTIC_VIX_CANDIDATES]
                 store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
                                  detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else "")
                                  + note)
