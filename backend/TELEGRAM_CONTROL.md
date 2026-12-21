@@ -80,3 +80,13 @@
 - Telegram 控制視窗：啟動印版本、綁定狀態、等待指令；收到指令印時間、指令與結果第一行。
 - 看門狗視窗：啟動印說明；狀態變化印時間與 OK／PAUSED／RESTARTING，每 5 分鐘一行 heartbeat，不洗版。
 - 更新後要重開兩個視窗才生效：關掉舊視窗，`watchdog.txt` 改名覆蓋 `watchdog.bat` 後雙擊；Telegram 控制關掉再雙擊 `run_telegram_control.bat`。
+
+## Muse 聊天控制通道（2026-12-21 新增）
+
+不用開 Telegram：在 Muse 聊天說「啟動／停止／重開／查狀態／診斷後端」，
+Muse 遠端寫請求旗標檔 `backend\data\muse_control_request.json`，
+本控制程式每 2 秒檢查、執行後寫回 `backend\data\muse_control_result.json`，
+Muse 讀結果回報。同一 id 只執行一次，不會重複啟停。
+Telegram 按鈕保留當備援，兩邊共用同一控制邏輯。
+更新後需重開 Telegram 控制視窗一次（關掉再雙擊 run_telegram_control.bat），
+視窗會印「Muse 聊天控制通道已啟用」。

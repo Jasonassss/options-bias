@@ -296,3 +296,35 @@ class TestFastAckAndDiagnose(unittest.TestCase):
         self.assertIn("指令 status 結果：", out)
         self.assertIn("後端執行中", out)
         self.assertRegex(out, r"\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]")
+
+
+class TestFlagChannel(unittest.TestCase):
+    def _channel(self, td):
+        import telegram_control as tc
+        calls = []
+        class FakeControl:
+            def handle(self, action):
+                calls.append(action)
+                return f"done {action}"
+        req = os.path.join(td, "req.json"); res = os.path.join(td, "res.json")
+        return tc.FlagChannel(FakeControl(), req, res), req, res, calls
+
+    def test_status_roundtrip_and_dedup(self):
+        import tempfile, json as _j
+        with tempfile.TemporaryDirectory() as td:
+            ch, req, res, calls = self._channel(td)
+            self.assertFalse(ch.poll_once())
+            with open(req, "w") as f: _j.dump({"id": "a1", "action": "status"}, f)
+            self.assertTrue(ch.poll_once())
+            self.assertFalse(os.path.exists(req))
+            out = _j.load(open(res)); self.assertTrue(out["ok"]); self.assertEqual(out["text"], "done status")
+            with open(req, "w") as f: _j.dump({"id": "a1", "action": "status"}, f)
+            ch.poll_once(); self.assertEqual(calls, ["status"])
+
+    def test_bad_action_rejected(self):
+        import tempfile, json as _j
+        with tempfile.TemporaryDirectory() as td:
+            ch, req, res, calls = self._channel(td)
+            with open(req, "w") as f: _j.dump({"id": "b1", "action": "order"}, f)
+            ch.poll_once()
+            self.assertFalse(_j.load(open(res))["ok"]); self.assertEqual(calls, [])
