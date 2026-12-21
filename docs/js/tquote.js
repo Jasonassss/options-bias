@@ -154,15 +154,19 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 </div>` : `<div style="border:2px solid #ffb020;border-radius:12px;padding:14px 16px;margin:10px 0"><div style="font-size:24px;font-weight:800;color:#ffb020">等即時報價累積中</div><p style="font-size:16px">盤後資料沒有內外盤，判讀要等群益後端盤中累積後自動出現。先看下方總量：量最大的履約價（黃底）就是目前最熱門的價位。</p>${chipControls}</div>`;
     const bar = v2 => v2 == null ? '' : `<span style="display:inline-block;width:64px;height:10px;background:#35d07f;vertical-align:middle"><span style="display:block;height:10px;background:#ff4d4f;width:${Math.max(0, Math.min(100, v2))}%"></span></span> ${n(v2, 1)}`;
     const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
+    const prevScroll = el.querySelector('[data-chip-scroll]');
+    const keepL = prevScroll ? prevScroll.scrollLeft : 0, keepT = prevScroll ? prevScroll.scrollTop : 0;
     el.innerHTML = `<h2>選擇權籌碼表（${esc(c.expiry || '')}）</h2>
 ${verdict}
 <p class="muted">怎麼看：<b>淨流</b>紅正＝主動買多、綠負＝主動賣多；<b>內外盤比</b>紅條越長買方越急；<b>黃底</b>＝量最大履約價。${hasNet ? '群益即時估算，後端啟動後累積。' : '目前盤後無內外盤，淨流待即時累積。'}判讀與提醒為待驗證邏輯（⑦準確度），非買賣建議。</p>
-<div style="overflow:auto"><table style="width:100%;min-width:900px;border-collapse:collapse;font-size:14px;text-align:right">
+<div data-chip-scroll style="overflow:auto"><table style="width:100%;min-width:900px;border-collapse:collapse;font-size:14px;text-align:right">
 <thead><tr><th colspan="4" style="color:var(--org)">CALL 買權（賭漲）</th><th>履約價</th><th>合成價</th><th colspan="4" style="color:var(--blu)">PUT 賣權（賭跌）</th></tr>
 <tr><th>成交</th><th>總量</th><th>內外盤比</th><th>淨流</th><th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交</th></tr></thead>
 <tbody>${rows.map(r => `<tr${Math.max(r.c.vol || 0, r.p.vol || 0) === maxVol && maxVol ? ' style="background:#5a4a00"' : r.k === c.atm ? ' style="outline:2px solid var(--yel)"' : ''}>${cell(r.c)}<td style="font-size:16px;font-weight:700;text-align:center">${n(r.k)}</td><td>${r.c.px != null && r.p.px != null ? n(r.k + r.c.px - r.p.px, 1) : '–'}</td><td class="${cls(r.p.net)}" style="font-size:16px;font-weight:700">${r.p.net == null ? '–' : s(r.p.net)}</td><td>${bar(r.p.inout)}</td><td>${n(r.p.vol)}</td><td>${n(r.p.px, 1)}</td></tr>`).join('')}
 <tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(totC)}">${hasNet ? s(totC) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(v.cp) : '–'}</td><td class="${cls(totP)}">${hasNet ? s(totP) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
 </tbody></table></div>`;
+    const newScroll = el.querySelector('[data-chip-scroll]');
+    if (newScroll && (keepL || keepT)) { newScroll.scrollLeft = keepL; newScroll.scrollTop = keepT }
     const upd = () => { const st = chipSettings(); const on = $('chipAlertOn'), so = $('chipAlertSound'); if (on) st.enabled = on.checked; if (so) st.sound = so.checked; document.querySelectorAll('.chipAlertType').forEach(x => st.types[x.dataset.t] = x.checked); saveChipSettings(st) };
     ['chipAlertOn', 'chipAlertSound'].forEach(id => { const x = $(id); if (x) x.onchange = upd });
     document.querySelectorAll('.chipAlertType').forEach(x => x.onchange = upd);
@@ -207,7 +211,9 @@ ${verdict}
       const rg = +S.cfg.range || 0;
       const rows = rg ? c.rows.filter(r => Math.abs(r.k - c.atm) <= rg * c.step) : c.rows;
       const maxOI = Math.max(0, ...rows.map(r => r.c.oi || 0));
+      const tblEl = $('tbl'), keepL = tblEl ? tblEl.scrollLeft : 0, keepT = tblEl ? tblEl.scrollTop : 0;
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
+      if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
       chipCard(c); spreadCard();
       if (first) setTimeout(toATM, 50);
