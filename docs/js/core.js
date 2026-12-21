@@ -247,6 +247,14 @@ async function connect() {
     } catch (e1) { pipeFail('盤後chain', e1) }
   })();
   const marketP = loadMarket().then(() => { if (rendered) renderAll(); }).catch(() => {});
+  // 中繼與後端探測並行：防火牆擋住時後端探測要等逾時，中繼先到先顯示，不讓使用者盯著盤後舊值等
+  const relayP = (async () => {
+    try {
+      const rc = await fetchRelay();
+      if (!S.beOk && S.src !== 'live') { S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料'); renderFirst(); if (rendered) renderAll(); }
+      return true;
+    } catch (e3) { pipeFail('中繼資料', e3); return false; }
+  })();
   try {
     const c = await probeBackendChain();
     S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; if (c.demo) seedTrends(S.chain);
@@ -256,11 +264,14 @@ async function connect() {
     S.chainFail = (S.chainFail || 0) + 1;
     if (backendWanted()) { if (S.chainFail >= 1) pipeFail('後端chain', e); }
     else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
-    try {
-      const rc = await fetchRelay();
-      S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料');
-      renderFirst(); if (rendered) renderAll();
-    } catch (e3) { pipeFail('中繼資料', e3) }
+    if (!(await relayP) && S.src !== 'relay') {
+      // 首次中繼抓取失敗（瞬斷/快照剛好過舊）再試一次，不要一次失敗就整頁盤後
+      try {
+        const rc = await fetchRelay();
+        S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料');
+        renderFirst(); if (rendered) renderAll();
+      } catch (e3) { pipeFail('中繼資料', e3) }
+    }
     await eodP;
     if (S.src === 'relay') { /* 中繼已接手，不退回盤後/示範 */ }
     else if (!S.chain) {
@@ -297,6 +308,11 @@ function loop() {
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; if (c.demo) seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
+        }
+        // 盤後模式也要每60秒重試中繼：首次抓取失敗不能永遠停在盤後舊值（2026-12-22 使用者實測bug）
+        if (!S.beOk && Date.now() - (S.relayTryAt || 0) > 60000) {
+          S.relayTryAt = Date.now();
+          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料') } catch (e) { pipeFail('中繼資料', e) }
         }
         // 長開頁面：盤後 chain 每 10 分鐘重抓（有後端時由上面 15 秒探測更新，不重複抓檔）
         if (!S.beOk && Date.now() - (S.eodAt || 0) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); pipeOk('盤後chain') } catch (e) { pipeFail('盤後chain', e) } }
