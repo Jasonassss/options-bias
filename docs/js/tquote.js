@@ -70,7 +70,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     px: ['成交', '大字是最新一筆成交價，單位是「點」，台指選擇權 1 點 = 50 元。<ul><li>小字「買價 / 賣價 · 差」：現在有人願意出多少買、願意多少賣。</li><li>「差」越小越好成交；差很大代表冷門，下單容易吃虧。</li><li>「–」＝今天還沒有成交。</li><li>數字閃紅＝剛剛變貴，閃綠＝剛剛變便宜。</li></ul>'],
     k: ['履約價', '合約約定的指數價位，是整張 T 字的中線。<ul><li>左邊是買權（Call，賭漲）、右邊是賣權（Put，賭跌）。</li><li>黃框那一列最接近目前指數，叫「價平」，會跟著指數移動。</li><li>標 ±500 的線是距離價平 500 點的位置，方便框出主要交易區。</li></ul>'],
   };
-  function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tbl'); w.scrollTop = tr.offsetTop - w.clientHeight / 2 + tr.offsetHeight / 2 }
+  function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tqscroll') || $('tbl'); w.scrollTop += tr.getBoundingClientRect().top - w.getBoundingClientRect().top - w.clientHeight / 2 + tr.offsetHeight / 2 }
 
 
 
@@ -211,7 +211,7 @@ ${verdict}
       const rg = +S.cfg.range || 0;
       const rows = rg ? c.rows.filter(r => Math.abs(r.k - c.atm) <= rg * c.step) : c.rows;
       const maxOI = Math.max(0, ...rows.map(r => r.c.oi || 0));
-      const tblEl = $('tbl'), keepL = tblEl ? tblEl.scrollLeft : 0, keepT = tblEl ? tblEl.scrollTop : 0;
+      const tblEl = $('tqscroll') || $('tbl'), keepL = tblEl ? tblEl.scrollLeft : 0, keepT = tblEl ? tblEl.scrollTop : 0;
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
