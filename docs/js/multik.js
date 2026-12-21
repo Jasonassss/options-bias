@@ -8,7 +8,7 @@
   const REST = ['ftse', 'msci', 'tpex', 'dxy', 'usdtwd'];
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
-  let data = null, loading = false, liveQ = null;
+  let data = null, loading = false, liveQ = null, backendK = null;
   // 詳情頁狀態保持：即時重繪把 DOM 洗掉時靠這個補回，不會突然跳出來
   let detailKey = null;
   try { detailKey = sessionStorage.getItem('txo.multik.detail') || null } catch (e) {}
@@ -139,20 +139,34 @@
       else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
     if (cur) out.push(cur); return out;
   };
+  // 後端群益歷史K：日K與公開資料合併（同日以後端為準）、分K用1分鐘合成
+  const mergeBars = (a, b) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { if (x?.d) m.set(x.d, x) });
+    return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
+  const dailyOf = key => mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
+  const minuteOf = key => backendK?.items?.[key]?.minute?.bars || [];
+  const minuteErr = key => backendK?.items?.[key]?.minute?.error || '';
+  const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
+    for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
+      const tot = (+hm.slice(0, 2)) * 60 + (+hm.slice(3, 5)), bucket = Math.floor(tot / mins) * mins;
+      const kk = day + ' ' + String(Math.floor(bucket / 60)).padStart(2, '0') + ':' + String(bucket % 60).padStart(2, '0');
+      if (kk !== k) { if (cur) out.push(cur); k = kk; cur = { d: kk, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
+      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
+    if (cur) out.push(cur); return out; };
+  const barsForTf = (key, tf) => /^\d+$/.test(tf) ? groupMinute(minuteOf(key), tf) : groupBars(dailyOf(key), tf);
   const monthsOf = bars => new Set(bars.map(b => b.d.slice(0, 7))).size;
   const hasVol = bars => bars.filter(b => b.v > 0).length;
   // 每項可用性：{ok, need, have, unit, why}，逐項標需幾根目前幾根
   function avail(key, id) {
-    const c = cfg(key), daily = data.items[key]?.bars || [], tb = groupBars(daily, c.tf);
-    const unit = c.tf === 'W' ? '週K' : c.tf === 'M' ? '月K' : '日K';
+    const c = cfg(key), daily = dailyOf(key), tb = barsForTf(key, c.tf);
+    const unit = /^\d+$/.test(c.tf) ? c.tf + '分K' : c.tf === 'W' ? '週K' : c.tf === 'M' ? '月K' : '日K';
     if (/^ma\d+$/.test(id)) { const p = +id.slice(2); return { ok: tb.length >= p, need: p, have: tb.length, unit }; }
     const need = indOf(id)?.[2] ?? 20;
     if (id === 'ma43m') { const m = monthsOf(daily); return { ok: m >= 44, need: 44, have: m, unit: '個月', why: '43月線需43個已完成月份' }; }
     if (id === 'htf') return { ok: daily.length >= 100, need: 100, have: daily.length, unit: '日K', why: '週RSI需約20週' };
     if (id === 'vol' || id === 'vrvp' || id === 'cost') {
-      const hv = hasVol(daily);
-      if (hv < need) return { ok: false, need, have: hv, unit: '根有量日K', why: hv === 0 ? '此商品無成交量資料' : '有量根數不足' };
-      if (id !== 'cost') return { ok: true, need, have: hv, unit: '根有量日K' };
+      const hv = hasVol(tb);
+      if (hv < need) return { ok: false, need, have: hv, unit: '根有量' + unit, why: hv === 0 ? '此商品無成交量資料' : '有量根數不足' };
+      if (id !== 'cost') return { ok: true, need, have: hv, unit: '根有量' + unit };
     }
     return { ok: tb.length >= need, need, have: tb.length, unit };
   }
@@ -177,7 +191,7 @@
     return l === 0 ? 100 : 100 - 100 / (1 + (g / p) / (l / p)); };
 
   function analyze(key) {
-    const c = cfg(key), daily = data.items[key]?.bars || [], bars = groupBars(daily, c.tf);
+    const c = cfg(key), daily = dailyOf(key), bars = barsForTf(key, c.tf);
     const N = bars.length, closes = bars.map(b => b.c), last = closes[N - 1], dec = decOf(key);
     const F = v => fmt(v, dec), pct = v => (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
     const maCache = {}; const MA = p => maCache[p] || (maCache[p] = sma(closes, p));
@@ -358,13 +372,13 @@
         const t = .5 * (rsi(closes, 14) ?? 50) / 10 + .25 * (rsi(closes, 6) ?? 50) / 10 + .25 * Math.max(0, Math.min(1, pctB)) * 10;
         notes.push(`市場溫度計代理版 ${t.toFixed(2)}／10（${t < 2 ? '冰點、反彈觀察' : t > 8 ? '過熱、追價空間小' : t < 4 ? '偏冷' : t > 6 ? '偏熱' : '中性'}；原公式未公開、非原版）。`); } }
     if (c.on.vol) { if (!on('vol')) notes.push(`量價確認：${lackTxt(avail(key, 'vol'))}。`);
-      else { const vols = daily.map(b => b.v || 0), cur = vols[vols.length - 1];
+      else { const vols = bars.map(b => b.v || 0), cur = vols[vols.length - 1];
         const avg5 = vols.slice(-6, -1).reduce((s, v) => s + v, 0) / 5, ratio = avg5 ? cur / avg5 : null;
         subs.push({ volBars: bars.slice(-120), label: '成交量' });
         notes.push(`量價：最新量 ${fmt(cur, 0)}，量比（對前5根均量）${ratio?.toFixed(2)} 倍${ratio >= 1.5 ? '（明顯放量）' : ratio <= .6 ? '（量縮）' : ''}，配合漲跌看：量增價漲健康、量增價跌警戒。`); } }
     let vrvp = null;
     if (c.on.vrvp || c.on.resonance) {
-      if (avail(key, 'vrvp').ok) { const w = daily.slice(-180).filter(b => b.v > 0);
+      if (avail(key, 'vrvp').ok) { const w = bars.slice(-180).filter(b => b.v > 0);
         const lo = Math.min(...w.map(b => b.l)), hi = Math.max(...w.map(b => b.h)), bins = Array(24).fill(0);
         w.forEach(b => { const i = Math.min(23, Math.floor((b.c - lo) / Math.max(1e-9, hi - lo) * 24)); bins[i] += b.v; });
         const tot = bins.reduce((s, v) => s + v, 0), pocI = bins.indexOf(Math.max(...bins));
@@ -424,7 +438,7 @@
       else { const dirOf = tf => { const b = groupBars(daily, tf), cl = b.map(x => x.c), m20 = lastOf(sma(cl, 20)), m60 = lastOf(sma(cl, 60));
           const k = lastOf(kd(b)), m = macd(cl)[cl.length - 1];
           return `${tf === 'D' ? '日' : tf === 'W' ? '週' : '月'}線${m20 && cl[cl.length - 1] >= m20 ? '站上20均' : '在20均下'}${m60 ? (cl[cl.length - 1] >= m60 ? '、站上60均' : '、在60均下') : '、60均資料不足'}、KD ${k ? k.k.toFixed(0) : '—'}、MACD ${m.dif >= m.dea ? '多方' : '空方'}`; };
-        notes.push(`多週期判讀（分K只有台指期主圖有，此處日/週/月合成）：${dirOf('D')}；${dirOf('W')}；${dirOf('M')}。三週期同向才順勢、衝突時縮小部位等確認。`); } }
+        notes.push(`多週期判讀（日/週/月合成）：${dirOf('D')}；${dirOf('W')}；${dirOf('M')}。三週期同向才順勢、衝突時縮小部位等確認。`); } }
     return { bars, lines, hlines, zones, markers, vlines, notes, subs, fut: Math.min(fut, 40) };
   }
 
@@ -516,12 +530,11 @@
   }
 
   function taBar(key) {
-    const c = cfg(key), daily = data.items[key]?.bars || [];
+    const c = cfg(key), daily = dailyOf(key);
     const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
+    const mBars = minuteOf(key), mErr = minuteErr(key);
     const tfBtns = [['5', '5分'], ['15', '15分'], ['30', '30分'], ['60', '60分'], ['120', '120分'], ['180', '180分']]
-      .map(([v, t]) => key === 'tx'
-        ? `<button type="button" data-mk-txmain="1" title="台指期分K在主圖設定區">${t}（主圖）</button>`
-        : `<button type="button" class="lack" data-mk-nomin="1" title="此商品無分K資料">${t}<small>無分K資料</small></button>`).join('')
+      .map(([v, t]) => `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}${mBars.length ? '' : ' lack'}" title="${mBars.length ? '群益1分K合成' : (mErr || '後端分K載入中（需後端連上群益）')}">${t}${mBars.length ? '' : `<small>${mErr ? '抓不到' : '載入中'}</small>`}</button>`).join('')
       + [['D', '日K'], ['W', '週K'], ['M', '月K']].map(([v, t]) =>
         `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}">${t}</button>`).join('');
     const nBtns = [[60, '60根'], [120, '120根'], [240, '240根'], [0, '全部']].map(([v, t]) =>
@@ -533,8 +546,8 @@
       + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（與台指期主圖同一套）">
-<div class="multik-group"><span class="multik-gname">週期（分K只有台指期主圖有，其他商品日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
-<div class="multik-group"><span class="multik-gname">顯示根數（目前${c.tf === 'W' ? '週' : c.tf === 'M' ? '月' : '日'}K共 ${groupBars(daily, c.tf).length} 根、日K共 ${daily.length} 根）</span><div class="multik-ta">${nBtns}</div></div>
+<div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
+<div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
 <div class="multik-group"><span class="multik-gname">手動關鍵價位（逗號分隔，存本機；留空用自動支撐壓力）</span>
@@ -562,7 +575,7 @@ ${groups}
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<button type="button" class="multik-detail-btn" data-mk-open="${key}">點進去看詳情・全部指標 ▸</button>`
-      + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
+      + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
 
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
@@ -574,8 +587,8 @@ ${groups}
       + taBar(key)
       + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div>`
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
-      + (key === 'tx' ? '<p class="multik-sub">台指期分K（5–180分）與拖曳通道/改色在主圖設定區（回列表後下方「設定」）；此詳情頁與其他六項同一套全指標開關，日/週/月在此切換。</p>' : '')
-      + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
+      + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
+      + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
   function openDetail(key, scroll = true) {
     setDetailKey(key);
@@ -747,6 +760,18 @@ ${groups}
         else { loadFails++; setTimeout(load, Math.min(30000, 3000 * loadFails)); } }); // 失敗退避重試，不永久缺席
   }
 
+  let kPollN = 0;
+  async function pollKlines(api) {
+    try { const r = await fetch(api + '/api/klines', { cache: 'no-store' });
+      if (!r.ok) return; const j = await r.json();
+      const before = JSON.stringify(Object.fromEntries(Object.entries(backendK?.items || {}).map(([k, v]) => [k, [v.minute?.bars?.length, v.daily?.bars?.length, v.minute?.error]])));
+      backendK = j;
+      const after = JSON.stringify(Object.fromEntries(Object.entries(j.items || {}).map(([k, v]) => [k, [v.minute?.bars?.length, v.daily?.bars?.length, v.minute?.error]])));
+      if (before !== after && detailKey && data?.items[detailKey]) {
+        const box = document.getElementById('multik-detail');
+        if (box && !box.hidden) box.innerHTML = detailHtml(detailKey); }
+    } catch (e) {}
+  }
   async function pollLive() {
     let api = '';
     try { api = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
@@ -755,6 +780,7 @@ ${groups}
       if (!r.ok) return;
       liveQ = await r.json();
     } catch (e) { return; }
+    if (kPollN++ % 15 === 0) pollKlines(api);
     if (!data) return;
     for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'dxy', 'usdtwd']) {
       const bh = badge(key);

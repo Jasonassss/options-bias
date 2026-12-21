@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-overseas-fix"
+BACKEND_BUILD = "2026-12-21-all-klines"
 import json
 import os
 import re
@@ -342,6 +342,13 @@ def make_handler(backend):
                                            "電腦關機/後端沒開就不會響，手機推播目前做不到"})
             if path == "/api/indices":
                 return self._json(backend.indices())
+            if path == "/api/klines":
+                # 七項群益歷史K（分K1分鐘+日K）；抓不到的項目帶 error 原因
+                return self._json({"items": backend.store.kline_snapshot(),
+                                   "demo": backend.cfg.get("mode") == "mock",
+                                   "backend_status": dict(backend.store.status),
+                                   "updated": dt.datetime.now(TW).isoformat(
+                                       timespec="seconds")})
             if path == "/api/quote":
                 return self._json({"quotes": backend.store.snapshot(),
                                    "status": backend.store.status})
