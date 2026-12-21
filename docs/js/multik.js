@@ -42,9 +42,11 @@
 .multik-read{font-size:13px;line-height:1.6;margin:6px 0 2px}
 .multik-nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;padding:10px;border:1px solid var(--line,#4a3a3a);border-radius:12px;background:#1d1416}
 .multik-nav h2{grid-column:1/-1;margin:0;font-size:16px}
-.multik-nav button{min-height:48px;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 10px;text-align:left}
-.multik-nav button b{font-size:16px;white-space:nowrap}
-.multik-nav button small{display:block;font-size:11.5px;font-weight:600}
+.multik-nav button{min-height:56px;min-width:0;overflow:hidden;border-radius:8px;border:1px solid var(--line,#4a3a3a);background:#241a1c;color:var(--ink,#f2e9e9);font-size:14px;font-weight:700;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:7px 10px;text-align:left}
+.multik-nav button>span{min-width:0;max-width:100%;overflow-wrap:anywhere;line-height:1.35}
+.multik-nav button b{font-size:15px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.multik-nav button b span{font-size:13px}
+.multik-nav button small{display:inline;margin-left:6px;font-size:11.5px;font-weight:600;overflow-wrap:anywhere}
 .multik-nav-note{grid-column:1/-1;font-size:12.5px;color:var(--muted,#9a8f8f)}
 .multik-detail-btn,.multik-back-btn{width:100%;height:42px;border-radius:8px;border:1px solid #8a6d1f;background:#3a3216;color:var(--yel,#f5c518);font-size:14px;font-weight:700;margin:6px 0}
 .multik-back-btn{margin:10px 0 0}
@@ -561,7 +563,14 @@ ${groups}
     if (!q) return `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
     // 報價停滯（後端事件凍結）不要還標即時：2026-12-21 國內停在 11:01 卻顯示即時
-    if (q.stale || age > 90) return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${(q.updated || '').slice(11, 19)} 未更新</span>`;
+    if (q.stale || age > 90) { const t=(q.updated||'').slice(11,19);
+      const tp=new Date(new Date().toLocaleString('en-US',{timeZone:'Asia/Taipei'}));
+      const mins=tp.getHours()*60+tp.getMinutes(), dow=tp.getDay();
+      const domestic=['taiex','tpex','twvix'].includes(key);
+      const closed = dow===0||dow===6 || (domestic && (mins<535||mins>830))
+        || (key==='tx' && !((mins>=525&&mins<=825)||mins>=900||mins<=300));
+      if (closed) return `<span style="color:#c9b8b8;font-weight:800">○ 群益收盤 ${t}</span>`;
+      return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${t} 未更新</span>`; }
     if (key === 'twvix') return q.approx
       ? `<span style="color:#f5c518;font-weight:800">● 盤中自算近似 ${(q.updated || '').slice(11, 19)}（非官方）</span>`
       : `<span class="r" style="font-weight:800">● 群益即時 TAIWANVIX ${(q.updated || '').slice(11, 19)}</span>`;
@@ -587,7 +596,7 @@ ${groups}
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
   function detailHtml(key) {
     const it = data.items[key], p = priceHtml(key, it);
-    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 8 張圖）</button>`
+    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回指數清單（共 8 項）</button>`
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + taBar(key)
@@ -608,18 +617,18 @@ ${groups}
     }
     box.innerHTML = detailHtml(key);
     box.hidden = false;
-    for (const id of ['multik-nav', 'multik-grid']) {
+    for (const id of ['multik-nav']) {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     }
     if (scroll) box.scrollIntoView({ block: 'start' });
   }
-  window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav','multik-grid']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
+  window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
   function closeDetail() {
     setDetailKey(null);
     const box = document.getElementById('multik-detail');
     if (box) { box.hidden = true; box.innerHTML = ''; }
-    for (const id of ['multik-nav', 'multik-grid']) {
+    for (const id of ['multik-nav']) {
       const el = document.getElementById(id);
       if (el) el.hidden = false;
     }
@@ -648,9 +657,7 @@ ${groups}
         detail.querySelector('.multik-chart').insertAdjacentHTML('beforebegin', taBar(key));
         detail.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || [], true);
         const rd = detail.querySelector('.multik-read'); if (rd) rd.innerHTML = reading(key, data.items[key].bars || [], true); }
-      const list = document.getElementById('multik-' + key);
-      if (list) { list.querySelector('.multik-chart').innerHTML = chart(key, data.items[key].bars || []);
-        const rd = list.querySelector('.multik-read'); if (rd) rd.innerHTML = reading(key, data.items[key].bars || []); } };
+      };
     if (e.target.closest?.('[data-mk-nomin]')) return; // 無分K：按鈕小字已說明，不跳頁不假算
     if (e.target.closest?.('[data-mk-txmain]')) { closeDetail();
       setTimeout(() => document.getElementById('k-settings')?.scrollIntoView({ block: 'start' }), 50); return; }
@@ -702,16 +709,16 @@ ${groups}
         if (!document.getElementById('multik-nav')) { /* 先讓下面把清單建好再開詳情 */ }
         else { openDetail(detailKey, false); return; }
       } else {
-        for (const id of ['multik-nav', 'multik-grid']) {
+        for (const id of ['multik-nav']) {
           const el = document.getElementById(id); if (el) el.hidden = true;
         }
         return;
       }
     }
-    // 加權/台指期已在指數清單（點進詳情），上方不再重複顯示兩卡；主圖保留在下方
-    const grid0 = document.getElementById('multik-grid');
-    if (grid0 && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden
-      && !detailKey && (grid0.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+    // 清單已可點進詳情，下方不再重複放各指數卡片（台指期主圖保留在清單下方）
+    document.getElementById('multik-grid')?.remove();
+    if (document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden
+      && !detailKey && (document.getElementById('multik-nav').compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
     const existingNav = document.getElementById('multik-nav');
     if (existingNav) {
       const detailOpen = document.getElementById('multik-detail') && !document.getElementById('multik-detail').hidden;
@@ -735,19 +742,9 @@ ${groups}
       const pg = document.getElementById('pg');
       if (pg) pg.prepend(nav); else main.before(nav);
     }
-    // 不再放加權卡＋台指期主圖兩欄（清單已有，點進詳情）；其他五張在清單下方，
-    // 台指期主圖移到五張下方保留（分K/設定區功能不變）
-    if (!document.getElementById('multik-grid')) {
-      const grid = document.createElement('div');
-      grid.className = 'multik-grid';
-      grid.id = 'multik-grid';
-      grid.innerHTML = '<h2>其他指數與匯率 K 線（日K）</h2>'
-        + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
-      const nav = document.getElementById('multik-nav');
-      if (nav) nav.after(grid); else main.before(grid);
-    }
-    const grid = document.getElementById('multik-grid');
-    if (grid && !(grid.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) grid.after(main);
+    // 清單下方直接接台指期主圖（分K/設定區功能不變），不再重複各指數卡片
+    const navEl = document.getElementById('multik-nav');
+    if (navEl && !(navEl.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) navEl.after(main);
     if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
   }
 
