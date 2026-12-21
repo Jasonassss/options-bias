@@ -1562,6 +1562,83 @@ ${inp('yunoSup1', '支撐1', c.sup1)}${inp('yunoSup3', '支撐3', c.sup3)}${inp(
 每日記錄存本機 txo.t618log，08:35 驗證618到價後5/20日、背離還高還低是否在20日內補上、有效突破後延續率，⑦準確度已列代理待驗證。</p></section>`;
   }
 
+
+  // ---------- 聾五獨立標註卡（艾略特計數＋時間對稱＋過熱，獨立標註） ----------
+  // 作者計數：大浪/中浪/小浪 1-2-3、3-1-3-2-3-3（主觀數浪）；目標階梯
+  // 40,432／40,614／40,700；時間對稱中心 2026-12-15 09:45、114 根 60分K、
+  // 投影 2026-12-23 09:45。失效價作者未公開，本站判準：收破 38,400 前觸及
+  // 目標才算。只標註不畫覆線、不加開關、不改法人燈號、backend 不動。
+  const LONGWU_DEF = { t1: 40432, t2: 40614, t3: 40700, invalid: 38400,
+                       center: '2026-12-15 09:45', span: 114, proj: '2026-12-23 09:45' };
+  let longwuCfg = Object.assign({ ...LONGWU_DEF }, ld('txo.longwu.v1', {}));
+  function longwuSection() {
+    const bars = dailyBars(); if (!bars || bars.length < 60) return '';
+    const c = longwuCfg, L = bars[bars.length - 1];
+    const raw = cacheD.m5?.bars || [];
+    const b5 = barsStepFrom5m(raw, 5), b60 = bars60From5m(raw);
+    const last5 = b5[b5.length - 1];
+    const price = last5 ? last5.c : L.c;
+    const priceT = last5 ? last5.t + (last5.night ? ' 夜盤' : '') : L.t + ' 日K收盤';
+    const hiSince = Math.max(...bars.filter(b => b.t >= c.center.slice(0, 10)).map(b => b.h), price);
+    const targets = [['第1檔', c.t1], ['第2檔', c.t2], ['第3檔', c.t3]];
+    const touched = targets.map(([, t]) => hiSince >= t);
+    const invalidHit = L.c < c.invalid;
+    // 時間對稱：中心之後已走幾根 60分K（bars60From5m 合成，含夜盤）
+    const elapsed = b60.filter(b => b.t > c.center).length;
+    const remain = c.span - elapsed;
+    const lastT = b60.length ? b60[b60.length - 1].t : priceT;
+    const due = lastT >= c.proj;
+    // 過熱一行：60分KD＋日KD＋日RSI14
+    const kd60 = b60.length >= 9 ? kdSeries(b60)[b60.length - 1] : null;
+    const kdD = kdSeries(bars)[bars.length - 1];
+    const shu = shuTempSeries(bars).filter(Boolean);
+    const rsi14 = shu.length ? shu[shu.length - 1].r14 : null;
+    try {
+      const log = ld('txo.longwulog', []).filter(x => x.d !== L.t);
+      log.push({ d: L.t, close: L.c, price, targets: targets.map(([, t]) => t), touched,
+                 invalid: c.invalid, invalidHit, center: c.center, span: c.span, proj: c.proj,
+                 elapsed, remain, due, kd60: kd60 ? +kd60.k.toFixed(1) : null,
+                 kdDay: kdD ? +kdD.k.toFixed(1) : null, rsi14: rsi14 != null ? +rsi14.toFixed(1) : null });
+      sv('txo.longwulog', log.slice(-180));
+    } catch (e) {}
+    const tgtRow = ([label, t], i) => {
+      const d = t - price;
+      return `<tr><td>${label}</td><td class="num"><b>${n(t)}</b></td>
+<td class="num ${cls(d)}">${s(d)} 點（${s(d / price * 100, 2)}%）</td>
+<td>${price >= t ? '<b>現價已觸及</b>' : touched[i] ? '中心日後高點曾觸及、現價已回落' : '未觸及'}</td></tr>`;
+    };
+    const inp = (id, label, val, type = 'number') =>
+      `<label>${label}<input id="${id}" type="${type}" ${type === 'number' ? 'inputmode="numeric" step="1"' : ''} value="${val}"></label>`;
+    return `<section class="sec" id="longwu-ind"><h2>聾五計數・時間對稱（獨立標註）</h2>
+<h3>① 計數與目標階梯</h3>
+<p>作者計數：大浪／中浪／小浪 <b>1-2-3</b>、細部 <b>3-1-3-2-3-3</b>。<b>數浪是主觀判斷</b>，換一個人數法就不同；
+本卡只把作者價位寫死、隨現價自動判讀距離與觸及，<b>不代表本站認同計數</b>，不畫覆線、不改法人燈號。
+現價 <b class="num">${n(price)}</b>（${priceT}；日K收盤 ${n(L.c)}，${L.t}）。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>目標階梯</th><th>價位</th><th>距現價</th><th>觸及狀態</th></tr></thead>
+<tbody>${targets.map(tgtRow).join('')}</tbody></table></div>
+<p class="muted">注意：這組目標與 YUNO 小5目標 <b class="num">40,500–40,800</b> 重疊，兩位作者看到同一區間<b>非獨立證據</b>、不算兩份，
+只是同一個價位區被兩種數法指到。作者<b>失效價未公開</b>；本站判準寫死：日K收盤收破 <b class="num">${n(c.invalid)}</b> 之前觸及目標才算命中，
+先收破就判計數失效、不再追目標。${invalidHit ? `<b>目前日K收盤已收破 ${n(c.invalid)}，依本站判準計數失效。</b>` : `目前收盤還在 ${n(c.invalid)} 上方（緩衝 ${n(L.c - c.invalid)} 點）。`}
+價位可在下方表單調整（作者改口就改這裡，存這台裝置 txo.longwu.v1）。</p>
+<h3>② 時間對稱投影</h3>
+<p>中心 <b class="num">${c.center}</b>、跨度 <b class="num">${c.span}</b> 根 60分K、投影到期 <b class="num">${c.proj}</b>（皆可調）。
+用本站 5分K合成的 60分K（含夜盤）實數：中心之後已走 <b class="num">${elapsed}</b> 根、還剩 <b class="num">${remain}</b> 根
+（最新 60分K ${lastT}）。狀態：${due ? '<b>已到期</b>，等結算判準驗證' : '<b>未到期</b>，投影窗還沒到'}。</p>
+<p class="muted">結算判準寫死：<b>${c.proj.slice(0, 10)} 前後 1 日內出現局部低點、之後 3 日反彈 ≥2% 才算命中</b>；
+沒有低點、或反彈不到 2%，都判未命中，不事後放寬窗口。回測提醒：6日對稱翻轉命中率只有 45.4%、相關 -0.052，
+時間對稱歷史上幾乎沒有預測力（見⑦準確度），只當日曆提醒、不當進場訊號。</p>
+<h3>③ 過熱一行</h3>
+<p>60分KD K＝<b class="num">${kd60 ? n(kd60.k, 1) : '資料不足'}</b>／日KD K＝<b class="num">${kdD ? n(kdD.k, 1) : '—'}</b>／日RSI14＝<b class="num">${rsi14 != null ? n(rsi14, 1) : '—'}</b>。
+對照作者說的「約93」：核對屬實的是 60分K KD（當時 94.8），日RSI14 當時僅 76、沒那麼熱，兩者不要混為一談。
+過熱只提醒不追高——⑦準確度回測：KD&gt;90 後 20 日平均 <b class="r">+2.72%</b> 續漲，<b>過熱不是賣訊</b>，拿來做空不合格。</p>
+<form class="form" id="longwuForm"><div class="g3">
+${inp('lwT1', '目標第1檔', c.t1)}${inp('lwT2', '目標第2檔', c.t2)}${inp('lwT3', '目標第3檔', c.t3)}
+${inp('lwInvalid', '本站失效判準（收破）', c.invalid)}${inp('lwSpan', '時間對稱跨度（60分K根數）', c.span)}
+${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp('lwProj', '投影到期（YYYY-MM-DD HH:MM）', c.proj, 'text')}
+</div><div class="seg"><button type="submit" class="pri">套用</button><button type="button" id="longwuReset">回復作者原值</button>
+<span class="muted">作者改計數/價位/中心就改這裡；設定存這台裝置。每日記錄存本機 txo.longwulog，08:35 驗證目標觸及順序與時間對稱結算，⑦準確度已列待驗證。</span></div></form></section>`;
+  }
+
   // ---------- 上升／下降通道（可動態調整） ----------
   // 自動通道算法（只是初始值，之後可拖曳微調）：下降取最近 90 根、上升取最近 45 根日 K，
   // 方向先看前後段平均收盤（auto），上升通道用前後半段各一個波段低點連基準線、
@@ -2724,6 +2801,7 @@ ${chenSection()}
 ${shuSection()}
 ${yunoSection()}
 ${trader618Section()}
+${longwuSection()}
 ${channelSection(ind)}
 ${adamSection(ind)}
 ${elliottSection(ind)}
@@ -2965,6 +3043,15 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
         sup1: num('#yunoSup1', YUNO_DEF.sup1), sup3: num('#yunoSup3', YUNO_DEF.sup3), res1: num('#yunoRes1', YUNO_DEF.res1) };
       sv('txo.yuno.v1', yunoCfg); render(el); };
     el.querySelector('#yunoReset')?.addEventListener('click', () => { yunoCfg = { ...YUNO_DEF }; sv('txo.yuno.v1', yunoCfg); render(el) });
+    const lwf = el.querySelector('#longwuForm');
+    if (lwf) lwf.onsubmit = e => { e.preventDefault();
+      const num = (id, d) => { const v = Math.round(+el.querySelector(id).value); return v > 0 ? v : d; };
+      const dt = (id, d) => { const v = el.querySelector(id).value.trim(); return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(v) ? v : d; };
+      longwuCfg = { t1: num('#lwT1', LONGWU_DEF.t1), t2: num('#lwT2', LONGWU_DEF.t2), t3: num('#lwT3', LONGWU_DEF.t3),
+        invalid: num('#lwInvalid', LONGWU_DEF.invalid), span: num('#lwSpan', LONGWU_DEF.span),
+        center: dt('#lwCenter', LONGWU_DEF.center), proj: dt('#lwProj', LONGWU_DEF.proj) };
+      sv('txo.longwu.v1', longwuCfg); render(el); };
+    el.querySelector('#longwuReset')?.addEventListener('click', () => { longwuCfg = { ...LONGWU_DEF }; sv('txo.longwu.v1', longwuCfg); render(el) });
     const cbf = el.querySelector('#cbForm');
     if (cbf) cbf.onsubmit = e => { e.preventDefault();
       cbCfg = { avg: cleanPrice(el.querySelector('#cbAvg').value), below: cleanPrice(el.querySelector('#cbBelow').value), date: el.querySelector('#cbDate').value };
@@ -3375,7 +3462,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
