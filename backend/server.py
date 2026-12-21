@@ -22,9 +22,65 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-accesslog-connfix"
+BACKEND_BUILD = "2026-12-22-relay-snapshot"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
+FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
+
+
+def _firewall_diag_thread(port):
+    """啟動後背景查 Windows 防火牆是否擋住手機經 Tailscale 連入，並嘗試加允許規則。
+    結果寫 FIREWALL_DIAG 進 diag.json。加規則需要系統管理員權限，失敗就記錄原因，
+    不影響後端服務。只允許 Tailscale 網段 100.64.0.0/10 連 8765，不開區網。"""
+    import subprocess
+    import threading
+
+    def run(cmd, timeout=25):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               timeout=timeout, errors="replace")
+            return {"rc": r.returncode,
+                    "out": (r.stdout or "")[-1500:],
+                    "err": (r.stderr or "")[-500:]}
+        except Exception as e:  # noqa: BLE001
+            return {"rc": -1, "out": "", "err": str(e)}
+
+    def work():
+        if os.name != "nt":
+            FIREWALL_DIAG["skipped"] = "not windows"
+            return
+        FIREWALL_DIAG["python_exe"] = sys.executable
+        # 嘗試加允許規則（已存在會報錯，屬正常；沒管理員權限也會報錯，記錄下來）
+        FIREWALL_DIAG["add_rule"] = run([
+            "netsh", "advfirewall", "firewall", "add", "rule",
+            "name=options-bias-backend-8765", "dir=in", "action=allow",
+            "protocol=TCP", f"localport={port}",
+            "remoteip=100.64.0.0/10", "profile=any"])
+        FIREWALL_DIAG["show_rule"] = run([
+            "netsh", "advfirewall", "firewall", "show", "rule",
+            "name=options-bias-backend-8765"])
+        # 防火牆設定檔狀態 + Tailscale 網卡的網路類別（Public 會擋入站）
+        FIREWALL_DIAG["profiles"] = run([
+            "powershell", "-NoProfile", "-Command",
+            "Get-NetFirewallProfile | Select-Object Name,Enabled,DefaultInboundAction | Format-List | Out-String"])
+        FIREWALL_DIAG["net_profiles"] = run([
+            "powershell", "-NoProfile", "-Command",
+            "Get-NetConnectionProfile | Select-Object Name,InterfaceAlias,NetworkCategory | Format-List | Out-String"])
+        # 有沒有針對 python.exe 的封鎖規則
+        FIREWALL_DIAG["python_rules"] = run([
+            "powershell", "-NoProfile", "-Command",
+            "Get-NetFirewallApplicationFilter | Where-Object {$_.Program -like '*python*'} | "
+            "ForEach-Object { $r=$_ | Get-NetFirewallRule; $r.DisplayName+' '+$r.Direction+' '+$r.Action+' '+$r.Enabled+' '+$_.Program } | Out-String"], timeout=40)
+        # Tailscale 本機狀態（PC 端看得到手機在不在線）
+        _ts = os.path.join(os.environ.get("ProgramFiles", "C:" + os.sep + "Program Files"), "Tailscale", "tailscale.exe")
+        for exe in (_ts, "tailscale"):
+            r = run([exe, "status"], timeout=15)
+            FIREWALL_DIAG["tailscale_status"] = r
+            if r["rc"] == 0:
+                break
+        FIREWALL_DIAG["checked_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+
+    threading.Thread(target=work, daemon=True).start()
 # 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
 # heatmap() 強制併入這些代碼抓即時價，掉出族群 top20 也不消失。
 WATCH_CODES = ("2330", "2317", "2454", "2308", "2412")
@@ -138,7 +194,44 @@ class Backend:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         self._start_chip_alert_thread()
         self._start_diag_dump_thread()
+        self._start_relay_thread()
         self._start_twvix_thread()
+
+
+    def _start_relay_thread(self):
+        """每 10 秒把 chain+indices+自選 watch 寫到 backend/data/relay.json（不含帳戶/持倉）。
+        手機被防火牆擋連不上後端時，Muse 定期經 device 通道把這檔同步到網站 data/relay.json，
+        前端自動改讀中繼資料並標延遲；防火牆規則完成後前端自動切回真即時。"""
+        import threading
+        import time as _time
+
+        def loop():
+            path = os.path.join(HERE, "data", "relay.json")
+            watch, watch_at = [], 0
+            while True:
+                try:
+                    if _time.time() - watch_at > 60:
+                        watch_at = _time.time()
+                        try:
+                            hm = self.heatmap()
+                            if isinstance(hm, dict) and hm.get("watch"):
+                                watch = hm["watch"]
+                        except Exception:  # noqa: BLE001
+                            pass
+                    payload = {"relay_at": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                               "build": BACKEND_BUILD,
+                               "chain": self.chain(), "indices": self.indices(),
+                               "watch": watch}
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    tmp = path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(payload, f, ensure_ascii=False, default=str)
+                    os.replace(tmp, path)
+                except Exception:  # noqa: BLE001
+                    pass
+                _time.sleep(10)
+
+        threading.Thread(target=loop, daemon=True, name="relay-snapshot").start()
 
     def _start_diag_dump_thread(self):
         """每 10 秒把七項指數狀態＋diag 寫到 backend/data/diag.json，
@@ -158,6 +251,7 @@ class Backend:
                                "cors_origins": self.cfg.get("cors_origins"),
                                "token_required": bool(self.cfg.get("token")),
                                "access_log": list(self.access_log[-30:]),
+                               "firewall": dict(FIREWALL_DIAG),
                                "indices": self.indices(),
                                "twvix_mis_status": self.twvix_mis_status,
                                "twvix_minute_bars": len(self.twvix_minute.get("bars", [])),
@@ -858,6 +952,7 @@ def main():
                     print(f"[補綁成功] http://{host}:{cfg['port']} 已開始服務")
         _th.Thread(target=_rebind, daemon=True).start()
     backend.start_adapter()
+    _firewall_diag_thread(cfg["port"])
     urls = [f"http://{srv.server_address[0]}:{cfg['port']}" for srv in servers]
     print(f"後端啟動：{'、'.join(urls)}  mode={cfg['mode']} "
           f"build={BACKEND_BUILD} pid={os.getpid()}")

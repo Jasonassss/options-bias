@@ -817,6 +817,7 @@ ${groups}
   const badge = key => { const sess = sessionOf(key);
     if (isWatch(key)) {
       const w = watchLive?.[key];
+      if (w?.relay && sess.open) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${w.relayAt || ''}（延遲約${w.relayDelayMin || '?'}分鐘）</span>`;
       if (w && sess.open) return `<span class="r" style="font-weight:800">● 證交所即時 ${watchLiveAt ? new Date(watchLiveAt).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : ''}</span>`;
       if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
       return `<span style="color:#f5c518;font-weight:800">○ 即時價載入中（後端連上自動切即時）</span>`;
@@ -824,6 +825,7 @@ ${groups}
     const q = liveOf(key);
     if (!q) return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`
       : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
+    if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
     const qtime = q.updated ? new Date(q.updated).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : '';
     // 報價停滯（後端事件凍結）不要還標即時：2026-12-21 國內停在 11:01 卻顯示即時
@@ -1167,9 +1169,23 @@ ${groups}
     try { api = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
     try {
       const r = await fetch(api + '/api/indices', { cache: 'no-store' });
-      if (!r.ok) return;
+      if (!r.ok) throw new Error('indices ' + r.status);
       liveQ = await r.json();
-    } catch (e) { return; }
+    } catch (e) {
+      // 後端連不上（防火牆擋）：改讀 core.js 抓到的中繼快照，標中繼+延遲，不假裝即時
+      const relay = window.__relay;
+      if (!relay?.indices?.items) return;
+      const delayMin = Math.max(1, Math.round((Date.now() - Date.parse(relay.at)) / 60000));
+      const items = {};
+      for (const [k, v] of Object.entries(relay.indices.items)) items[k] = { ...v, relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin };
+      liveQ = { items, relay: true };
+      if (relay.watch?.length) {
+        const out = {};
+        for (const row of relay.watch) { const w = WATCH.find(x => x[1] === row[0]);
+          if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7], relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin }; }
+        if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.parse(relay.at); }
+      }
+    }
     if (kPollN % 10 === 0) pollWatch(api);
     if (kPollN++ % 15 === 0) pollKlines(api);
     const sessEl = document.getElementById('multik-session');
