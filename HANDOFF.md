@@ -93,3 +93,4 @@
 - 2026-12-21 真機驗證：群益台股VIX代碼是 TAIWANVIX（11候選中唯一有效，其餘10個驗不過），14:10實讀36.73、昨收37.52，訂閱128檔、頂欄無驗證不過。盤中即時走群益TAIWANVIX，分K盤中累積改用此價（MIS為備援）。multik.js v15。
 - 2026-12-21 Muse 聊天控制後端通道（使用者同意，週一收盤後）：telegram_control.py 新增 FlagChannel 檔案旗標（data/muse_control_request.json→執行→data/muse_control_result.json，同id只執行一次、只接受 start/stop/restart/status/diagnose），Bot 啟動時開背景執行緒每2秒輪詢，Telegram 按鈕保留備援，兩通道共用 BackendControl 鎖。VERSION=2026-12-21-muse-chat-control，26測試通過。需同步 telegram_control.py 到使用者電腦並重開 Telegram 控制視窗一次，之後 Muse 聊天說啟動/停止/重開/查狀態即可。燈號未動。
 - 2026-12-21 Muse 移除K線頁清單下方重複卡片（使用者要求）：指數清單8項點進詳情即可，下方不再顯示富台/摩台/櫃買/VIX/美元指數/美元台幣卡片，台指期主圖保留清單下方；清單卡片改直式排版修文字溢出；收盤後徽章改標「群益收盤 HH:MM:SS」不再誤標停滯（盤中停滯警告保留）。multik.js v16。燈號未動、backend無改不需重開後端。
+- 2026-12-21 Muse 移除下方台指期主圖＋拉條縮放進全部詳情（使用者要求）：K線頁清單下方台指期主圖移除（與清單台指期詳情重複，判讀卡/設定保留）；原主圖「往前看」拉條＋新增「拉條縮放」（20根～全部，顯示根數即時）加進清單8項詳情圖下方，含回到最新，每項獨立存 off/n，副圖/量/圖例對齊縮放視窗；富台/櫃買公開日K短、靠群益後端日K合併後拉條自動出現，根數<21明標累積中。multik.js v18／kchart.js v38，燈號未動、backend無改不需重開後端。
