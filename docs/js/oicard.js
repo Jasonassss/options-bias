@@ -87,7 +87,19 @@
   }
 
   function drawCard(d) {
-    const W = 1080, rowH = 30, top = 430, H = top + d.rows.length * rowH + 760;
+    const W = 1080, rowH = 30, top = 430;
+    // 先量測判讀＋頁尾換行行數再定 canvas 高度（2026-12-22 修下方文字溢出壓頁尾）
+    const fy = top + d.rows.length * rowH + 46;
+    const meas = document.createElement('canvas').getContext('2d');
+    meas.font = '400 28px "Noto Sans TC",sans-serif';
+    const verdictLines = wrapLines(meas, '白話判讀：' + verdict(d), W - 96);
+    meas.font = '400 23px "Noto Sans TC",sans-serif';
+    const dateTxt0 = d.c.data_date || (d.c.updated || '').slice(0, 10) || '日期未標';
+    const footLines = [
+      ...wrapLines(meas, '做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。牆準度待驗證（⑦準確度），不進燈號、非買賣建議。', W - 96),
+      ...wrapLines(meas, '來源：' + (d.c.source || '期交所盤後資料') + '；更新 ' + (d.c.updated || dateTxt0) + '；與 T 字表同源。', W - 96)];
+    const footY = fy + (verdictLines.length - 1) * 38 + 56;
+    const H = footY + (footLines.length - 1) * 34 + 42;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
     const x = cv.getContext('2d');
     x.fillStyle = '#171214'; x.fillRect(0, 0, W, H);
@@ -131,22 +143,20 @@
       x.textAlign = 'left';
       if (!d.thin && ((d.wallC && r.k === d.wallC.k) || (d.wallP && r.k === d.wallP.k))) { x.strokeStyle = d.wallC && r.k === d.wallC.k ? '#ff8a3d' : '#4be38f'; x.lineWidth = 3; x.strokeRect(24, y + 2, W - 48, rowH - 4); }
     });
-    const fy = top + d.rows.length * rowH + 46;
     x.font = '400 28px "Noto Sans TC",sans-serif'; x.fillStyle = '#f0e7e4';
-    wrap(x, '白話判讀：' + verdict(d), 48, fy, W - 96, 38);
+    verdictLines.forEach((line, i) => x.fillText(line, 48, fy + i * 38));
     x.font = '400 23px "Noto Sans TC",sans-serif'; x.fillStyle = '#c9bab6';
-    x.fillText('做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。牆準度待驗證（⑦準確度），不進燈號、非買賣建議。', 48, H - 88);
-    x.fillText('來源：' + (d.c.source || '期交所盤後資料') + '；更新 ' + (d.c.updated || dateTxt) + '；與 T 字表同源。', 48, H - 44);
+    footLines.forEach((line, i) => x.fillText(line, 48, footY + i * 34));
     return cv;
   }
-  function wrap(x, text, px, py, maxW, lh) {
-    let line = '', y = py;
+  function wrapLines(x, text, maxW) {
+    const lines = []; let line = '';
     for (const ch of text) {
-      if (x.measureText(line + ch).width > maxW) { x.fillText(line, px, y); y += lh; line = ch; }
+      if (line && x.measureText(line + ch).width > maxW) { lines.push(line); line = ch; }
       else line += ch;
     }
-    if (line) x.fillText(line, px, y);
-    return y;
+    if (line) lines.push(line);
+    return lines;
   }
 
   async function exportCard() {

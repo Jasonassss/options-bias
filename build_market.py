@@ -829,11 +829,8 @@ def oi_card_svg(c, m, out):
     fmt = lambda v: "–" if v is None else f"{round(v):,}"
     sgn = lambda v: "–" if v is None else ("+" if v > 0 else "") + fmt(v)
     W, row_h, top = 1080, 30, 430
-    H = top + len(rows) * row_h + 780
     max_oi = max([1] + [max((r.get("c") or {}).get("oi") or 0, (r.get("p") or {}).get("oi") or 0) for r in rows])
-    e = []
-    e.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Noto Sans TC,sans-serif">')
-    e.append(f'<rect width="{W}" height="{H}" fill="#171214"/>')
+    e = []  # svg 開頭與背景等圖高算完（判讀換行行數）再 insert 到最前面
     t = lambda x, y, s, size=29, fill="#f0e7e4", weight=400, anchor="start": e.append(
         f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" text-anchor="{anchor}">{_h.escape(str(s))}</text>')
     date_txt = c.get("data_date") or (c.get("updated") or "")[:10]
@@ -913,13 +910,22 @@ def oi_card_svg(c, m, out):
     verdict += ("解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；Call牆=上方Call最多處常當壓力、"
                 "Put牆=下方Put最多處常當支撐，但牆只是部位堆積區、不知道買賣方，不保證撐壓、準度待驗證。"
                 "PCR低=偏樂觀、高=避險濃；正價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。")
-    # 手機放大看得清：28px、每行約34字自動換行不溢出
+    # 手機放大看得清：28px、每行約34字自動換行；行距只算一次，
+    # 圖高依判讀＋頁尾實際換行行數動態計算（2026-12-22 修下方文字被切/壓頁尾）
     txt = "白話判讀：" + verdict
-    for i in range(0, len(txt), 34):
-        t(48, fy + (i // 34) * 40, txt[i:i + 34], 28)
-        fy += 40
-    t(48, H - 88, "做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。", 23, "#c9bab6")
-    t(48, H - 44, f"來源：{c.get('source','期交所盤後資料')}；更新 {c.get('updated', date_txt)}；與 T 字表同源。", 23, "#c9bab6")
+    lines = [txt[i:i + 34] for i in range(0, len(txt), 34)]
+    foot = ["做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。",
+            f"來源：{c.get('source','期交所盤後資料')}；更新 {c.get('updated', date_txt)}；與 T 字表同源。"]
+    foot_lines = [s[i:i + 42] for s in foot for i in range(0, len(s), 42)]
+    last_y = fy + (len(lines) - 1) * 40
+    foot_y = last_y + 58
+    H = foot_y + (len(foot_lines) - 1) * 34 + 40
+    e.insert(0, f'<rect width="{W}" height="{H}" fill="#171214"/>')
+    e.insert(0, f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Noto Sans TC,sans-serif">')
+    for i, line in enumerate(lines):
+        t(48, fy + i * 40, line, 28)
+    for i, line in enumerate(foot_lines):
+        t(48, foot_y + i * 34, line, 23, "#c9bab6")
     e.append("</svg>")
     fn = os.path.join(out, "oi-card.svg")
     txt = "\n".join(e)
