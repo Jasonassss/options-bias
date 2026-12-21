@@ -292,8 +292,15 @@ def _get_events(client, obj, sink, sk, label, diag):
 class CapitalAdapter:
     """Windows + SKCOM 真連線。Linux/macOS 直接回報 unavailable，不假裝連上。"""
 
+    # OnConnection nKind：3002=行情斷線、3021=網路斷線（群益元件說明），收到就自動重連
+    LOST_KINDS = (3002, 3021)
+
     def __init__(self, store, cfg, codes):
-        self.store, self.cfg, self.codes = store, cfg, codes
+        # codes 可以是清單，或回傳清單的函式：函式版每分鐘重讀一次，
+        # 週選/月選結算換約（chain.json 換到下一期）時自動改訂新合約，不用重開後端。
+        self.store, self.cfg = store, cfg
+        self.codes_fn = codes if callable(codes) else (lambda c=list(codes): c)
+        self.codes = list(self.codes_fn())
 
     def start(self):
         if platform.system() != "Windows":
@@ -337,6 +344,7 @@ class CapitalAdapter:
             return
 
         ready = threading.Event()
+        lost = threading.Event()
 
         # 事件 sink 用一般 class（capfutures 2.13.59 實測範例寫法）；
         # 重點是 sink 與 GetEvents 連線物件都要存變數保活，否則被 GC
@@ -354,6 +362,11 @@ class CapitalAdapter:
                     diag["ready_3003"] = True
                     ready.set()
                     store.set_status(state="connected", detail="行情連線就緒（3003）")
+                elif kind in CapitalAdapter.LOST_KINDS:
+                    diag["last_disconnect"] = [kind, code,
+                                               dt.datetime.now(TW).isoformat(timespec="seconds")]
+                    ready.clear()
+                    lost.set()
 
             def OnNotifyQuoteLONG(self, market_no, index):
                 try:
@@ -411,19 +424,70 @@ class CapitalAdapter:
             if not ready.is_set():
                 store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
                 return
-            valid, invalid = [], []
-            for code in codes:
+            def subscribe(code_list, note=""):
+                """驗代碼後訂閱；頁碼每次都從 1 開始，重訂時覆蓋舊頁。"""
+                valid, invalid = [], []
+                for code in code_list:
+                    try:
+                        _s, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByNoLONG", code)
+                        (valid if rc == 0 else invalid).append(code)
+                    except Exception:  # noqa: BLE001
+                        invalid.append(code)
+                page = 1
+                for i in range(0, len(valid), 100):  # 快照層一次最多 100 檔
+                    quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + 100]))
+                    page += 1
+                store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
+                                 detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else "")
+                                 + note)
+                return valid
+
+            subscribe(codes)
+            reconnect = {"attempts": 0, "next_at": 0.0}
+
+            def try_reconnect():
+                """斷線後重新進入行情監控並重訂閱；失敗就退避重試（15 秒起、最多 5 分鐘）。"""
+                n = reconnect["attempts"] + 1
+                store.set_status(state="reconnecting", detail=f"行情斷線，自動重連中（第 {n} 次）")
                 try:
-                    _s, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByNoLONG", code)
-                    (valid if rc == 0 else invalid).append(code)
+                    quote.SKQuoteLib_LeaveMonitor()
                 except Exception:  # noqa: BLE001
-                    invalid.append(code)
-            page = 1
-            for i in range(0, len(valid), 100):  # 快照層一次最多 100 檔
-                quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + 100]))
-                page += 1
-            store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
-                             detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else ""))
+                    pass
+                t_end = time.time() + 1
+                while time.time() < t_end:
+                    pump(); time.sleep(0.05)
+                lost.clear(); ready.clear()
+                try:
+                    quote.SKQuoteLib_EnterMonitorLONG()
+                except Exception as e:  # noqa: BLE001
+                    diag["reconnect_error"] = str(e)[:200]
+                t_end = time.time() + 30
+                while not ready.is_set() and time.time() < t_end:
+                    pump(); time.sleep(0.05)
+                if ready.is_set() and not lost.is_set():
+                    reconnect["attempts"] = 0
+                    diag["last_reconnect_ok"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                    subscribe(self.codes, note="（斷線後已自動重連）")
+                    return
+                lost.set()
+                reconnect["attempts"] = n
+                wait = min(300, 15 * 2 ** (n - 1))
+                reconnect["next_at"] = time.time() + wait
+                store.set_status(state="reconnecting",
+                                 detail=f"行情斷線，第 {n} 次重連沒成功，{wait} 秒後再試")
+
+            def refresh_codes():
+                """換約檢查：chain.json 換到下一期就改訂新合約。"""
+                try:
+                    new = list(self.codes_fn())
+                except Exception as e:  # noqa: BLE001
+                    diag["codes_refresh_error"] = str(e)[:200]
+                    return
+                if new and set(new) != set(self.codes):
+                    self.codes = new
+                    diag["codes_refreshed_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                    if ready.is_set() and not lost.is_set():
+                        subscribe(new, note="（已換到新一期合約）")
 
             # ---- 帳戶只讀查詢（權益/保證金/部位）：絕不呼叫任何下單函式 ----
             # 官方順序：Initialize → ReadCertByID → GetUserAccount（OnAccount）
@@ -552,8 +616,16 @@ class CapitalAdapter:
                 account_query()
             refresh_sec = max(15, int(self.cfg.get("account_refresh_sec") or 30))
             next_acct = time.time() + refresh_sec
+            next_codes = time.time() + 60
             while True:  # COM 事件泵（reply_conn/quote_conn 保活中）
                 pump()
+                now = time.time()
+                if lost.is_set() and now >= reconnect["next_at"]:
+                    try_reconnect()
+                    continue
+                if now >= next_codes:
+                    refresh_codes()
+                    next_codes = time.time() + 60
                 if acct_ok and time.time() >= next_acct:
                     account_query()
                     next_acct = time.time() + refresh_sec
@@ -567,7 +639,9 @@ def _stock_to_quote(stock):
     g = lambda *names: next((getattr(stock, n) for n in names if hasattr(stock, n)), None)
     dec = g("sDecimal") or 0
     div = 10 ** int(dec)
-    px = lambda *names: (lambda v: None if v is None else v / div)(g(*names))
+    # 群益對當天還沒成交（或沒有委買/委賣）的欄位回 0；0 不是價格，
+    # 當成「沒有報價」，否則 T 字會顯示 0 元、漲跌 -100%，價差警示也會誤響。
+    px = lambda *names: (lambda v: None if v is None or v <= 0 else v / div)(g(*names))
     code = g("bstrStockNo", "StockNo", "caStockNo")
     if not code:
         return None
