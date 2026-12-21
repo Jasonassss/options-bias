@@ -278,7 +278,31 @@
       const c = document.getElementById('uchg')?.textContent?.trim();
       if (u) txp.innerHTML = u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : ''); }
     if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
-      && document.getElementById('multik-nav')) return;
+      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden) return;
+    const existingNav = document.getElementById('multik-nav');
+    if (existingNav) {
+      const detailOpen = document.getElementById('multik-detail') && !document.getElementById('multik-detail').hidden;
+      if (!detailOpen) existingNav.hidden = false;
+      const pg = document.getElementById('pg');
+      if (pg && existingNav.parentElement === pg && pg.firstElementChild !== existingNav) pg.prepend(existingNav);
+    }
+    // 七張圖快速跳轉列：上方兩張（加權/台指期）+ 下方五張，一眼看到全部都在
+    if (!document.getElementById('multik-nav')) {
+      const nav = document.createElement('div');
+      nav.className = 'multik-nav';
+      nav.id = 'multik-nav';
+      const row = (key, label, id) => { const it = data.items[key];
+        const dec = decOf(key), cls = it?.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
+        const pct = it?.pct == null ? '' : `<small class="${cls}">${it.pct >= 0 ? '+' : ''}${it.pct}%</small>`;
+        return `<button type="button" data-mk-jump="${id}"><span>${label} ▸</span><b class="${cls}">${it ? fmt(it.last, dec) : '—'}${pct}</b></button>`; };
+      nav.innerHTML = '<h2>指數清單（共 7 項）</h2>'
+        + row('taiex', '加權指數', 'multik-taiex')
+        + `<button type="button" data-mk-jump="kchart-main"><span>台指期 ▸</span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
+        + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
+        + '<span class="multik-nav-note">點任一項進詳情頁看大圖、開關技術分析（均線／布林／KD／MACD）</span>';
+      const pg = document.getElementById('pg');
+      if (pg) pg.prepend(nav); else main.before(nav);
+    }
     // 最上方兩欄：左加權指數、右台指期主圖
     if (main.parentElement?.id !== 'multik-top' && data.items.taiex) {
       const top = document.createElement('div');
@@ -295,22 +319,6 @@
       grid.innerHTML = '<h2>其他指數與匯率 K 線（日K）</h2>'
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
       (document.getElementById('multik-top') || main).after(grid);
-    }
-    // 七張圖快速跳轉列：上方兩張（加權/台指期）+ 下方五張，一眼看到全部都在
-    if (!document.getElementById('multik-nav')) {
-      const nav = document.createElement('div');
-      nav.className = 'multik-nav';
-      nav.id = 'multik-nav';
-      const row = (key, label, id) => { const it = data.items[key];
-        const dec = decOf(key), cls = it?.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
-        const pct = it?.pct == null ? '' : `<small class="${cls}">${it.pct >= 0 ? '+' : ''}${it.pct}%</small>`;
-        return `<button type="button" data-mk-jump="${id}"><span>${label} ▸</span><b class="${cls}">${it ? fmt(it.last, dec) : '—'}${pct}</b></button>`; };
-      nav.innerHTML = '<h2>指數清單（共 7 項）</h2>'
-        + row('taiex', '加權指數', 'multik-taiex')
-        + `<button type="button" data-mk-jump="kchart-main"><span>台指期 ▸</span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
-        + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
-        + '<span class="multik-nav-note">點任一項進詳情頁看大圖、開關技術分析（均線／布林／KD／MACD）</span>';
-      (document.getElementById('multik-top') || main).before(nav);
     }
   }
 
@@ -329,5 +337,6 @@
     requestAnimationFrame(() => { queued = false; inject(); });
   });
   obs.observe(document.body, { childList: true, subtree: true });
+  setInterval(inject, 1000);
   inject();
 })();
