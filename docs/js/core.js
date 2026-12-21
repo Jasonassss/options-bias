@@ -208,7 +208,7 @@ function loop() {
     loop();
   }, Math.max(500, +S.cfg.ms || 1500));
 }
-setInterval(() => { if (!document.hidden && S.market?.live) loadMarket() }, 5 * 60 * 1000);
+setInterval(() => { if (!document.hidden) loadMarket() }, 60 * 1000); // 每分鐘重抓market（即時/盤後都更新，CB等盤後欄位跟著換日）
 
 /* ---------- 盤中警示：即時價穿越關鍵位（聲音＋畫面，同觸發不重複轟炸） ----------
    價位：動態關鍵價（通道中線，隨行情更新，不寫死）、自動關鍵價位最近壓力/支撐、通道上下軌、
