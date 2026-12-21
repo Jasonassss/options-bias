@@ -24,7 +24,6 @@
     const hist = (cb?.history || []).slice(-30).reverse();
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
     el.innerHTML = `<section class="sec"><h2>⑨ CB可轉債專頁（鄭詩翰CB策略）</h2>
-<p class="muted">這頁專門只放CB與鄭詩翰策略；指數清單只在②K線頁，這頁不放。</p>
 <div class="kpis">
 <div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
 <div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(1) ?? '–'}</b><small>一半CB在這之下</small></div>
