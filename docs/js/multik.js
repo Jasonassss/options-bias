@@ -8,8 +8,13 @@
   const REST = ['ftse', 'msci', 'tpex', 'dxy', 'usdtwd'];
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
-  let data = null, loading = false;
-  let detailKey = null; // 詳情狀態：即時更新重繪整頁會洗掉詳情 DOM，靠這個在 inject 時自動補回，不被跳出來
+  let data = null, loading = false, liveQ = null;
+  // 詳情頁狀態保持：即時重繪把 DOM 洗掉時靠這個補回，不會突然跳出來
+  let detailKey = null;
+  try { detailKey = sessionStorage.getItem('txo.multik.detail') || null } catch (e) {}
+  const setDetailKey = k => { detailKey = k;
+    try { k ? sessionStorage.setItem('txo.multik.detail', k)
+            : sessionStorage.removeItem('txo.multik.detail') } catch (e) {} };
 
   // 每張圖的技術分析開關，存這台裝置
   const KEY = 'txo.multik.ta.v1';
@@ -181,14 +186,22 @@
       + `<button type="button" data-mk-ta="${key}:macd" class="${c.macd ? 'on' : ''}">MACD</button></div>`;
   }
 
+  // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
+  const liveOf = key => liveQ?.items?.[key]?.live ? liveQ.items[key] : null;
+  const badge = key => { const q = liveOf(key);
+    return q ? `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`
+             : `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`; };
+  const priceHtml = (key, it) => { const dec = decOf(key), q = liveOf(key);
+    const last = q ? q.price : it.last, pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
+    const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
+    return { cls, html: fmt(last, dec) + (pct == null ? '' :
+      ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${pct >= 0 ? '+' : ''}${pct}%）</span>`) }; };
+
   function card(key, it) {
-    const dec = decOf(key);
-    const cls = it.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
-    const chgTxt = it.pct == null ? '' :
-      ` <span class="${cls}">${it.chg >= 0 ? '+' : ''}${fmt(it.chg, dec)}（${it.pct >= 0 ? '+' : ''}${it.pct}%）</span>`;
+    const p = priceHtml(key, it);
     // 列表頁簡潔版：價格+圖+判讀，技術分析開關進詳情頁再開
-    return `<section class="sec multik-card" id="multik-${key}"><h2>${it.label} K 線圖</h2>`
-      + `<div class="multik-last ${cls}">${fmt(it.last, dec)}${chgTxt}</div>`
+    return `<section class="sec multik-card" id="multik-${key}"><h2>${it.label} K 線圖 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
+      + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<button type="button" class="multik-detail-btn" data-mk-open="${key}">點進去看詳情・技術分析 ▸</button>`
@@ -197,20 +210,17 @@
 
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
   function detailHtml(key) {
-    const it = data.items[key], dec = decOf(key);
-    const cls = it.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
-    const chgTxt = it.pct == null ? '' :
-      ` <span class="${cls}">${it.chg >= 0 ? '+' : ''}${fmt(it.chg, dec)}（${it.pct >= 0 ? '+' : ''}${it.pct}%）</span>`;
+    const it = data.items[key], p = priceHtml(key, it);
     return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 7 張圖）</button>`
-      + `<section class="sec multik-card" id="multik-detail-card"><h2>${it.label} 詳情</h2>`
-      + `<div class="multik-last ${cls}">${fmt(it.last, dec)}${chgTxt}</div>`
+      + `<section class="sec multik-card" id="multik-detail-card"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
+      + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + taBar(key)
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<p class="multik-sub">${it.date || ''}・日K ${(it.bars || []).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
-  function openDetail(key, keepScroll) {
-    detailKey = key;
+  function openDetail(key, scroll = true) {
+    setDetailKey(key);
     let box = document.getElementById('multik-detail');
     if (!box) {
       box = document.createElement('div');
@@ -225,10 +235,10 @@
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     }
-    if (!keepScroll) box.scrollIntoView({ block: 'start' });
+    if (scroll) box.scrollIntoView({ block: 'start' });
   }
   function closeDetail() {
-    detailKey = null;
+    setDetailKey(null);
     const box = document.getElementById('multik-detail');
     if (box) { box.hidden = true; box.innerHTML = ''; }
     for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
@@ -282,22 +292,21 @@
     if (txp) { const u = document.getElementById('uprice')?.textContent?.trim();
       const c = document.getElementById('uchg')?.textContent?.trim();
       if (u) txp.innerHTML = u + (c ? ` <small class="${document.getElementById('uchg')?.className || ''}">${c}</small>` : ''); }
-    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
-      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden && !detailKey) return;
-    // 詳情開啟中但 DOM 被即時重繪洗掉：補回詳情（不捲動），不要把使用者跳回列表
+    // 詳情開啟中：DOM 被即時重繪洗掉就補回詳情、藏好列表，不要跳出來
     if (detailKey && data.items[detailKey]) {
       const box = document.getElementById('multik-detail');
-      if (!box || box.hidden || !box.innerHTML) {
-        if (!document.getElementById('multik-nav')) { /* 下面先重建清單再補詳情 */ }
-        else { openDetail(detailKey, true); return; }
+      if (!box || box.hidden || !document.getElementById('multik-detail-card')) {
+        if (!document.getElementById('multik-nav')) { /* 先讓下面把清單建好再開詳情 */ }
+        else { openDetail(detailKey, false); return; }
       } else {
         for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
-          const el = document.getElementById(id);
-          if (el) el.hidden = true;
+          const el = document.getElementById(id); if (el) el.hidden = true;
         }
         return;
       }
     }
+    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
+      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden && !detailKey) return;
     const existingNav = document.getElementById('multik-nav');
     if (existingNav) {
       const detailOpen = document.getElementById('multik-detail') && !document.getElementById('multik-detail').hidden;
@@ -310,13 +319,12 @@
       const nav = document.createElement('div');
       nav.className = 'multik-nav';
       nav.id = 'multik-nav';
-      const row = (key, label, id) => { const it = data.items[key];
-        const dec = decOf(key), cls = it?.pct == null ? '' : it.pct >= 0 ? 'r' : 'g';
-        const pct = it?.pct == null ? '' : `<small class="${cls}">${it.pct >= 0 ? '+' : ''}${it.pct}%</small>`;
-        return `<button type="button" data-mk-jump="${id}"><span>${label} ▸</span><b class="${cls}">${it ? fmt(it.last, dec) : '—'}${pct}</b></button>`; };
+      const row = (key, label, id) => { const it = data.items[key] || {};
+        const p = priceHtml(key, it);
+        return `<button type="button" data-mk-jump="${id}"><span>${label} ▸<small data-mk-badge="${key}">${badge(key)}</small></span><b class="${p.cls}" data-mk-price="${key}">${p.html}</b></button>`; };
       nav.innerHTML = '<h2>指數清單（共 7 項）</h2>'
         + row('taiex', '加權指數', 'multik-taiex')
-        + `<button type="button" data-mk-jump="kchart-main"><span>台指期 ▸</span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
+        + `<button type="button" data-mk-jump="kchart-main"><span>台指期 ▸<small data-mk-badge="tx">${badge('tx')}</small></span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
         + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
         + '<span class="multik-nav-note">點任一項進詳情頁看大圖、開關技術分析（均線／布林／KD／MACD）</span>';
       const pg = document.getElementById('pg');
@@ -339,7 +347,7 @@
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
       (document.getElementById('multik-top') || main).after(grid);
     }
-    if (detailKey && data.items[detailKey]) openDetail(detailKey, true);
+    if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
   }
 
   function load() {
@@ -349,6 +357,26 @@
       .then(r => r.ok ? r.json() : null).catch(() => null)
       .then(j => { data = j || { items: {} }; loading = false; inject(); });
   }
+
+  async function pollLive() {
+    let api = '';
+    try { api = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
+    try {
+      const r = await fetch(api + '/api/indices', { cache: 'no-store' });
+      if (!r.ok) return;
+      liveQ = await r.json();
+    } catch (e) { return; }
+    if (!data) return;
+    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'dxy', 'usdtwd']) {
+      document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => el.innerHTML = badge(key));
+      const it = data.items[key]; if (!it) continue;
+      const p = priceHtml(key, it);
+      document.querySelectorAll(`[data-mk-price="${key}"]`).forEach(el => {
+        el.innerHTML = p.html; el.classList.remove('r', 'g'); if (p.cls) el.classList.add(p.cls);
+      });
+    }
+  }
+  pollLive(); setInterval(pollLive, 2000);
 
   let queued = false;
   const obs = new MutationObserver(() => {

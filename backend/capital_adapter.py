@@ -29,6 +29,19 @@ import time
 
 TW = dt.timezone(dt.timedelta(hours=8))
 # 台指選擇權到期月份碼：買權 A–L（1–12 月）、賣權 M–X
+# 七項指數即時：國內 SKQuoteLib（加權 TSEA／櫃買 OTCA，群益官方 FAQ 代碼；
+# 屬證券行情，未簽證券 API 同意書可能驗不過→invalid_codes，前端標延遲不假裝）
+DOMESTIC_INDEX_CODES = ["TSEA", "OTCA"]
+# 海外 SKOSQuoteLib（海期；SKOO 是海選不要用）：訂閱格式 "交易所,代碼" 以 # 串接，
+# 近月=根碼+0000（2.13.59 實測 FX,SUSDTWD）。交易所字串未公開確認者列候選，
+# 啟動時先抓商品清單比對根碼自動組字串，比對不到才用候選第一個並在 diag 留紀錄。
+OVERSEAS_INDEX = {
+    "ftse":   {"label": "富台指", "roots": ["TWN"], "candidates": ["SGX,TWN0000"]},
+    "msci":   {"label": "摩台指", "roots": ["MTW", "FMTW"],
+               "candidates": ["HKEX,MTW0000", "EUREX,FMTW0000"]},
+    "dxy":    {"label": "美元指數", "roots": ["DX"], "candidates": ["ICE,DX0000", "NYBOT,DX0000"]},
+    "usdtwd": {"label": "美元/台幣", "roots": ["SUSDTWD"], "candidates": ["FX,SUSDTWD"]},
+}
 CALL_MONTH = "ABCDEFGHIJKL"
 PUT_MONTH = "MNOPQRSTUVWX"
 
@@ -183,6 +196,10 @@ class MockAdapter:
                                      "vol": 0, "ref": base})
             self.store.put("TM0000", {"price": base + 55, "bid": base + 54, "ask": base + 56,
                                       "vol": 0, "ref": base})
+            for code, px, ref in (("TSEA", base - 320, base - 400), ("OTCA", 300.16, 298.0),
+                                  ("OS:ftse", 3356, 3330), ("OS:msci", 1745, 1730),
+                                  ("OS:dxy", 106.37, 106.1), ("OS:usdtwd", 33.085, 33.02)):
+                self.store.put(code, {"price": px, "ref": ref, "vol": 0})
             for row in self.chain.get("rows", []):
                 for side in ("c", "p"):
                     o = row.get(side) or {}
@@ -287,6 +304,52 @@ def _get_events(client, obj, sink, sk, label, diag):
         conn = client.GetEvents(obj, sink)
         diag[f"{label.lower()}_event"] = f"已註冊(一般GetEvents；介面式失敗：{e})"
         return conn
+
+
+def create_overseas_object(comtypes_client, sk=None):
+    """建立 SKOSQuoteLib（海外期貨/FX）。ProgID 優先，否則 type library coclass。"""
+    try:
+        return comtypes_client.CreateObject("SKCOM.SKOSQuoteLib")
+    except Exception:
+        if sk is None or not hasattr(sk, "SKOSQuoteLib"):
+            raise
+        iface = getattr(sk, "ISKOSQuoteLib", None)
+        return (comtypes_client.CreateObject(sk.SKOSQuoteLib, interface=iface)
+                if iface else comtypes_client.CreateObject(sk.SKOSQuoteLib))
+
+
+def match_overseas_symbols(product_rows):
+    """商品清單列（exchange,exchangeName,code,name,...）→ {key: "交易所,代碼"}。
+
+    以根碼比對：code == 根碼+0000（近月）優先，其次 code == 根碼（FX）。
+    摩台先找 MTW（港交所，同現卡片水準），只有 FMTW 才用並標記 different=True。
+    """
+    rows = []
+    for r in product_rows or []:
+        parts = [p.strip() for p in str(r).split(",")]
+        if len(parts) >= 3 and parts[0] and not parts[0].startswith("#"):
+            rows.append((parts[0], parts[2], parts[3] if len(parts) > 3 else ""))
+    out = {}
+    for key, spec in OVERSEAS_INDEX.items():
+        for root in spec["roots"]:
+            hit = next((x for x in rows if x[1] == root + "0000"), None) or \
+                next((x for x in rows if x[1] == root), None)
+            if hit:
+                out[key] = {"symbol": f"{hit[0]},{hit[1]}", "name": hit[2],
+                            "different": key == "msci" and root == "FMTW"}
+                break
+    return out
+
+
+def overseas_key_for_symbol(symbol, mapping):
+    for key, v in (mapping or {}).items():
+        if v.get("symbol") == symbol:
+            return key
+    code = str(symbol or "").split(",")[-1]
+    for key, spec in OVERSEAS_INDEX.items():
+        if any(code in (r, r + "0000") for r in spec["roots"]):
+            return key
+    return None
 
 
 class CapitalAdapter:
@@ -442,7 +505,138 @@ class CapitalAdapter:
                                  + note)
                 return valid
 
+            # ---- 海外 SKOSQuoteLib：富台/摩台/美元指數/美元台幣 ----
+            # 與國內同程序並行（2.13.59 實測可行）；失敗不影響國內，
+            # diag 留紀錄、前端該項標延遲。只訂閱報價，不下單。
+            def start_overseas():
+                state = {"symbols": {}, "products": [], "ready": False, "subscribed": False}
+                try:
+                    osq = create_overseas_object(comtypes.client, sk)
+                except Exception as e:  # noqa: BLE001
+                    diag["overseas_error"] = f"SKOSQuoteLib 建立失敗：{e}"
+                    store.set_status(diag=diag)
+                    return state
+                state["obj"] = osq
+                diag["overseas_methods"] = [n for n in dir(osq) if not n.startswith("_")][:80]
+
+                def os_subscribe():
+                    if state["subscribed"]:
+                        return
+                    mapping = match_overseas_symbols(state["products"])
+                    for key, spec in OVERSEAS_INDEX.items():
+                        if key not in mapping:
+                            mapping[key] = {"symbol": spec["candidates"][0], "name": "",
+                                            "different": key == "msci" and "FMTW" in spec["candidates"][0],
+                                            "guessed": True}
+                    state["symbols"] = mapping
+                    diag["overseas_symbols"] = mapping
+                    syms = "#".join(v["symbol"] for v in mapping.values())
+                    try:
+                        rc = osq.RequestStocks(-1, syms)
+                        diag["overseas_request_rc"] = rc[-1] if isinstance(rc, (list, tuple)) else rc
+                        state["subscribed"] = True
+                    except Exception as e:  # noqa: BLE001
+                        diag["overseas_error"] = f"海外訂閱失敗：{e}"
+                    store.set_status(diag=diag)
+
+                def os_put(symbol, stock):
+                    q = _stock_to_quote(stock) if not isinstance(stock, dict) else stock
+                    if not q or q.get("price") is None:
+                        return
+                    key = overseas_key_for_symbol(symbol or q.get("code"), state["symbols"])
+                    if key:
+                        q.pop("code", None)
+                        q["symbol"] = symbol or q.get("symbol")
+                        store.put("OS:" + key, q)
+
+                class OverseasSink:
+                    def OnConnect(self, *a):
+                        diag["overseas_on_connect"] = list(a)
+                        state["ready"] = True
+                        # 先抓商品清單比對交易所字串；抓不到就直接用候選訂閱
+                        for name in ("GetProductList", "SKOSQuoteLib_GetProductList",
+                                     "GetProducts", "RequestProductList", "GetStockList"):
+                            fn = getattr(osq, name, None)
+                            if fn:
+                                try:
+                                    fn(); diag["overseas_product_fn"] = name; break
+                                except Exception as e:  # noqa: BLE001
+                                    diag["overseas_product_error"] = str(e)[:200]
+                        # 商品列以事件陸續進來；主迴圈 5 秒後若還沒訂閱就用已收到的比對
+                        state["subscribe_at"] = time.time() + 5
+                        store.set_status(diag=diag)
+
+                    OnConnection = OnConnect
+
+                    def _product_row(self, *a):
+                        for v in a:
+                            if isinstance(v, str) and "," in v:
+                                if v.startswith("##"):
+                                    os_subscribe()
+                                else:
+                                    state["products"].append(v)
+
+                    OnProduct = _product_row
+                    OnNotifyProduct = _product_row
+                    OnProductList = _product_row
+                    OnNotifyProductList = _product_row
+
+                    def _quote(self, *a):
+                        # 事件簽名未公開：可能是 (market,index)、(symbol,...) 或直接給結構
+                        try:
+                            for v in a:
+                                if hasattr(v, "sDecimal") or hasattr(v, "nClose"):
+                                    os_put(None, v); return
+                            if len(a) >= 2 and all(isinstance(x, int) for x in a[:2]):
+                                for name in ("SKOSQuoteLib_GetStockByIndexLONG",
+                                             "GetStockByIndexLONG", "GetStockByIndex"):
+                                    fn = getattr(osq, name, None)
+                                    if fn:
+                                        try:
+                                            stock, _rc = _call_stock(osq, sk, name, a[0], a[1])
+                                        except Exception:  # noqa: BLE001
+                                            stock = fn(a[0], a[1])
+                                        if isinstance(stock, (list, tuple)):
+                                            stock = stock[0]
+                                        os_put(None, stock); return
+                            sym = next((x for x in a if isinstance(x, str) and "," in x), None)
+                            if sym:
+                                for name in ("SKOSQuoteLib_GetStockByNoLONG", "GetStockByNoLONG",
+                                             "GetStockByNo", "GetQuote"):
+                                    fn = getattr(osq, name, None)
+                                    if fn:
+                                        stock = fn(sym)
+                                        if isinstance(stock, (list, tuple)):
+                                            stock = stock[0]
+                                        os_put(sym, stock); return
+                        except Exception as e:  # noqa: BLE001
+                            diag["overseas_quote_error"] = str(e)[:200]
+
+                    OnNotifyQuote = _quote
+                    OnNotifyQuoteLONG = _quote
+                    OnQuote = _quote
+                    OnNotifyStock = _quote
+
+                try:
+                    sink = OverseasSink()
+                    conn = _get_events(comtypes.client, osq, sink, sk, "OSQuote", diag)
+                    state["keepalive"] = (sink, conn)
+                    for name in ("SKOSQuoteLib_EnterMonitorLONG", "EnterMonitorLONG",
+                                 "SKOSQuoteLib_EnterMonitor", "EnterMonitor"):
+                        fn = getattr(osq, name, None)
+                        if fn:
+                            diag["overseas_enter_rc"] = fn()
+                            diag["overseas_enter_fn"] = name
+                            break
+                    else:
+                        diag["overseas_error"] = "找不到 EnterMonitor 方法"
+                except Exception as e:  # noqa: BLE001
+                    diag["overseas_error"] = f"海外連線失敗：{e}"
+                store.set_status(diag=diag)
+                return state
+
             subscribe(codes)
+            overseas = start_overseas()
             reconnect = {"attempts": 0, "next_at": 0.0}
 
             def try_reconnect():
@@ -623,6 +817,24 @@ class CapitalAdapter:
                 if lost.is_set() and now >= reconnect["next_at"]:
                     try_reconnect()
                     continue
+                if overseas.get("subscribe_at") and not overseas.get("subscribed") \
+                        and now >= overseas["subscribe_at"]:
+                    overseas["subscribe_at"] = None
+                    # 商品清單沒回 ## 就用已收到的列比對、不足用候選字串訂閱
+                    try:
+                        mapping = match_overseas_symbols(overseas.get("products"))
+                        for key, spec in OVERSEAS_INDEX.items():
+                            mapping.setdefault(key, {"symbol": spec["candidates"][0],
+                                                     "name": "", "guessed": True,
+                                                     "different": False})
+                        overseas["symbols"] = mapping
+                        diag["overseas_symbols"] = mapping
+                        overseas["obj"].RequestStocks(
+                            -1, "#".join(v["symbol"] for v in mapping.values()))
+                        overseas["subscribed"] = True
+                        store.set_status(diag=diag)
+                    except Exception as e:  # noqa: BLE001
+                        diag["overseas_error"] = f"海外訂閱失敗：{e}"
                 if now >= next_codes:
                     refresh_codes()
                     next_codes = time.time() + 60
