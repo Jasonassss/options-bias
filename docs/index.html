@@ -359,7 +359,7 @@ body button.pri{border-radius:8px;min-height:42px}
 <div id="toast" role="status" aria-live="polite"></div>
 
 <script src="js/calc.js?v=2"></script>
-<script src="js/core.js?v=32"></script>
+<script src="js/core.js?v=33"></script>
 <script src="js/tquote.js?v=11"></script>
 <script src="js/pages.js?v=16"></script>
 <script src="js/turn.js?v=2"></script>
@@ -389,7 +389,7 @@ body button.pri{border-radius:8px;min-height:42px}
     open('連線設定', `
 <p>接上自己電腦的本機後端（repo 的 backend/，串群益 API）後，T 字報價與台指期改用群益即時報價，未平倉、法人籌碼、K 線仍來自期交所公開資料。後端沒開或群益沒連上時，自動退回盤後資料並標示。群益 SKCOM 只能在 Windows 跑，設定方式看 backend/README.md。</p>
 <label for="cApi">後端網址（留空＝跟這個網頁同一個網址）</label>
-<input id="cApi" inputmode="url" autocomplete="off" placeholder="例如 http://127.0.0.1:8765" value="${esc(S.cfg.api)}">
+<input id="cApi" inputmode="url" autocomplete="off" placeholder="手機填 http://100.68.142.113:8765（留空也會自動探測）" value="${esc(S.cfg.api)}">
 <label for="cTok">存取密碼（後端有設 TXO_TOKEN 才需要）</label>
 <input id="cTok" type="password" autocomplete="off" value="${esc(S.cfg.token)}">
 <label for="cMs">更新頻率</label>
