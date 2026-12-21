@@ -176,6 +176,10 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
         out["underlying"]["price"] = tx["price"]
         if tx.get("ref"):
             out["underlying"]["change"] = round(tx["price"] - tx["ref"], 1)
+            out["underlying"]["ref"] = tx["ref"]
+            out["underlying"]["pct"] = round((tx["price"] - tx["ref"]) / tx["ref"] * 100, 2)
+        if tx.get("vol") is not None:
+            out["underlying"]["vol"] = tx["vol"]
         hit += 1
     for row in out.get("rows", []):
         for side in ("c", "p"):
