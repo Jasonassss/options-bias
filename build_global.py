@@ -260,6 +260,8 @@ def vix_signal(series, hi_abs, lo_abs, label):
             "pctile": pct, "n": len(vals), "from": series[0]["d"],
             "hi_thr": hi_thr, "lo_thr": lo_thr, "hi_abs": hi_abs, "lo_abs": lo_abs,
             "dist_hi": round(hi_thr - last["v"], 2), "dist_lo": round(last["v"] - lo_thr, 2),
+            # 前端盤中百分位估算錨點：每 5 百分位一個官方日線值，對數插值
+            "pctile_anchors": [{"p": q, "v": quantile(vals, q / 100)} for q in range(0, 101, 5)],
             "signal": sig, "aux": aux}
 
 

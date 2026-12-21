@@ -3,7 +3,8 @@
    盤中更新（2026-12-21）：每 60 秒重抓 global.json（分鐘快取桶）；
    美國 VIX 前端直抓 TradingView 延遲行情 CBOE:VIX 覆蓋顯示；
    台股 VIX 抓後端 /api/indices tw_vix（群益即時或 TXO 價平 IV 自算近似明標）。
-   百分位/訊號仍用官方日線歷史算，不拿盤中近似假裝。 */
+   盤中判讀/百分位每 15 秒用盤中值即時估算並明標估算；官方收盤/百分位保留對照，
+   台股自算近似越過門檻只標待官方收盤確認，不假裝官方訊號成立。 */
 const Global = (() => {
   let D = null, loading = false, timer = null;
   const live = { tw: null, us: null, taiex: null };  // {value, chg, chg_pct, at, source, approx}
@@ -53,20 +54,86 @@ const Global = (() => {
   const sigCls = k => k === 'bottom' ? 'sig-bottom' : k === 'top' ? 'sig-top'
     : k === 'bottom_watch' ? 'sig-bwatch' : 'sig-twatch';
 
-  // VIX 訊號橫幅（總覽與 VIX 頁共用）：有訊號醒目警示，沒訊號顯示目前位置
+  // 盤中百分位估算：優先用產生器每 5 百分位錨點插值；舊 global.json 無錨點時
+  // 用 10 百分位門檻、官方收盤值與其百分位、90 百分位門檻三點插值/外推。
+  function estimatePctile(v, value) {
+    if (!v?.ok || !(value > 0)) return null;
+    let a = Array.isArray(v.pctile_anchors) && v.pctile_anchors.length >= 2
+      ? v.pctile_anchors.filter(x => x && x.v > 0 && x.p >= 0 && x.p <= 100)
+      : [{ p: 10, v: v.lo_thr }, { p: v.pctile, v: v.value }, { p: 90, v: v.hi_thr }]
+          .filter(x => x.v > 0 && x.p >= 0 && x.p <= 100);
+    a = a.sort((x, y) => x.v - y.v || x.p - y.p)
+      .filter((x, i, arr) => i === 0 || x.v > arr[i - 1].v);
+    if (a.length < 2) return null;
+    const seg = value <= a[0].v ? [a[0], a[1]]
+      : value >= a.at(-1).v ? [a.at(-2), a.at(-1)]
+      : a.slice(0, -1).map((x, i) => [x, a[i + 1]]).find(([x, y]) => value >= x.v && value <= y.v);
+    if (!seg || seg[1].v === seg[0].v) return null;
+    const pct = seg[0].p + (Math.log(value) - Math.log(seg[0].v)) / (Math.log(seg[1].v) - Math.log(seg[0].v)) * (seg[1].p - seg[0].p); // VIX 分布偏斜，對數插值較合理
+    return Math.max(0, Math.min(100, pct));
+  }
+  const zoneOf = (label, value) => label.includes('台股')
+    ? value >= 35 ? '35 以上恐慌偏高區' : value >= 22 ? '偏高區（22–35）'
+      : value >= 15 ? '正常區（15–22）' : '平靜區（15 以下）'
+    : value >= 30 ? '30 以上恐慌偏高區' : value >= 20 ? '偏高區（20–30）'
+      : value >= 13 ? '正常區（13–20）' : '平靜區（13 以下）';
+  function liveReading(label, v, lv) {
+    if (!v?.ok || !lv) return null;
+    const pct = estimatePctile(v, lv.value);
+    const distHi = v.hi_thr - lv.value, distLo = lv.value - v.lo_thr;
+    const diff = lv.value - v.value;
+    let kind = 'none', name = '目前沒有頂/底訊號';
+    if (pct != null && pct >= 90) {
+      kind = lv.approx ? 'bottom_watch' : 'bottom';
+      name = lv.approx ? '盤中近似已越過 90 百分位門檻（待官方收盤確認）'
+        : '盤中底部機會訊號（恐慌極端）';
+    } else if (pct != null && pct <= 10) {
+      kind = lv.approx ? 'top_watch' : 'top';
+      name = lv.approx ? '盤中近似已跌破 10 百分位門檻（待官方收盤確認）'
+        : '盤中頂部風險訊號（過度樂觀）';
+    } else if (lv.value >= v.hi_abs) {
+      kind = 'bottom_watch'; name = '恐慌偏高（底部觀察）';
+    } else if (lv.value <= v.lo_abs) {
+      kind = 'top_watch'; name = '過度樂觀（頂部觀察）';
+    }
+    const hiTxt = distHi > 0 ? `距 90 百分位門檻 ${n(v.hi_thr, 1)} 還差 ${n(distHi, 1)}`
+      : `已越過 90 百分位門檻 ${n(v.hi_thr, 1)} 共 ${n(-distHi, 1)}`;
+    const loTxt = distLo > 0 ? `距 10 百分位門檻 ${n(v.lo_thr, 1)} 還差 ${n(distLo, 1)}`
+      : `已跌破 10 百分位門檻 ${n(v.lo_thr, 1)} 共 ${n(-distLo, 1)}`;
+    const absTxt = lv.value >= v.hi_abs
+      ? `高出恐慌線 ${n(v.hi_abs)} 共 ${n(lv.value - v.hi_abs, 1)}`
+      : lv.value <= v.lo_abs ? `低於平靜線 ${n(v.lo_abs)} 共 ${n(v.lo_abs - lv.value, 1)}`
+      : `距恐慌線 ${n(v.hi_abs)} 還差 ${n(v.hi_abs - lv.value, 1)}`;
+    const why = `盤中${lv.approx ? '近似' : ''}值 ${n(lv.value, 2)}（${esc(lv.at)} 更新，每 15 秒刷新）：目前在${zoneOf(label, lv.value)}，`
+      + `${pct == null ? '盤中百分位暫無法估算' : `盤中${lv.approx ? '近似' : ''}百分位約第 ${n(pct, 0)} 百分位（估算）`}；`
+      + `${absTxt}，${hiTxt}，${loTxt}；比官方收盤 ${esc(v.date)} ${n(v.value, 2)} ${diff >= 0 ? '高' : '低'} ${n(Math.abs(diff), 2)}。`
+      + (lv.approx ? '自算近似到期近、數值偏高，不可直接比官方 VIX；越過門檻也只算盤中觀察，待官方收盤確認，不假裝官方底部訊號成立。' : '')
+      + (v.n < 250 ? `注意：官方歷史只有 ${n(v.n)} 筆（單一行情段），百分位不穩，訊號先打折看。` : '');
+    return { pct, kind, name, why, distHi, distLo, diff };
+  }
+
+  // VIX 訊號橫幅（總覽與 VIX 頁共用）：盤中整塊即時判讀；無盤中值才顯示官方收盤判讀
   function vixBanner(label, v, lv) {
     if (!v?.ok && !lv) return '';
+    const rd = liveReading(label, v, lv);
     const head = lv
       ? `${label} <b>${n(lv.value, 2)}</b>（${lv.approx ? '自算近似・週選價平 IV（到期近、數值偏高，不可直接比官方 VIX）' : esc(lv.source)} ${esc(lv.at)}${lv.stale ? '・⚠ 已停滯' : ''}`
         + `${lv.chg != null ? `，${s(lv.chg, 2)}／${s(lv.chg_pct, 1)}%` : ''}；官方收盤 ${esc(v?.date || '')} ${n(v?.value, 2)}）`
-        + (v?.ok ? `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位（官方日線）` : '')
+        + (rd?.pct != null ? `・盤中${lv.approx ? '近似' : ''}第 <b>${n(rd.pct, 0)}</b> 百分位（估算，近 ${n(v.n)} 個交易日）` : '')
+        + (v?.ok ? `・官方第 ${n(v.pctile, 0)} 百分位（對照）` : '')
       : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
         + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
+    if (rd) {
+      const icon = rd.kind.startsWith('bottom') ? '🟢' : rd.kind.startsWith('top') ? '🔴' : '⚪';
+      return `<div class="vixalert ${rd.kind === 'none' ? 'sig-none' : sigCls(rd.kind)}" role="alert">
+        <b>${icon} ${esc(rd.name)}：${head}</b>
+        <span>${rd.why}${v.aux?.length ? '官方日線輔助：' + esc(v.aux.join('、')) + '。' : ''}
+        <a href="#ext">看訊號定義與歷史統計 →</a></span></div>`;
+    }
     if (v.signal) {
-      const liveWhy = lv ? `盤中近似值 ${n(lv.value, 2)}（${esc(lv.at)} 更新，每 15 秒刷新）：${lv.value >= 35 ? '仍在 35 以上恐慌偏高區' : lv.value >= 22 ? '已降到偏高區（22–35）' : lv.value >= 15 ? '已降到正常區（15–22）' : '已降到平靜區（15 以下）'}；官方百分位與訊號仍以官方日線為準。` : '';
       return `<div class="vixalert ${sigCls(v.signal.kind)}" role="alert">
         <b>${v.signal.kind.startsWith('bottom') ? '🟢' : '🔴'} ${esc(v.signal.name)}：${head}</b>
-        <span>${liveWhy}${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
+        <span>${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
         <a href="#ext">看訊號定義與歷史統計 →</a></span></div>`;
     }
     return `<div class="vixalert sig-none"><b>${head}</b>
@@ -88,19 +155,21 @@ const Global = (() => {
   };
   function vixCard(label, v, plain, lv) {
     if (!v?.ok) return `<section class="sec"><h2>${label}</h2><p class="muted">資料暫缺（來源未提供或抓取失敗），不顯示假數字。</p></section>`;
+    const rd = liveReading(label, v, lv);
+    const curPct = rd?.pct ?? v.pctile, distHi = rd?.distHi ?? v.dist_hi, distLo = rd?.distLo ?? v.dist_lo;
     return `<section class="sec"><h2>${label} <span class="${(lv?.chg ?? v.chg) > 0 ? 'warn' : 'g'}">${n(lv?.value ?? v.value, 2)}</span>
       <small class="muted">${lv ? `${lv.approx ? '自算近似（週選價平 IV，到期近偏高、非官方）' : esc(lv.source)} ${esc(lv.at)}${lv.chg != null ? `・${s(lv.chg, 2)}（${s(lv.chg_pct, 1)}%）` : ''}；官方收盤 ${esc(v.date)} ${n(v.value, 2)}` : `官方收盤 ${esc(v.date)}・${s(v.chg, 2)}（${s(v.chg_pct, 1)}%）`}</small></h2>
 ${vixBanner(label, v, lv)}
 <div class="lvgrid">
-  <div class="lv ${v.signal?.kind?.startsWith('bottom') ? 'sup' : v.signal ? 'res' : 'neck'}">
-    <div class="lv-name">目前位置</div><div class="lv-price">${n(v.pctile, 0)}<small style="font-size:15px"> 百分位</small></div>
-    <div class="lv-basis">近 ${n(v.n)} 個交易日（${esc(v.from)} 起）${v.pctile_all != null ? `；全歷史第 ${n(v.pctile_all, 0)} 百分位` : ''}</div></div>
+  <div class="lv ${(rd?.kind || v.signal?.kind || '').startsWith('bottom') ? 'sup' : (rd?.kind || v.signal?.kind) && rd?.kind !== 'none' ? 'res' : 'neck'}">
+    <div class="lv-name">${rd ? '盤中目前位置（估算）' : '目前位置'}</div><div class="lv-price">${n(curPct, 0)}<small style="font-size:15px"> 百分位</small></div>
+    <div class="lv-basis">${rd ? `${esc(lv.at)} 盤中值 ${n(lv.value, 2)} 估算；官方收盤第 ${n(v.pctile, 0)} 百分位對照；` : ''}近 ${n(v.n)} 個交易日（${esc(v.from)} 起）${v.pctile_all != null ? `；全歷史第 ${n(v.pctile_all, 0)} 百分位` : ''}</div></div>
   <div class="lv sup"><div class="lv-name">底部訊號門檻（90 百分位）</div>
     <div class="lv-price c-sup">${n(v.hi_thr, 1)}</div>
-    <div class="lv-basis">還差 <b>${n(v.dist_hi, 1)}</b>；或絕對值 ≥ ${v.hi_abs} 先進「恐慌偏高」觀察</div></div>
+    <div class="lv-basis">${distHi > 0 ? `還差 <b>${n(distHi, 1)}</b>` : `已越過 <b>${n(-distHi, 1)}</b>${lv?.approx ? '（近似，待官方收盤確認）' : ''}`}；或絕對值 ≥ ${v.hi_abs} 先進「恐慌偏高」觀察</div></div>
   <div class="lv res"><div class="lv-name">頂部訊號門檻（10 百分位）</div>
     <div class="lv-price c-res">${n(v.lo_thr, 1)}</div>
-    <div class="lv-basis">還差 <b>${n(v.dist_lo, 1)}</b>；或絕對值 ≤ ${v.lo_abs} 先進「過度樂觀」觀察</div></div>
+    <div class="lv-basis">${distLo > 0 ? `還差 <b>${n(distLo, 1)}</b>` : `已跌破 <b>${n(-distLo, 1)}</b>${lv?.approx ? '（近似，待官方收盤確認）' : ''}`}；或絕對值 ≤ ${v.lo_abs} 先進「過度樂觀」觀察</div></div>
 </div>
 <p>${plain}</p>
 <p class="muted">歷史統計（訊號日後 20 個交易日，門檻只用訊號日以前資料算、無未來函數）：底部訊號後——${fwdTxt(v, 'bottom')}<br>頂部訊號後——${fwdTxt(v, 'top')}</p>
@@ -175,9 +244,9 @@ ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.pr
 <li>台股 VIX 歷史由期交所每日收盤累積（期交所只保留最近幾個月，百分位區間會隨累積變長，卡片有寫筆數）；美國 VIX 用近 5 年。</li>
 <li><b>重要</b>：訊號是參考、不是買賣建議。VIX 高不代表立刻反彈，恐慌可以維持很久；VIX 低也不代表馬上跌。請跟法人燈號、價格型態一起看。</li>
 </ul></section>
-<p class="muted">日線資料更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}；VIX 盤中每 15 秒更新（美國 VIX 為 TradingView 延遲行情、台股 VIX 為群益即時或自算近似，橫幅有標來源與時間），百分位/訊號用官方日線。</p>`;
+<p class="muted">日線資料更新 ${esc((D.updated || '').replace('T', ' ').slice(0, 16))}；VIX 盤中每 15 秒更新（美國 VIX 為 TradingView 延遲行情、台股 VIX 為群益即時或自算近似，橫幅有標來源與時間），盤中判讀與百分位每 15 秒用盤中值估算（台股近似偏高、待官方收盤確認），官方收盤百分位保留對照。</p>`;
   }
   X['page-ext'] = ['富台・摩台・VIX・夜盤怎麼看', '<ul><li>夜盤價差：台指期夜盤比日盤高/低多少，隔天開盤大概往那邊跳。</li><li>富台、摩台：外資在海外交易的台股期貨，台股休市時先看它們的方向。</li><li>VIX：恐慌指數，衝到歷史高百分位常是底部區、壓到低百分位常是頂部風險，訊號會在總覽跳警示。</li><li>美國 VIX 與 VIX 期貨是美國指標，標明區隔，用來看全球恐慌會不會傳染台股。</li></ul>'];
   P.ext = { render: page };
-  return { load, ovBanner, twLive: () => live.tw, taiexLive: () => { load(); return live.taiex }, usLive: () => live.us, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix, live.tw) : '' } };
+  return { load, ovBanner, estimatePctile, liveReading, twLive: () => live.tw, taiexLive: () => { load(); return live.taiex }, usLive: () => live.us, vixBanner: () => { load(); return D && !D.err ? vixBanner('台股 VIX', D.tw_vix, live.tw) : '' } };
 })();

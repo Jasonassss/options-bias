@@ -44,7 +44,8 @@ const Vol = (() => {
   function ovCard() {
     const st = stats(), dte = Math.max(0, Calc.yearsTo(S.chain.expiry_date) * 365), end = dte < 1;
     const lv = typeof Global !== 'undefined' ? Global.twLive?.() : null;
-    const v = st ? `<a class="vmini ${st.z[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(lv?.value ?? st.last.v, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${st.z[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點</small></a>` : '';
+    const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;
+    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點</small></a>` : '';
     const e = `<a class="vmini ${end ? 'z3' : ''}" href="#endday"><span>${end ? '今天是末日（結算日）' : '下一次結算'}</span><b>${end ? n(dte * 24, 1) + ' 小時' : n(dte, 1) + ' 天'}</b><small>${esc(S.chain.expiry || '')}・${end ? '價外權利金會快速歸零' : '看末日玩法與風險'}</small></a>`;
     return `<div class="vminis">${v}${e}</div>${biasCard()}`;
   }
