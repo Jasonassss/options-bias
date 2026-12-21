@@ -762,11 +762,10 @@ class CapitalAdapter:
                     fsl, tsl = (job["from"].strftime("%Y/%m/%d"),
                                 job["to"].strftime("%Y/%m/%d"))
                     tries = []
-                    for args in ((job["code"], job["type"], fs, ts),
-                                 (job["code"], job["type"], fsl, tsl),
-                                 (job["code"], job["type"], fi, ti),
-                                 (job["code"], job["type"], 1, fs, ts),
-                                 (job["code"], job["type"], "1", fs, ts)):
+                    # 真機簽名：(code, type, from字串, to字串, sMinuteNumber整數)
+                    for args in ((job["code"], job["type"], fs, ts, 1),
+                                 (job["code"], job["type"], fsl, tsl, 1),
+                                 (job["code"], job["type"], fs, ts, 0)):
                         try:
                             rc = fn(*args)
                             rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
