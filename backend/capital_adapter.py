@@ -922,7 +922,8 @@ class CapitalAdapter:
                     OnQuote = _quote
                     OnNotifyStock = _quote
 
-                    def OnNotifyKLineData(self, *a):
+                    def _kline(self, *a):
+                        diag["os_kline_raw_sample"] = [str(x)[:120] for x in a]
                         if not state.get("kcurrent"):
                             return
                         for v in a:
@@ -930,6 +931,12 @@ class CapitalAdapter:
                             if bar:
                                 state["krows"].append(bar)
                                 state["klast_row"] = time.time()
+
+                    OnNotifyKLineData = _kline
+                    OnNotifyOSKLineData = _kline
+                    OnOSKLineData = _kline
+                    OnKLineData = _kline
+                    OnNotifyKLine = _kline
 
                 try:
                     sink = OverseasSink()

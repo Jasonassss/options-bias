@@ -130,6 +130,7 @@ class Backend:
                     ks = self.store.kline_snapshot()
                     payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
                                "indices": self.indices(),
+                               "os_kline_raw": (self.store.status.get("diag") or {}).get("os_kline_raw_sample"),
                                "klines": {k: {kind: {"bars": len(v[kind]["bars"]),
                                                       "error": v[kind].get("error", "")}
                                               for kind in ("daily", "minute")}
