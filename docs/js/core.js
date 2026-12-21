@@ -115,7 +115,14 @@ async function loadMarket() {
 }
 async function loadAccount() {
   try { S.account = await getJSON(apiBase() + '/api/account') }
-  catch (e) { S.account = S.market?.account ? { ...S.market.account, demo: true, source: '示範資料' } : null }
+  catch (e) {
+    // 後端未連上：盤後 market.json 沒有帳戶欄位，改用示範帳戶並明標示範，不要整頁空白
+    if (S.market?.account) S.account = { ...S.market.account, demo: true, source: '示範資料（後端未連上）' };
+    else {
+      try { const sm = await getJSON('sample_market.json'); S.account = sm.account ? { ...sm.account, demo: true, source: '示範資料（後端未連上，串上群益後顯示真實帳戶）' } : null }
+      catch (e2) { S.account = null }
+    }
+  }
   return S.account;
 }
 // 真實帳戶（群益只讀）摘要 HTML：每日決策與我的帳戶共用；憑證問題明示，不假裝讀到

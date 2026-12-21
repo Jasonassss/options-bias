@@ -397,7 +397,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
   /* ================= ⑤ 我的帳戶 ================= */
   async function account(el) {
     await loadAccount(); if (S.route !== 'account') return;
-    const a = S.account; if (!a) { el.innerHTML = '<p class="empty">沒有帳戶資料</p>'; return }
+    const a = S.account; if (!a) { el.innerHTML = '<section class="hero"><h1>我的帳戶</h1><p>尚未連上本機後端，讀不到真實帳戶。電腦後端開好、群益連上後，這頁自動顯示權益數、保證金與未平倉部位（只讀，不下單）。</p></section>'; return }
     if (!a.demo && (a.available || a.state)) {  // 群益真實帳戶（只讀）
       el.innerHTML = `<section class="hero"><h1>我的帳戶（群益只讀）</h1><p>權益數、保證金與未平倉部位，資料只在本機後端與這個瀏覽器顯示，不上傳、不下單。</p></section>
 <section class="sec">${realAccountHTML(a)}</section>
