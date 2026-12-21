@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-tailscale-hosts"
+BACKEND_BUILD = "2026-12-21-cors-reconnect"
 import json
 import os
 import re
@@ -47,7 +47,10 @@ def load_config(path):
     cfg = {"host": "127.0.0.1", "port": 8765, "token": "", "mode": "capital",
            "capital_id": "", "capital_password": "", "tx_code": "TX00",
            "mtx_code": "MTX00", "tmf_code": "TM0000", "chip_alerts": True,
-           "option_code_template": "{root}{strike}{month_code}{year_digit}"}
+           "option_code_template": "{root}{strike}{month_code}{year_digit}",
+           # 允許哪些網站的網頁讀後端資料（瀏覽器 CORS）。後端同源開的網頁不受影響。
+           # 預設只有自己的 GitHub Pages；其他網站開著也讀不到帳戶、改不了資料。
+           "cors_origins": ["https://jasonassss.github.io"]}
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             cfg.update(json.load(f))
@@ -109,13 +112,22 @@ class Backend:
         elif mode == "off":
             self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
         else:
-            root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
-            codes = [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
-                     self.cfg.get("tmf_code", "TM0000")] + [
-                option_code(root, r["k"], expiry, side, self.template)
-                for r in chain.get("rows", []) for side in ("c", "p")]
-            CapitalAdapter(self.store, self.cfg, codes).start()
+            CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         self._start_chip_alert_thread()
+
+    def live_codes(self):
+        """目前要訂閱的代碼：期貨三檔＋chain.json 這一期全部履約價。
+
+        群益轉接層每分鐘呼叫一次；chain.json 換到下一期（結算換約）時
+        回傳新清單，轉接層自動改訂，OP 籌碼流也認得新合約。"""
+        chain = self.eod_chain()
+        root, expiry = chain_root(chain.get("code")), chain.get("expiry_date") or ""
+        opt = {option_code(root, r["k"], expiry, side, self.template):
+               {"side": side, "strike": r["k"]}
+               for r in chain.get("rows", []) for side in ("c", "p")}
+        self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
+        return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
+                self.cfg.get("tmf_code", "TM0000")] + list(opt)
 
     def _start_chip_alert_thread(self):
         """後端盤中監控籌碼條件：頁面沒開也跳 Windows 通知＋聲音。"""
@@ -160,8 +172,11 @@ class Backend:
             today = dt.datetime.now(TW).date().isoformat()
             k = m["kline"]
             if k[-1]["d"] < today:
-                k.append({"d": today, "o": tx["price"], "h": tx["price"],
-                          "l": tx["price"], "c": tx["price"], "v": tx.get("vol") or 0,
+                o = tx.get("open") or tx["price"]  # 有群益開盤價就用，沒有才用現價
+                k.append({"d": today, "o": o,
+                          "h": max(o, tx.get("high") or tx["price"], tx["price"]),
+                          "l": min(o, tx.get("low") or tx["price"], tx["price"]),
+                          "c": tx["price"], "v": tx.get("vol") or 0,
                           "live": True})
             else:
                 b = k[-1]
@@ -183,10 +198,27 @@ def make_handler(backend):
         def log_message(self, fmt, *args):
             sys.stderr.write("[backend] " + (fmt % args) + "\n")
 
+        def _origin_ok(self):
+            """沒帶 Origin（同源 GET、watchdog、Telegram 控制）或來源在白名單才放行。"""
+            origin = self.headers.get("Origin")
+            if not origin:
+                return True
+            allowed = backend.cfg.get("cors_origins") or []
+            if "*" in allowed or origin in allowed:
+                return True
+            host = self.headers.get("Host")
+            return bool(host) and origin in (f"http://{host}", f"https://{host}")
+
         def _cors(self):
-            self.send_header("Access-Control-Allow-Origin", "*")
+            origin = self.headers.get("Origin")
+            if not origin or not self._origin_ok():
+                return  # 不給 CORS 標頭：其他網站的網頁讀不到回應
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
             self.send_header("Access-Control-Allow-Methods", "GET, PUT, POST, OPTIONS")
+            if self.headers.get("Access-Control-Request-Private-Network"):
+                self.send_header("Access-Control-Allow-Private-Network", "true")
 
         def _json(self, obj, code=200):
             body = json.dumps(obj, ensure_ascii=False).encode()
@@ -275,6 +307,8 @@ def make_handler(backend):
 
         def do_POST(self):
             path = urlparse(self.path).path
+            if not self._origin_ok():
+                return self._json({"error": "forbidden origin"}, 403)
             if path != "/api/chip-alerts":
                 return self._json({"error": "not found"}, 404)
             if not self._authed():
@@ -299,6 +333,8 @@ def make_handler(backend):
 
         def do_PUT(self):
             path = urlparse(self.path).path
+            if not self._origin_ok():
+                return self._json({"error": "forbidden origin"}, 403)
             m = re.fullmatch(r"/api/store/([a-z0-9_-]+)", path)
             if not m:
                 return self._json({"error": "not found"}, 404)

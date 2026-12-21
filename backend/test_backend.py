@@ -514,3 +514,121 @@ class ChipAlertsBackendTest(unittest.TestCase):
         m = ChipAlertMonitor(enabled=False, notify=lambda t, x: None)
         m.evaluate(self._chain(600, 0), now=1000)
         self.assertEqual(m.evaluate(self._chain(-600, 0), now=1010), [])
+
+
+class TestReviewFixes(unittest.TestCase):
+    """2026-12-21 稽核修正：沒成交=沒報價、CORS 白名單、換約重讀代碼、斷線重連。"""
+
+    def test_zero_price_means_no_quote(self):
+        from capital_adapter import _stock_to_quote
+
+        class S:  # 群益沒成交的商品：nClose/nBid/nAsk 都回 0
+            bstrStockNo, sDecimal = "TXO39000A7", 2
+            nClose = nBid = nAsk = nOpen = nHigh = nLow = 0
+            nRef, nTQty = 11800, 0
+        q = _stock_to_quote(S())
+        self.assertIsNone(q["price"])
+        self.assertIsNone(q["bid"])
+        self.assertEqual(q["ref"], 118.0)
+        store = QuoteStore()
+        code = q.pop("code")
+        store.put(code, q)
+        out = merge_live_chain({"code": "202701", "expiry_date": "2027-01-20",
+                                "rows": [{"k": 39000, "c": {"px": 120, "ref": 118}, "p": {}}]},
+                               store)
+        self.assertEqual(out["rows"][0]["c"]["px"], 120)  # 保留盤後價，不顯示 0
+
+    def test_adapter_accepts_codes_function(self):
+        from capital_adapter import CapitalAdapter
+        a = CapitalAdapter(QuoteStore(), {}, lambda: ["TX00", "TXO39000A7"])
+        self.assertEqual(a.codes, ["TX00", "TXO39000A7"])
+        b = CapitalAdapter(QuoteStore(), {}, ["TX00"])
+        self.assertEqual(b.codes_fn(), ["TX00"])
+
+    def test_live_codes_follow_chain_and_feed_opflow(self):
+        cfg = srv.load_config(None)
+        cfg.update({"mode": "off"})
+        be = srv.Backend(cfg)
+        be.eod_chain = lambda: {"code": "202612W4", "expiry_date": "2026-12-23",
+                                "rows": [{"k": 23000}]}
+        codes = be.live_codes()
+        self.assertEqual(codes[:3], ["TX00", "MTX00", "TM0000"])
+        self.assertIn("TX423000L6", codes)
+        self.assertIn("TX423000X6", codes)
+        be.eod_chain = lambda: {"code": "202701", "expiry_date": "2027-01-20",
+                                "rows": [{"k": 23000}]}
+        codes2 = be.live_codes()
+        self.assertIn("TXO23000A7", codes2)
+        self.assertNotIn("TX423000L6", codes2)
+        self.assertIn("TX423000L6", be.opflow.code_map)  # 舊合約流量仍認得
+        self.assertIn("TXO23000A7", be.opflow.code_map)
+
+    def test_reconnect_wired(self):
+        src = open(os.path.join(os.path.dirname(__file__), "capital_adapter.py"),
+                   encoding="utf-8").read()
+        self.assertIn("LOST_KINDS = (3002, 3021)", src)
+        self.assertIn("SKQuoteLib_LeaveMonitor()", src)
+        self.assertIn("try_reconnect()", src)
+        self.assertIn("refresh_codes()", src)
+
+
+class TestCorsOrigins(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cfg = srv.load_config(None)
+        cfg.update({"mode": "off", "token": ""})  # 免密碼設定（例如 Tailscale）
+        cls.backend = srv.Backend(cfg)
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), srv.make_handler(cls.backend))
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+
+    def req(self, path, origin=None, method="GET", data=None):
+        h = {"Origin": origin} if origin else {}
+        if data is not None:
+            h["Content-Type"] = "text/plain"
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data,
+                                   headers=h, method=method)
+        try:
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers
+
+    def test_other_site_cannot_read_account(self):
+        st, h = self.req("/api/account", origin="https://evil.example")
+        self.assertIsNone(h.get("Access-Control-Allow-Origin"))
+
+    def test_own_pages_can_read(self):
+        st, h = self.req("/api/account", origin="https://jasonassss.github.io")
+        self.assertEqual(st, 200)
+        self.assertEqual(h.get("Access-Control-Allow-Origin"), "https://jasonassss.github.io")
+
+    def test_same_origin_and_no_origin_ok(self):
+        self.assertEqual(self.req("/api/account")[0], 200)
+        st, _ = self.req("/api/store/zz_cors_test", origin=f"http://127.0.0.1:{self.port}",
+                         method="PUT", data=b"[]")
+        self.assertEqual(st, 200)
+        p = os.path.join(os.path.dirname(__file__), "data", "zz_cors_test.json")
+        if os.path.exists(p):
+            os.remove(p)
+
+    def test_other_site_cannot_write(self):
+        st, _ = self.req("/api/store/zz_cors_evil", origin="https://evil.example",
+                         method="PUT", data=b"[]")
+        self.assertEqual(st, 403)
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(__file__), "data",
+                                                     "zz_cors_evil.json")))
+        st, _ = self.req("/api/chip-alerts", origin="https://evil.example",
+                         method="POST", data=b'{"enabled": false}')
+        self.assertEqual(st, 403)
+
+    def test_preflight_private_network(self):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/chain", method="OPTIONS",
+                                   headers={"Origin": "https://jasonassss.github.io",
+                                            "Access-Control-Request-Private-Network": "true"})
+        with urllib.request.urlopen(r, timeout=5) as resp:
+            self.assertEqual(resp.headers.get("Access-Control-Allow-Private-Network"), "true")
