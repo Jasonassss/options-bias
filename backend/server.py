@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-twvix-k"
+BACKEND_BUILD = "2026-12-21-heatmap-live"
 import json
 import os
 import re
@@ -165,6 +165,98 @@ class Backend:
                 _time.sleep(10)
 
         threading.Thread(target=loop, daemon=True).start()
+
+
+    def heatmap(self):
+        """個股族群熱力圖即時版：證交所 MIS 批次抓各族群成交金額前段個股
+        （盤後 stocks.json 的 top 清單，約600檔樣本），每20秒快取重算族群。
+        MIS 無 CORS，前端經後端抓；抓不到回 error，前端退回盤後並標日期。"""
+        import time as _time
+        import urllib.parse
+        import urllib.request
+        cache = getattr(self, "_heatmap_cache", None)
+        if cache and _time.time() - cache[0] < 20:
+            return cache[1]
+        base = read_json(os.path.join(DOCS, "data", "stocks.json"), None)
+        if not base or not base.get("sectors"):
+            try:
+                req = urllib.request.Request(
+                    "https://jasonassss.github.io/options-bias/data/stocks.json",
+                    headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    base = json.loads(r.read().decode("utf-8"))
+            except Exception as e:  # noqa: BLE001
+                return {"error": f"族群清單抓不到：{e}"}
+        meta = {}
+        for sec in base["sectors"]:
+            for r in sec.get("top", []):
+                meta[r[0]] = r
+        quotes = {}
+        codes = list(meta)
+        for i in range(0, len(codes), 100):
+            chunk = codes[i:i + 100]
+            ex = "|".join(("otc_" if meta[c][2] == "上櫃" else "tse_") + c + ".tw"
+                          for c in chunk)
+            url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch="
+                   + urllib.parse.quote(ex) + "&json=1&delay=0")
+            try:
+                req = urllib.request.Request(url, headers={
+                    "User-Agent": "Mozilla/5.0",
+                    "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
+                with urllib.request.urlopen(req, timeout=12) as r:
+                    arr = json.loads(r.read().decode("utf-8", "ignore")).get("msgArray", [])
+            except Exception:  # noqa: BLE001
+                continue
+            for q in arr:
+                try:
+                    z, y, v = float(q.get("z") or 0), float(q.get("y") or 0), float(q.get("v") or 0)
+                except ValueError:
+                    continue
+                if z > 0 and y > 0:
+                    quotes[q.get("c")] = (z, (z / y - 1) * 100, v, q.get("t") or "")
+        if len(quotes) < 50:
+            return {"error": f"證交所即時行情只抓到{len(quotes)}檔，退回盤後"}
+        def row(r):
+            z, pct, v, _t = quotes[r[0]]
+            return [r[0], r[1], r[2], r[3], z, round(pct, 2), int(z * v * 1000), int(v * 1000)]
+        sectors, allrows = [], []
+        for sec in base["sectors"]:
+            rows = [row(r) for r in sec.get("top", []) if r[0] in quotes]
+            if not rows:
+                continue
+            rows.sort(key=lambda r: -r[6])
+            allrows += rows
+            val = sum(r[6] for r in rows) or 1
+            sectors.append({
+                "name": sec["name"], "val": val, "vol": sum(r[7] for r in rows),
+                "pct": round(sum(r[5] * r[6] for r in rows) / val, 2),
+                "up": sum(1 for r in rows if r[5] > 0), "dn": sum(1 for r in rows if r[5] < 0),
+                "flat": sum(1 for r in rows if r[5] == 0),
+                "lu": sum(1 for r in rows if r[5] >= 9.4), "ld": sum(1 for r in rows if r[5] <= -9.4),
+                "n": len(rows), "top": rows[:20]})
+        uniq = {r[0]: r for r in allrows}
+        rows = list(uniq.values())
+        out = {
+            "live": True, "source": "證交所MIS即時（族群前段個股樣本）",
+            "updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
+            "sample_n": len(rows), "sectors": sectors,
+            "breadth": {"n": len(rows), "up": sum(1 for r in rows if r[5] > 0),
+                        "dn": sum(1 for r in rows if r[5] < 0),
+                        "flat": sum(1 for r in rows if r[5] == 0),
+                        "lu": sum(1 for r in rows if r[5] >= 9.4),
+                        "ld": sum(1 for r in rows if r[5] <= -9.4),
+                        "val": sum(r[6] for r in rows)},
+            "rank": {"gainers": sorted(rows, key=lambda r: -r[5])[:30],
+                     "losers": sorted(rows, key=lambda r: r[5])[:30],
+                     "value": sorted(rows, key=lambda r: -r[6])[:30],
+                     "volume": sorted(rows, key=lambda r: -r[7])[:30]},
+            "strong": {"limit_up": sorted([r for r in rows if r[5] >= 9.4], key=lambda r: -r[6]),
+                       "near_limit": sorted([r for r in rows if 7 <= r[5] < 9.4], key=lambda r: -r[6]),
+                       "limit_down": sorted([r for r in rows if r[5] <= -9.4], key=lambda r: -r[6])},
+            "watch": [uniq[c] for c in ("2317", "2330", "2454", "2308") if c in uniq],
+        }
+        self._heatmap_cache = (_time.time(), out)
+        return out
 
     def live_codes(self):
         """目前要訂閱的代碼：期貨三檔＋chain.json 這一期全部履約價。
@@ -539,6 +631,8 @@ def make_handler(backend):
                                    "last": backend.chip_alerts.last,
                                    "note": "後端監控，頁面沒開也跳 Windows 通知＋聲音；"
                                            "電腦關機/後端沒開就不會響，手機推播目前做不到"})
+            if path == "/api/heatmap":
+                return self._json(backend.heatmap())
             if path == "/api/indices":
                 return self._json(backend.indices())
             if path == "/api/klines":

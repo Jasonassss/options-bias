@@ -1,6 +1,6 @@
 /* ⑥ 個股：族群熱力圖、今日漲什麼族群、個股排行、強勢股（盤後資料 data/stocks.json） */
 const Stocks = (() => {
-  let D = null, loading = false, selSector = null, rankKind = 'gainers';
+  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false;
   const RANKN = { gainers: '漲幅榜', losers: '跌幅榜', value: '成交金額榜', volume: '成交量榜' };
   async function load() {
     if (D || loading) return;
@@ -9,6 +9,24 @@ const Stocks = (() => {
     catch (e) { D = { err: true } }
     loading = false;
     if (S.route === 'stocks') renderAll(true);
+    pollLive();
+  }
+  // 熱力圖即時：後端 /api/heatmap（證交所MIS樣本）每20秒更新；抓不到保留盤後並標日期
+  async function pollLive() {
+    if (polling || !apiBase()) return;
+    polling = true;
+    try {
+      const h = await getJSON(apiBase() + '/api/heatmap', 20000);
+      if (h?.live && h.sectors?.length && D && !D.err) {
+        D = { ...D, sectors: h.sectors, breadth: h.breadth, rank: h.rank,
+              strong: h.strong, watch: h.watch?.length ? h.watch : D.watch,
+              live: true, sample_n: h.sample_n };
+        liveAt = h.updated;
+        if (S.route === 'stocks' && !(window.__userInteracting && window.__userInteracting())) renderAll(true);
+      }
+    } catch (e) { /* 後端未連上：盤後資料，標日期 */ }
+    polling = false;
+    setTimeout(pollLive, 20000);
   }
   const yi = v => v == null ? '–' : (v / 1e8).toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' 億';
   const lots = v => v == null ? '–' : n(Math.round(v / 1000)) + ' 張';
@@ -157,11 +175,11 @@ const Stocks = (() => {
     const boxes = treemap(heatWeight(secs));
     if (!selSector || !secs.find(s2 => s2.name === selSector)) selSector = byPct[0]?.name;
     const sel = secs.find(s2 => s2.name === selSector);
-    const liveNote = S.src === 'live'
-      ? '群益即時已連上，但個股族群資料仍是盤後彙總（即時個股行情未串接）。'
-      : '盤後資料，非即時；群益後端連上後台指期會切即時，個股族群仍以盤後為準。';
-    el.innerHTML = `<section class="hero"><h1>個股：${esc(D.date)} 漲什麼族群？</h1>
-<p>全市場 <b class="num">${n(b.n)}</b> 檔普通股（上市＋上櫃），上漲 <b class="r">${n(b.up)}</b> 家、下跌 <b class="g">${n(b.dn)}</b> 家、平盤 ${n(b.flat)} 家；漲停附近 <b class="r">${n(b.lu)}</b> 家、跌停附近 <b class="g">${n(b.ld)}</b> 家；總成交金額 <b class="num">${yi(b.val)}</b>。${liveNote}</p></section>
+    const liveNote = D.live
+      ? `即時更新中（證交所MIS，族群前段 ${n(D.sample_n)} 檔樣本，每20秒刷新，最後更新 ${liveAt ? liveAt.slice(11, 19) : ''}；家數/金額為樣本非全市場）。`
+      : `盤後資料（資料日 ${esc(D.date)}，非即時；後端連上後自動切即時熱力圖）。`;
+    el.innerHTML = `<section class="hero"><h1>個股：${D.live ? '即時' : esc(D.date)} 漲什麼族群？</h1>
+<p>${D.live ? '樣本' : '全市場'} <b class="num">${n(b.n)}</b> 檔普通股（上市＋上櫃），上漲 <b class="r">${n(b.up)}</b> 家、下跌 <b class="g">${n(b.dn)}</b> 家、平盤 ${n(b.flat)} 家；漲停附近 <b class="r">${n(b.lu)}</b> 家、跌停附近 <b class="g">${n(b.ld)}</b> 家；總成交金額 <b class="num">${yi(b.val)}</b>。${liveNote}</p></section>
 ${tripleCard()}
 
 <section class="sec"><h2>族群熱力圖 <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
@@ -195,7 +213,7 @@ ${sel ? `<h3 class="cyc">${esc(sel.name)}：<span class="${cls(sel.pct)}">${s(se
 ${stockTable(D.rank[rankKind] || [])}
 <p class="muted">漲跌幅榜可能出現超過 10%：新上市櫃股票前 5 個交易日沒有漲跌幅限制，屬正常現象，不要當成一般漲停追。</p></section>
 
-<section class="sec"><h2>強勢股 <small class="muted">條件寫在標題，盤後快照</small></h2>
+<section class="sec"><h2>強勢股 <small class="muted">條件寫在標題，${D.live ? '即時樣本' : '盤後快照'}</small></h2>
 <h3 class="cyc">漲停／接近漲停（漲幅 ≥ 9.4%，共 ${n(b.lu)} 家，依成交金額）</h3>
 ${stockTable(D.strong.limit_up.slice(0, 20))}
 <h3 class="cyc">接近漲停但未鎖（漲幅 7%～9.4%）</h3>
@@ -210,7 +228,7 @@ ${D.strong.limit_down.length ? `<h3 class="cyc">跌停／接近跌停（跌幅 �
     <b>${esc(s2.name)}</b><span class="${cls(s2.pct)}"><b>${s(s2.pct, 2)}%</b></span>
     <small>成交 ${yi(s2.val)}・漲 ${s2.up}／跌 ${s2.dn}／平 ${s2.flat}${s2.lu ? `・漲停 ${s2.lu}` : ''}${s2.ld ? `・跌停 ${s2.ld}` : ''}</small></button>`;
 
-  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>這是盤後資料，週末顯示最近交易日，不是即時報價。</li><li>三重底檢核：收盤帶量站上頸線＋回測不破才確認，跌破低點失效，形成中先買不算訊號。</li></ul>'];
+  X['page-stocks'] = ['個股怎麼看', '<ul><li>熱力圖：方塊越大代表該族群今天成交金額越大，紅色漲、綠色跌，先看大方塊的顏色就知道今天錢往哪去。</li><li>點任一族群方塊或排行列，下方會列出該族群成交金額最大的個股。</li><li>族群漲跌幅用成交金額加權，權值股一句話就能決定族群顏色；家數（漲幾家跌幾家）看排行右邊。</li><li>後端連上時熱力圖每20秒即時更新（證交所MIS樣本）；未連上顯示盤後資料並標日期。</li><li>三重底檢核：收盤帶量站上頸線＋回測不破才確認，跌破低點失效，形成中先買不算訊號。</li></ul>'];
   P.stocks = { render: page };
   return { load };
 })();
