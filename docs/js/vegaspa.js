@@ -1,0 +1,148 @@
+// Abby「維加斯+斐波+PA」觀察組（使用者 2026-12-22 明確要求加入指標）：
+// ②K線頁白話卡＋一鍵開關，與 8 指數詳情頁同一組開關（multik.js 的 vegas/fibo/pa，台指期 tx 同步）。
+// 預設關閉、觀察模式、不進法人燈號、不是買賣訊號；回測分級誠實標示（隧道△/穿越追價✗/斐波？/PA BOS△）。
+// 只讀 data/kline_d.json 與 data/kline_5m.json 計算，不改任何既有指標算法、訊號或燈號，backend 不用重開。
+(() => {
+  const CFGKEY = 'txo.multik.ta.v2', LOGKEY = 'txo.vegaslog';
+  let daily = null, m60 = null, loading = false;
+  const F = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('zh-TW');
+  const pct = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+  const ema = (a, p) => { const k = 2 / (p + 1); let e = a[0]; return a.map((v, i) => (e = i === 0 ? v : v * k + e * (1 - k))); };
+  const loadCfg = () => { try { return JSON.parse(localStorage.getItem(CFGKEY) || '{}') || {} } catch (e) { return {} } };
+  const txCfg = () => { const all = loadCfg(); all.tx = all.tx || { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} }; all.tx.on = all.tx.on || {}; return [all, all.tx]; };
+  const saveTx = fn => { const [all, c] = txCfg(); fn(c); try { localStorage.setItem(CFGKEY, JSON.stringify(all)) } catch (e) {} };
+  const livePrice = () => { const t = document.getElementById('uprice')?.textContent || '';
+    const m = t.replace(/,/g, '').match(/\d{4,6}(?:\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+
+  const style = document.createElement('style');
+  style.textContent = `.vp-bar{background:#10222b;border:2px solid #00e5ff;border-radius:12px;padding:10px 12px;margin:10px 0;line-height:1.7}
+.vp-bar button,.vp-card button{min-height:48px;font-size:16px;font-weight:800;border-radius:10px;padding:10px 14px;margin:4px 8px 4px 0;cursor:pointer;background:#2a2124;color:#f7f1ee;border:2px solid #00e5ff}
+.vp-bar button.on,.vp-card button.on{background:#00e5ff;color:#06222b}
+.vp-card{line-height:1.8}
+.vp-card input{min-height:48px;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9);width:130px;max-width:42vw;margin:4px 6px 4px 0}
+.vp-card .vp-row{margin:8px 0;overflow-wrap:anywhere}
+@media(max-width:420px){.vp-bar button,.vp-card button{width:100%;margin-right:0}}`;
+  document.head.appendChild(style);
+
+  function compute() {
+    if (!daily || daily.c.length < 200) return null;
+    const closes = daily.c, N = closes.length, lastClose = closes[N - 1];
+    const price = livePrice() || lastClose;
+    const e12 = ema(closes, 12)[N - 1], e144 = ema(closes, 144)[N - 1], e169 = ema(closes, 169)[N - 1];
+    const tHi = Math.max(e144, e169), tLo = Math.min(e144, e169);
+    let mTxt = '60分隧道資料載入中';
+    if (m60 && m60.length >= 170) { const mc = m60.map(b => b.c);
+      const a = ema(mc, 144).at(-1), b = ema(mc, 169).at(-1);
+      mTxt = `60分隧道 ${F(Math.min(a, b))}~${F(Math.max(a, b))}，價格在${price > Math.max(a, b) ? '上方（短波段偏多）' : price < Math.min(a, b) ? '下方（短波段偏空）' : '隧道內（拉扯）'}（5分K合成、看約6天）`; }
+    // 斐波：手動覆寫優先，否則自動近波段（近180日高、其前360日低；與詳情頁同法）
+    const [, c] = txCfg(); let hiP, loP, segTxt;
+    if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; segTxt = '手動波段'; }
+    else { let hiI = Math.max(0, N - 61); // 近60日高（不含最近4日）、其前180日低，與回測腳本同法
+      for (let i = hiI; i < N - 4; i++) if (daily.h[i] > daily.h[hiI]) hiI = i;
+      let loI = Math.max(0, hiI - 180);
+      for (let i = loI; i <= hiI; i++) if (daily.l[i] < daily.l[loI]) loI = i;
+      hiP = daily.h[hiI]; loP = daily.l[loI];
+      segTxt = `自動近波段 ${daily.d[loI]}低${F(loP)}→${daily.d[hiI]}高${F(hiP)}`; }
+    const rg = hiP - loP, lv = [0.236, 0.382, 0.5, 0.618, 0.786].map(r => [r, hiP - r * rg])
+      .concat([1.272, 1.618].map(r => [r, loP + r * rg]));
+    const touch = lv.filter(([, p]) => Math.abs(price / p - 1) <= 0.005).map(([r]) => r);
+    const priorH = Math.max(...daily.h.slice(N - 21, N - 1)), priorL = Math.min(...daily.l.slice(N - 21, N - 1));
+    const bos = lastClose > priorH ? 'BOS向上成立' : lastClose < priorL ? 'BOS向下成立' : 'BOS未成立（區間內）';
+    const sweepHi = daily.h[N - 1] > priorH && lastClose < priorH, sweepLo = daily.l[N - 1] < priorL && lastClose > priorL;
+    const priceOf = r => r < 1 ? hiP - r * rg : loP + r * rg;
+    const bands = [[0,0.236],[0.236,0.382],[0.382,0.5],[0.5,0.618],[0.618,0.786],[0.786,1],[1,1.272],[1.272,1.618]]
+      .map(([r1,r2]) => ({ r1, r2, zlo: Math.min(priceOf(r1),priceOf(r2)), zhi: Math.max(priceOf(r1),priceOf(r2)) }));
+    const curBand = bands.find(b => price >= b.zlo && price <= b.zhi) || null;
+    return { date: daily.d[N - 1], lastClose, price, e12, tLo, tHi, mTxt, hiP, loP, segTxt, lv, touch, priorH, priorL, bos, sweepHi, sweepLo, bands, curBand };
+  }
+
+  function logDaily(r) {
+    try { const arr = JSON.parse(localStorage.getItem(LOGKEY) || '[]');
+      const rec = { date: r.date, close: r.lastClose, price: r.price, tunnelLo: Math.round(r.tLo), tunnelHi: Math.round(r.tHi),
+        pos: r.price > r.tHi ? 'above' : r.price < r.tLo ? 'below' : 'inside', ema12: Math.round(r.e12),
+        fiboSeg: [r.loP, r.hiP], fibo: Object.fromEntries(r.lv.map(([k, p]) => [k, Math.round(p)])),
+        fiboTouch: r.touch, fiboSpace: r.curBand ? [r.curBand.r1, r.curBand.r2] : null, bos: r.bos, prior20H: r.priorH, prior20L: r.priorL, sweepHi: r.sweepHi, sweepLo: r.sweepLo };
+      const i = arr.findIndex(x => x.date === r.date);
+      if (i >= 0) arr[i] = rec; else arr.push(rec);
+      localStorage.setItem(LOGKEY, JSON.stringify(arr.slice(-240))); } catch (e) {}
+  }
+
+  function html() {
+    const [, c] = txCfg(), r = compute();
+    const allOn = c.on.vegas && c.on.fibo && c.on.pa;
+    const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" class="${c.on[id] ? 'on' : ''}" style="border-color:${col}">${label}：${c.on[id] ? '開' : '關'}</button>`;
+    const bar = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
+      + `<button type="button" data-vp-all="1" class="${allOn ? 'on' : ''}">維加斯+斐波+PA 一起${allOn ? '關' : '開'}</button>`
+      + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波？待驗證、PA BOS△；穿越追價與掃高做空✗不行。</span>`;
+    if (!r) return { bar, card: '<h2>Abby 維加斯+斐波+PA 觀察卡</h2><p>日K資料載入中…</p>' };
+    logDaily(r);
+    const pos = r.price > r.tHi ? `在日K隧道上方（距隧道頂 ${pct((r.price / r.tHi - 1) * 100)}）`
+      : r.price < r.tLo ? `在日K隧道下方（距隧道底 ${pct((r.price / r.tLo - 1) * 100)}），格局未翻多`
+      : '在日K隧道裡面（多空拉扯）';
+    const card = `<h2>Abby 維加斯+斐波+PA 觀察卡（預設關・不進燈號）</h2>`
+      + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波/PA數天到數月。</div>`
+      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" class="${c.on.fibozone !== false ? 'on' : ''}" style="border-color:#ff9100">斐波空間色帶：${c.on.fibozone !== false ? '開' : '關'}</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
+      + `<div class="vp-row"><b>目前讀數（${r.date}收 ${F(r.lastClose)}，現價 ${F(r.price)}）：</b>日K隧道 ${F(r.tLo)}~${F(r.tHi)}、EMA12 ${F(r.e12)}，價格${pos}；${r.mTxt}。</div>`
+      + `<div class="vp-row"><b>斐波（${r.segTxt}）：</b>${r.lv.map(([k, p]) => k + '=' + F(p)).join('、')}${r.touch.length ? `；現價正觸及 ${r.touch.join('、')}（±0.5%內）` : ''}。手動覆寫：<input type="text" inputmode="decimal" data-vp-hi value="${c.vpHi || ''}" placeholder="波段高" aria-label="斐波波段高"><input type="text" inputmode="decimal" data-vp-lo value="${c.vpLo || ''}" placeholder="波段低" aria-label="斐波波段低"><button type="button" data-vp-save="1">儲存波段</button><button type="button" data-vp-clear="1">回自動波段</button></div>`
+      + `<div class="vp-row"><b>斐波空間（色帶，不是斐波均線）：</b>${r.curBand ? `現價 ${F(r.price)} 落在 <b>${r.curBand.r1}–${r.curBand.r2} 空間</b>（${F(r.curBand.zlo)}~${F(r.curBand.zhi)}）${r.curBand.r1 >= 0.5 && r.curBand.r2 <= 1 ? '，回檔已過半、還沒到0.618深回檔' : ''}` : '現價在波段空間之外'}`
+      + r.bands.slice().reverse().map((b, i) => { const cols = ['#ff80ab','#ff4081','#b388ff','#40c4ff','#69f0ae','#ffd740','#ff9100','#ff5252'];
+          const cur = r.curBand && b.r1 === r.curBand.r1;
+          return `<div style="background:${cols[i]}${cur ? '55' : '22'};border:${cur ? '2.5px' : '1px'} solid ${cols[i]};border-radius:6px;padding:3px 8px;margin:2px 0;font-size:14.5px">${b.r1}–${b.r2} 空間　${F(b.zlo)} ~ ${F(b.zhi)}${cur ? '　◀ 現價在這' : ''}</div>`; }).join('') + `</div>`
+      + `<div class="vp-row"><b>PA：</b>前20日高 ${F(r.priorH)}、前20日低 ${F(r.priorL)}，${r.bos}${r.sweepHi ? '；今日掃高回收（假突破警示、不要做空）' : ''}${r.sweepLo ? '；今日掃低回收（不殺低警示）' : ''}。HH/HL/LH/LL標記在詳情圖上。</div>`
+      + `<div class="vp-row"><b>對後續行情的影響：</b>日K隧道下方反彈先看隧道與斐波0.5附近壓不壓，站回隧道才算格局翻多；60分隧道上方只代表短波段偏多、跟日K格局打架時縮小部位。BOS破前20日高是順勢確認、不是追價理由。</div>`
+      + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波回撤？待驗證（事件太少、分段翻號，單獨不當買點）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日記錄存 txo.vegaslog 供08:35驗證。</div>`;
+    return { bar, card };
+  }
+
+  function mount() {
+    const route = document.body.dataset.route || location.hash.slice(1);
+    const detail = document.getElementById('multik-detail');
+    const detailOpen = detail && !detail.hidden && detail.innerHTML;
+    let bar = document.getElementById('vegaspa-bar'), card = document.getElementById('vegaspa-ind');
+    if (route !== 'kline' || detailOpen) { bar?.remove(); card?.remove(); return; }
+    const nav = document.getElementById('multik-nav'), settings = document.getElementById('k-settings');
+    if (!nav && !settings) return;
+    if (!daily && !loading) { loading = true;
+      fetch('data/kline_d.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' }).then(r => r.json()).then(d => { daily = d; mount(); }).catch(() => { loading = false; });
+      fetch('data/kline_5m.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' }).then(r => r.json()).then(d => {
+        const buckets = new Map();
+        for (const b of d.bars || []) { const k = Math.floor(b[0] / 60);
+          const cur = buckets.get(k); if (!cur) buckets.set(k, { h: b[2], l: b[3], c: b[4] });
+          else { cur.h = Math.max(cur.h, b[2]); cur.l = Math.min(cur.l, b[3]); cur.c = b[4]; } }
+        m60 = [...buckets.values()]; mount(); }).catch(() => {});
+    }
+    if (card && card.contains(document.activeElement)) return; // 輸入中不重建、不洗掉打字
+    if (window.getSelection && String(window.getSelection())) return; // 選字複製中凍結
+    const { bar: barHtml, card: cardHtml } = html();
+    if (!bar) { bar = document.createElement('div'); bar.id = 'vegaspa-bar'; bar.className = 'vp-bar';
+      nav ? nav.before(bar) : settings.before(bar); }
+    if (bar.innerHTML !== barHtml) bar.innerHTML = barHtml;
+    if (!card) { card = document.createElement('section'); card.id = 'vegaspa-ind'; card.className = 'sec vp-card';
+      nav ? nav.after(card) : settings.before(card); }
+    if (card.innerHTML !== cardHtml) card.innerHTML = cardHtml;
+  }
+
+  document.addEventListener('click', e => {
+    const all = e.target.closest?.('[data-vp-all]');
+    const tog = e.target.closest?.('[data-vp-toggle]');
+    const save = e.target.closest?.('[data-vp-save]');
+    const clear = e.target.closest?.('[data-vp-clear]');
+    if (!all && !tog && !save && !clear) return;
+    saveTx(c => {
+      if (all) { const on = !(c.on.vegas && c.on.fibo && c.on.pa); c.on.vegas = c.on.fibo = c.on.pa = on; if (on) c.on.fibozone = true; }
+      if (tog) { const id = tog.dataset.vpToggle; c.on[id] = id === 'fibozone' ? !(c.on.fibozone !== false) : !c.on[id]; }
+      if (save) { c.vpHi = parseFloat(document.querySelector('[data-vp-hi]')?.value) || '';
+        c.vpLo = parseFloat(document.querySelector('[data-vp-lo]')?.value) || '';
+        if (c.vpHi && c.vpLo) c.on.fibo = true; }
+      if (clear) { c.vpHi = ''; c.vpLo = ''; }
+    });
+    location.reload(); // 讓詳情頁 multik 重新讀開關，線與標記立刻一致
+  });
+  let queued = false;
+  new MutationObserver(() => { if (queued) return; queued = true;
+    requestAnimationFrame(() => { queued = false; mount(); }); })
+    .observe(document.body, { childList: true, subtree: true });
+  addEventListener('hashchange', () => setTimeout(mount, 50));
+  mount();
+  setInterval(mount, 4000); // 跟行情：現價變了讀數跟著重算
+})();
