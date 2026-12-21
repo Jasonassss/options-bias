@@ -829,7 +829,7 @@ def oi_card_svg(c, m, out):
     fmt = lambda v: "–" if v is None else f"{round(v):,}"
     sgn = lambda v: "–" if v is None else ("+" if v > 0 else "") + fmt(v)
     W, row_h, top = 1080, 30, 430
-    H = top + len(rows) * row_h + 300
+    H = top + len(rows) * row_h + 780
     max_oi = max([1] + [max((r.get("c") or {}).get("oi") or 0, (r.get("p") or {}).get("oi") or 0) for r in rows])
     e = []
     e.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Noto Sans TC,sans-serif">')
@@ -868,10 +868,56 @@ def oi_card_svg(c, m, out):
             col = "#ff8a3d" if wall_c and r["k"] == wall_c["k"] else "#4be38f"
             e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="{col}" stroke-width="3"/>')
     fy = top + len(rows) * row_h + 60
-    verdict = ("籌碼偏薄、牆未成形：未平倉合計 " + fmt(tot_c + tot_p) + " 口，最大 OI 先不要當支撐壓力。"
-               if thin else
-               f"上方 Call 最大 OI {fmt(wall_c['k'])} 接近容易有壓、站穩穿過才算解除；下方 Put 最大 OI {fmt(wall_p['k'])} 接近常有撐、跌破防加速。牆是部位堆積處，準度待驗證。")
-    t(48, fy, "白話判讀：" + verdict, 26)
+    # 對行情判斷白話（2026-12-22 使用者要求圖卡加解釋）：與 oicard.js judge() 同邏輯
+    if thin:
+        verdict = ("目前對行情判斷【中性・無判斷】：籌碼偏薄、牆未成形，未平倉合計 " + fmt(tot_c + tot_p) +
+                   " 口太少，最大 OI 先不要當支撐壓力；等累積幾天、牆變厚再判。")
+    else:
+        cw, pw = wall_c["k"], wall_p["k"]
+        dc = (cw / spot - 1) * 100 if spot else None
+        dp = (spot / pw - 1) * 100 if spot else None
+        score, reasons = 0, []
+        if dc is not None and dp is not None:
+            if dp < 1.5:
+                score += 1; reasons.append(f"現價貼近 Put 牆 {fmt(pw)}（只高 {dp:.2f}%），下方有緩衝、跌破防加速")
+            elif dc < 1.5:
+                score -= 1; reasons.append(f"現價貼近 Call 牆 {fmt(cw)}（只差 {dc:.2f}%），上方壓力近、追高賠率差")
+            else:
+                reasons.append(f"現價在兩牆中間（距 Call 牆 {fmt(cw)} 還有 {dc:.2f}%、高於 Put 牆 {fmt(pw)} {dp:.2f}%），牆只給區間")
+        pv = pcr[-1]["oi"] if pcr else None
+        if pv is not None:
+            if pv < 70:
+                score += 1; reasons.append(f"PCR(OI) {fmt(pv)}% 偏低＝Call 部位相對多、偏樂觀（避險少、跌時緩衝薄）")
+            elif pv > 110:
+                score -= 1; reasons.append(f"PCR(OI) {fmt(pv)}% 偏高＝Put 避險多、情緒保守")
+            else:
+                reasons.append(f"PCR(OI) {fmt(pv)}% 中性")
+        if basis is not None:
+            if basis > 50:
+                score += 1; reasons.append(f"正價差 +{fmt(basis)} 點，短線買盤積極")
+            elif basis < -50:
+                score -= 1; reasons.append(f"逆價差 {fmt(basis)} 點，短線偏保守")
+            else:
+                reasons.append(f"正逆價差 {sgn(basis)} 點接近平水")
+        if inst:
+            f = inst[-1]["foreign"]
+            if f < -60000:
+                score -= 1; reasons.append(f"外資淨空 {fmt(-f)} 口偏大，避險未退（也是回補燃料）")
+            elif f > 0:
+                score += 1; reasons.append(f"外資淨多 {fmt(f)} 口，法人站多方")
+            else:
+                reasons.append(f"外資淨空 {fmt(-f)} 口不極端")
+        bias = "偏多" if score >= 2 else "偏空" if score <= -2 else "中性偏多" if score == 1 else "中性偏空" if score == -1 else "中性"
+        verdict = (f"目前對行情判斷【{bias}】（結算前短線區間）：" + "；".join(reasons) +
+                   f"。轉強：收盤站上 Call 牆 {fmt(cw)} 守住，壓力解除；轉弱：收盤跌破 Put 牆 {fmt(pw)}，緩衝失效防加速。")
+    verdict += ("解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；Call牆=上方Call最多處常當壓力、"
+                "Put牆=下方Put最多處常當支撐，但牆只是部位堆積區、不知道買賣方，不保證撐壓、準度待驗證。"
+                "PCR低=偏樂觀、高=避險濃；正價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。")
+    # 手機放大看得清：28px、每行約34字自動換行不溢出
+    txt = "白話判讀：" + verdict
+    for i in range(0, len(txt), 34):
+        t(48, fy + (i // 34) * 40, txt[i:i + 34], 28)
+        fy += 40
     t(48, H - 88, "做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。", 23, "#c9bab6")
     t(48, H - 44, f"來源：{c.get('source','期交所盤後資料')}；更新 {c.get('updated', date_txt)}；與 T 字表同源。", 23, "#c9bab6")
     e.append("</svg>")

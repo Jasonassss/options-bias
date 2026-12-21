@@ -190,6 +190,29 @@ const Stocks = (() => {
       + `${chk('3日價不跌', price3 >= 0, s(price3, 2) + '%')}・`
       + `${chk('大盤3日跌', tx3 < 0, '台指期' + s(tx3, 2) + '%')}<br>${verdict}</p>`;
   }
+  // 自選量價對行情判斷白話（2026-12-22 使用者要求）：依當日漲跌×量比×3日價即時組裝
+  function watchJudge(cfg, r, volRatio, isLive) {
+    const pctv = r[5];
+    const hist = Object.keys(D.watch_hist || {}).sort().filter(d => d < D.date && D.watch_hist[d][cfg.code])
+      .map(d => D.watch_hist[d][cfg.code][0]);
+    const p3 = hist.length >= 3 ? (r[4] / hist[hist.length - 3] - 1) * 100 : null;
+    let bias, why;
+    if (volRatio == null) { bias = pctv > 0.5 ? '中性偏多' : pctv < -0.5 ? '中性偏空' : '中性';
+      why = '量比歷史累積中，先只看價格方向，量價是否同向還不能判'; }
+    else if (pctv > 0.5 && volRatio >= 1.2) { bias = '偏多'; why = '價漲量增，量價同向、買盤有跟上'; }
+    else if (pctv > 0.5 && volRatio < 0.7) { bias = '中性偏多但追價意願弱'; why = '價漲量縮，漲得動但追的人少、防漲多拉回'; }
+    else if (pctv < -0.5 && volRatio >= 1.2) { bias = '偏空'; why = '價跌量增，賣壓放大、量價同向轉弱'; }
+    else if (pctv < -0.5 && volRatio < 0.7) { bias = '中性偏空但賣壓不重'; why = '價跌量縮，比較像漲多休息/沒人追殺，不急著看空'; }
+    else if (volRatio >= 1.5) { bias = '中性・量先動'; why = '價格沒什麼動但量放大，有人在換手/布局，等價格表態再判方向'; }
+    else { bias = '中性'; why = '價量都平淡，沒有方向訊號'; }
+    const role = cfg.code === '2330'
+      ? '台積電權重約四成，它偏多偏空幾乎等於大盤方向，它轉弱大盤很難獨強'
+      : '中華電信是防禦股，大盤跌它逆勢放量不跌是恐慌尾聲觀察（見下方E型），大盤漲它量縮平盤是避險退潮';
+    const flip = cfg.code === '2330'
+      ? '轉強看帶量站穩今日高點上方、轉弱看放量跌破今日低點'
+      : '轉強/轉弱主要看大盤：它自己量價只當情緒溫度計、不單獨下方向';
+    return `<p><b>對行情判斷【${bias}】</b>（看當日到數日）：${why}；今日 ${s(pctv, 2)}%${volRatio != null ? '、量比 ' + volRatio.toFixed(2) + '倍' : ''}${p3 != null ? '、3日價 ' + s(p3, 2) + '%' : ''}${isLive ? '（盤中暫算、收盤才定版）' : ''}。${role}；${flip}。</p>`;
+  }
   function selfWatchCard() {
     const watch = {};
     (D.watch || []).forEach(r => watch[r[0]] = r);
@@ -215,7 +238,7 @@ const Stocks = (() => {
 <div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
 <p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${s(r[5], 2)}%</b>
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
-<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${cfg.code === '2412' ? chtEState(r, isLive) : ''}</div>`;
+<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive)}${cfg.code === '2412' ? chtEState(r, isLive) : ''}</div>`;
     }).join('');
     return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${D.live ? '即時價每20秒更新' : '盤後價標日期，後端連上自動切即時'}</small></h2>
 <div class="sigs">${rows}</div>
