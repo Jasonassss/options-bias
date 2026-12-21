@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2560" viewBox="0 0 1080 2560" font-family="Noto Sans TC,sans-serif">
-<rect width="1080" height="2560" fill="#171214"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="3040" viewBox="0 0 1080 3040" font-family="Noto Sans TC,sans-serif">
+<rect width="1080" height="3040" fill="#171214"/>
 <text x="48" y="72" font-size="52" fill="#f7f1ee" font-weight="700" text-anchor="start">台指選擇權 OI 籌碼圖卡</text>
 <text x="48" y="130" font-size="30" fill="#c9bab6" font-weight="400" text-anchor="start">12/23 週三週選（W4）　資料日 2026-12-21</text>
 <text x="48" y="190" font-size="40" fill="#f5c518" font-weight="700" text-anchor="start">台指期 39,873（+1,144）</text>
@@ -313,7 +313,18 @@
 <rect x="630" y="2235" width="11" height="20" fill="#35d07f"/>
 <text x="442.5843264716504" y="2251" font-size="22" fill="#ffb3b4" font-weight="400" text-anchor="end">14</text>
 <text x="646.7186710003612" y="2251" font-size="22" fill="#a9ecc6" font-weight="400" text-anchor="start">106</text>
-<text x="48" y="2320" font-size="26" fill="#f0e7e4" font-weight="400" text-anchor="start">白話判讀：上方 Call 最大 OI 41,000 接近容易有壓、站穩穿過才算解除；下方 Put 最大 OI 38,000 接近常有撐、跌破防加速。牆是部位堆積處，準度待驗證。</text>
-<text x="48" y="2472" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。</text>
-<text x="48" y="2516" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">來源：期交所盤後資料（2026-12-21 日盤，價格用結算價）；更新 2026-12-22T01:28:30+08:00；與 T 字表同源。</text>
+<text x="48" y="2320" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">白話判讀：目前對行情判斷【中性偏多】（結算前短線區間）：現價在兩牆中</text>
+<text x="48" y="2400" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">間（距 Call 牆 41,000 還有 2.83%、高於 Put </text>
+<text x="48" y="2480" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">牆 38,000 4.93%），牆只給區間；PCR(OI) 56% </text>
+<text x="48" y="2560" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">偏低＝Call 部位相對多、偏樂觀（避險少、跌時緩衝薄）；正價差 +</text>
+<text x="48" y="2640" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">352 點，短線買盤積極；外資淨空 107,488 口偏大，避險未退</text>
+<text x="48" y="2720" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">（也是回補燃料）。轉強：收盤站上 Call 牆 41,000 守住，</text>
+<text x="48" y="2800" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">壓力解除；轉弱：收盤跌破 Put 牆 38,000，緩衝失效防加速。</text>
+<text x="48" y="2880" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；Call</text>
+<text x="48" y="2960" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">牆=上方Call最多處常當壓力、Put牆=下方Put最多處常當支撐，</text>
+<text x="48" y="3040" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">但牆只是部位堆積區、不知道買賣方，不保證撐壓、準度待驗證。PCR低=</text>
+<text x="48" y="3120" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">偏樂觀、高=避險濃；正價差正=積極、逆=保守；外資淨空大是壓抑也是回</text>
+<text x="48" y="3200" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">補燃料。</text>
+<text x="48" y="2952" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。</text>
+<text x="48" y="2996" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">來源：期交所盤後資料（2026-12-21 日盤，價格用結算價）；更新 2026-12-22T01:33:06+08:00；與 T 字表同源。</text>
 </svg>
