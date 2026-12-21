@@ -23,7 +23,7 @@ import time
 
 UA = {"User-Agent": "Mozilla/5.0"}
 TW = dt.timezone(dt.timedelta(hours=8))
-KEEP = 260  # 每檔保留約一年日 K
+KEEP = 1200  # 每檔保留約五年日 K（284均線/43月線才算得出）
 
 
 def num(x):
@@ -36,7 +36,7 @@ def num(x):
 def yahoo(sym):
     """Yahoo chart API 日 K，回傳 [{d,o,h,l,c,v}]。"""
     import requests
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=2y&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=10y&interval=1d"
     r = requests.get(url, headers=UA, timeout=30)
     r.raise_for_status()
     res = r.json()["chart"]["result"][0]
@@ -172,13 +172,18 @@ def main():
             print(f"  {label} 失敗，沿用上次：{ex}")
             items[key] = item(key, label, source, [])
 
+    # 櫃買：官方 OpenAPI 只回當月，先用 Yahoo ^TWOII 補長歷史，官方當月覆蓋最新
+    try:
+        merge(hist, "tpex", yahoo("%5ETWOII"))
+    except Exception as ex:  # noqa: BLE001
+        print(f"  櫃買 Yahoo 歷史失敗：{ex}")
     try:
         bars = merge(hist, "tpex", tpex_month())
     except Exception as ex:  # noqa: BLE001
         print(f"  櫃買指數失敗，沿用累積：{ex}")
         bars = merge(hist, "tpex", [])
-    items["tpex"] = item("tpex", "櫃買指數", "櫃買中心 OpenAPI tpex_index（官方，當月＋每日累積）",
-                         bars, note="官方只回當月，歷史每日累積中" if len(bars) < 60 else "")
+    items["tpex"] = item("tpex", "櫃買指數", "櫃買中心 OpenAPI（官方當月）＋Yahoo ^TWOII 長歷史",
+                         bars, note="歷史補齊中" if len(bars) < 300 else "")
 
     try:
         snap = ftse_snapshot()
@@ -187,12 +192,12 @@ def main():
         snap = None
     bars = merge(hist, "ftse", [snap] if snap else [])
     items["ftse"] = item("ftse", "富台指", "TradingView 延遲行情 SGX:TWN1!（新加坡富時台灣指數期貨，每日快照累積）",
-                         bars, note="無公開歷史，每日快照累積中" if len(bars) < 60 else "")
+                         bars, note="公開歷史不足，群益後端日K補齊；每日快照累積中" if len(bars) < 300 else "")
 
-    # 摩台指：往回補約 90 個交易日，cache 有的跳過
+    # 摩台指：往回補約 420 個交易日，cache 有的跳過
     slot = hist.setdefault("msci", {})
     want, d = [], now.date()
-    while len(slot) + len(want) < 90 and len(want) < 110:
+    while len(slot) + len(want) < 420 and len(want) < 760:
         d -= dt.timedelta(days=1)
         if d.weekday() < 5 and d.isoformat() not in slot:
             want.append(d)

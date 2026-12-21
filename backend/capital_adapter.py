@@ -85,6 +85,7 @@ class QuoteStore:
         self.account = {"available": False, "state": "off",
                         "detail": "尚未查詢帳戶（只讀，不下單）", "positions": [],
                         "rights": None, "updated_at": None}
+        self.klines = {}  # key -> {minute:{bars,...}, daily:{...}} 群益歷史K
 
     def set_account(self, **kw):
         with self._lock:
@@ -114,6 +115,20 @@ class QuoteStore:
     def set_status(self, **kw):
         with self._lock:
             self.status.update(kw)
+
+    def set_kline(self, key, kind, bars=None, source="", note="", error=""):
+        with self._lock:
+            slot = self.klines.setdefault(key, {})
+            old = slot.get(kind) or {}
+            slot[kind] = {"bars": bars if bars is not None else old.get("bars", []),
+                          "source": source or old.get("source", ""),
+                          "note": note, "error": error,
+                          "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
+
+    def kline_snapshot(self):
+        import copy
+        with self._lock:
+            return copy.deepcopy(self.klines)
 
 
 def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_digit}",
@@ -175,6 +190,33 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
     return out
 
 
+def parse_kline_row(data):
+    """群益 K 線列 'yyyy/MM/dd HH:mm, O, H, L, C, V'（日K無時間）→ bar dict。
+    解析不了回 None；空棒（量0且價0）丟棄，量0但有價保留。"""
+    if not isinstance(data, str):
+        return None
+    parts = [x.strip() for x in data.strip().split(",")]
+    if len(parts) < 5 or not parts[0] or parts[0].startswith("#"):
+        return None
+    try:
+        o, h, l, c = (float(parts[i]) for i in range(1, 5))
+        v = float(parts[5]) if len(parts) > 5 and parts[5] else 0
+    except ValueError:
+        return None
+    if o <= 0 and h <= 0 and l <= 0 and c <= 0:
+        return None
+    when = parts[0].replace("/", "-")
+    return {"d": when, "o": o, "h": h, "l": l, "c": c, "v": v}
+
+
+def dedupe_bars(bars):
+    slot = {}
+    for b in bars or []:
+        if b and b.get("d"):
+            slot[b["d"]] = b
+    return [slot[d] for d in sorted(slot)]
+
+
 class MockAdapter:
     """測試用：把盤後價加小幅跳動當即時報價，source 會標明示範。"""
 
@@ -184,6 +226,24 @@ class MockAdapter:
 
     def start(self):
         self.store.set_status(state="mock", detail="示範模式（mock），不是真實行情")
+        # 示範分K/日K：讓前端分K合成與詳情頁在 mock 也能測（標明示範）
+        base_day = dt.datetime.now(TW).date()
+        for key, base in (("taiex", 39000), ("tx", 39300), ("ftse", 3356),
+                          ("msci", 1745), ("tpex", 300.0), ("dxy", 106.0),
+                          ("usdtwd", 33.0)):
+            daily = [{"d": (base_day - dt.timedelta(days=400 - i)).isoformat(),
+                      "o": base + i, "h": base + i + 5, "l": base + i - 5,
+                      "c": base + i + 2, "v": 1000 + i} for i in range(400)]
+            minute = []
+            for day_off in range(5, 0, -1):
+                d0 = base_day - dt.timedelta(days=day_off)
+                for m in range(0, 300):
+                    t = dt.datetime.combine(d0, dt.time(9, 0)) + dt.timedelta(minutes=m)
+                    px = base + m * 0.1
+                    minute.append({"d": t.strftime("%Y-%m-%d %H:%M"), "o": px,
+                                   "h": px + 1, "l": px - 1, "c": px + 0.5, "v": 10})
+            self.store.set_kline(key, "daily", daily, source="示範資料（mock）")
+            self.store.set_kline(key, "minute", minute, source="示範資料（mock）")
         threading.Thread(target=self._run, daemon=True).start()
 
     def _run(self):
@@ -425,6 +485,10 @@ class CapitalAdapter:
                 diag["on_reply_message_calls"] += 1
                 return -1  # comtypes 以回傳值對應輸出參數 sConfirmCode
 
+        # 國內歷史K佇列：逐一請求（事件不帶週期，靠 current 對應），
+        # 每個請求以 OnKLineComplete("##") 結束（2.13.59 實測）。
+        kline_state = {"queue": [], "current": None, "rows": [], "started": 0}
+
         class QuoteSink:
             def OnConnection(self, kind, code):
                 diag["last_on_connection"] = [kind, code]
@@ -447,6 +511,27 @@ class CapitalAdapter:
                 q = _stock_to_quote(stock)
                 if q and q.get("code"):
                     store.put(q.pop("code"), q)
+
+            def OnNotifyKLineData(self, *a):
+                cur = kline_state.get("current")
+                if not cur:
+                    return
+                for v in a:
+                    bar = parse_kline_row(v)
+                    if bar:
+                        kline_state["rows"].append(bar)
+
+            def OnKLineComplete(self, *a):
+                cur = kline_state.get("current")
+                if not cur:
+                    return
+                bars = dedupe_bars(kline_state["rows"])
+                store.set_kline(cur["key"], cur["kind"], bars,
+                                source=f"群益歷史K（{cur['code']}）",
+                                error="" if bars else "群益回傳 0 根（可能無權限或該商品無此週期）")
+                diag[f"kline_{cur['key']}_{cur['kind']}_bars"] = len(bars)
+                kline_state.update(current=None, rows=[])
+                store.set_status(diag=diag)
 
         def pump():
             # STA 下只用 comtypes PumpEvents 收不到連線事件（2.13.59 實測），
@@ -516,7 +601,9 @@ class CapitalAdapter:
             # 與國內同程序並行（2.13.59 實測可行）；失敗不影響國內，
             # diag 留紀錄、前端該項標延遲。只訂閱報價，不下單。
             def start_overseas():
-                state = {"symbols": {}, "products": [], "ready": False, "subscribed": False}
+                state = {"symbols": {}, "products": [], "ready": False, "subscribed": False,
+                         "kqueue": [], "kcurrent": None, "krows": [], "kstarted": 0,
+                         "klast_row": 0}
                 try:
                     osq = create_overseas_object(comtypes.client, sk)
                 except Exception as e:  # noqa: BLE001
@@ -576,6 +663,8 @@ class CapitalAdapter:
                         v["symbol"] for v in mapping.values())
                     diag["overseas_subscribed_keys"] = ok_keys
                     state["subscribed"] = bool(ok_keys)
+                    if ok_keys and state.get("kline_queue_fn"):
+                        state["kline_queue_fn"]()
                     if ok_keys:
                         diag.pop("overseas_error", None)
                     store.set_status(diag=diag)
@@ -598,6 +687,72 @@ class CapitalAdapter:
                             store.set_status(diag=diag)
                         return True
                     return False
+
+                def os_queue_klines():
+                    if state["kqueue"] or state.get("kcurrent"):
+                        return
+                    today = dt.datetime.now(TW).date()
+                    for key, v in (state.get("symbols") or {}).items():
+                        sym = v.get("symbol")
+                        if not sym:
+                            continue
+                        state["kqueue"].append(
+                            {"key": key, "code": sym, "kind": "daily", "type": 1,
+                             "from": today - dt.timedelta(days=1600), "to": today})
+                        state["kqueue"].append(
+                            {"key": key, "code": sym, "kind": "minute", "type": 0,
+                             "from": today - dt.timedelta(days=45), "to": today})
+
+                def os_next_kline():
+                    # 海外K線無結束事件：有資料且4秒沒新列、或60秒逾時就結算
+                    cur = state.get("kcurrent")
+                    if cur:
+                        idle = time.time() - max(state["klast_row"], state["kstarted"])
+                        if (state["krows"] and idle > 4) or time.time() - state["kstarted"] > 60:
+                            bars = dedupe_bars(state["krows"])
+                            store.set_kline(cur["key"], cur["kind"], bars,
+                                            source=f"群益海外歷史K（{cur['code']}）",
+                                            error="" if bars else
+                                            "群益海外歷史K無回傳（可能需同意書或商品無此週期）")
+                            diag[f"kline_{cur['key']}_{cur['kind']}_bars"] = len(bars)
+                            state.update(kcurrent=None, krows=[])
+                            store.set_status(diag=diag)
+                        return
+                    if not state["kqueue"]:
+                        return
+                    job = state["kqueue"].pop(0)
+                    fn = getattr(osq, "SKOSQuoteLib_RequestKLineByDate", None)
+                    if not fn:
+                        store.set_kline(job["key"], job["kind"], [],
+                                        error="群益元件無 SKOSQuoteLib_RequestKLineByDate 方法")
+                        return
+                    state.update(kcurrent=job, krows=[], kstarted=time.time(),
+                                 klast_row=0)
+                    fi, ti = (int(job["from"].strftime("%Y%m%d")),
+                              int(job["to"].strftime("%Y%m%d")))
+                    fs, ts = job["from"].strftime("%Y%m%d"), job["to"].strftime("%Y%m%d")
+                    rc = None
+                    for args in ((job["code"], job["type"], fi, ti),
+                                 (job["code"], job["type"], 1, fi, ti),
+                                 (job["code"], job["type"], fs, ts),
+                                 (job["code"], job["type"], 1, fs, ts)):
+                        try:
+                            rc = fn(*args)
+                            rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
+                        except Exception as e:  # noqa: BLE001
+                            rc = f"例外 {e}"
+                        if rc == 0:
+                            diag[f"kline_{job['key']}_{job['kind']}_args"] = len(args)
+                            break
+                    diag[f"kline_{job['key']}_{job['kind']}_rc"] = rc
+                    store.set_status(diag=diag)
+                    if rc != 0:
+                        store.set_kline(job["key"], job["kind"], [],
+                                        error=f"群益海外歷史K請求被拒 rc={rc}（1074=需簽同意書）")
+                        state.update(kcurrent=None, krows=[])
+
+                state["kline_next_fn"] = os_next_kline
+                state["kline_queue_fn"] = os_queue_klines
 
                 def os_poll():
                     """輪詢備援：訂閱後每幾秒用 GetStockByNoLONG 主動取快照，
@@ -735,6 +890,15 @@ class CapitalAdapter:
                     OnQuote = _quote
                     OnNotifyStock = _quote
 
+                    def OnNotifyKLineData(self, *a):
+                        if not state.get("kcurrent"):
+                            return
+                        for v in a:
+                            bar = parse_kline_row(v)
+                            if bar:
+                                state["krows"].append(bar)
+                                state["klast_row"] = time.time()
+
                 try:
                     sink = OverseasSink()
                     conn = _get_events(comtypes.client, osq, sink, sk, "OSQuote", diag)
@@ -755,6 +919,52 @@ class CapitalAdapter:
 
             subscribe(codes)
             overseas = start_overseas()
+
+            # 國內歷史K：加權/櫃買/台指期 日K（補長歷史）＋分K（前端合成5-180分）
+            def queue_domestic_klines():
+                today = dt.datetime.now(TW).date()
+                jobs = []
+                for key, code, session in (("taiex", "TSEA", 1), ("tpex", "OTCA", 1),
+                                           ("tx", self.cfg.get("tx_code", "TX00"), 0)):
+                    jobs.append({"key": key, "code": code, "kind": "daily", "type": 4,
+                                 "session": session,
+                                 "from": today - dt.timedelta(days=1600), "to": today})
+                    jobs.append({"key": key, "code": code, "kind": "minute", "type": 0,
+                                 "session": session,
+                                 "from": today - dt.timedelta(days=45), "to": today})
+                kline_state["queue"] = jobs
+
+            def next_domestic_kline():
+                if kline_state.get("current") or not kline_state["queue"]:
+                    return
+                job = kline_state["queue"].pop(0)
+                fn = getattr(quote, "SKQuoteLib_RequestKLineAMByDate", None) \
+                    or getattr(quote, "RequestKLineAMByDate", None)
+                if not fn:
+                    store.set_kline(job["key"], job["kind"], [],
+                                    error="群益元件無 RequestKLineAMByDate 方法")
+                    return
+                kline_state.update(current=job, rows=[], started=time.time())
+                rc = None
+                for frm, to in ((int(job["from"].strftime("%Y%m%d")),
+                                 int(job["to"].strftime("%Y%m%d"))),
+                                (job["from"].strftime("%Y%m%d"),
+                                 job["to"].strftime("%Y%m%d"))):
+                    try:
+                        rc = fn(job["code"], job["type"], 1, job["session"], frm, to, 1)
+                        rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
+                    except Exception as e:  # noqa: BLE001
+                        rc = f"例外 {e}"
+                    if rc == 0:
+                        break
+                diag[f"kline_{job['key']}_{job['kind']}_rc"] = rc
+                store.set_status(diag=diag)
+                if rc != 0:
+                    store.set_kline(job["key"], job["kind"], [],
+                                    error=f"群益歷史K請求被拒 rc={rc}（9999=代碼不存在或無權限）")
+                    kline_state.update(current=None, rows=[])
+
+            queue_domestic_klines()
             reconnect = {"attempts": 0, "next_at": 0.0}
 
             def try_reconnect():
@@ -936,6 +1146,14 @@ class CapitalAdapter:
                 if lost.is_set() and now >= reconnect["next_at"]:
                     try_reconnect()
                     continue
+                if kline_state.get("current") and now - kline_state["started"] > 90:
+                    cur = kline_state["current"]
+                    bars = dedupe_bars(kline_state["rows"])
+                    store.set_kline(cur["key"], cur["kind"], bars,
+                                    source=f"群益歷史K（{cur['code']}）",
+                                    error="" if bars else "群益歷史K逾時未回（90秒）")
+                    kline_state.update(current=None, rows=[])
+                next_domestic_kline()
                 if overseas.get("subscribe_at") and not overseas.get("subscribed") \
                         and now >= overseas["subscribe_at"]:
                     overseas["subscribe_at"] = None
@@ -944,6 +1162,8 @@ class CapitalAdapter:
                     if overseas.get("subscribe_fn"):
                         overseas["subscribe_fn"]()
                     next_os_poll = 0.0  # 訂閱完立刻輪詢拿初始快照
+                if overseas.get("kline_next_fn"):
+                    overseas["kline_next_fn"]()
                 if overseas.get("subscribed") and now >= next_os_poll:
                     if overseas.get("poll_fn"):
                         overseas["poll_fn"]()
