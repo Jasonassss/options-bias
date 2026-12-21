@@ -20,7 +20,7 @@
     macdDif: '#00acc1', macdDea: '#f4511e', macdHistUp: '#ff1744', macdHistDown: '#00c853',
     volAmt: '#ffd54f', volRatio: '#7c4dff', volAvg: '#69f0ae',
     ma100: '#00bfa5', ma13: '#00e676', ma34: '#ffea00', ma55: '#ff4081', ma89: '#651fff', srRes: '#ff5252', srSup: '#00e5ff', trendUp: '#76ff03', trendDown: '#ff6d00',
-    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', maDisp: '#64ffda', maDispExp: '#ff5252', maDispConv: '#69f0ae', yunoWave: '#ba68c8', yunoSup: '#26c6da', yunoRes: '#ef5350',
+    ma43d: '#00ff9d', deduct: '#c6ff00', cbTemp: '#ff5c8a', marginQ: '#4da3ff', secondBuy: '#b388ff', htfUp: '#ff2e88', htfDown: '#00c853', chen36: '#ff8a00', chen60: '#7c4dff', chen250: '#00b0ff', chenGate: '#c0ca33', shuCold: '#29b6f6', shuHot: '#ff7043', maDisp: '#64ffda', maDispExp: '#ff5252', maDispConv: '#69f0ae', yunoWave: '#ba68c8', yunoSup: '#26c6da', yunoRes: '#ef5350', snrLine: '#aeea00', tnrLine: '#ff3d00',
   };
   const COL_ITEMS = [
     ['ma5', '5 均線'], ['ma10', '10 均線'], ['ma20', '20 均線'], ['ma60', '60 均線'],
@@ -49,6 +49,7 @@
     ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'],
     ['maDisp', '均線離散度線'], ['maDispExp', '離散度擴散中'], ['maDispConv', '離散度收斂中'],
     ['yunoWave', 'YUNO波浪狀態'], ['yunoSup', 'YUNO支撐階梯'], ['yunoRes', 'YUNO壓力階梯'],
+    ['snrLine', 'SNR推進乾淨度線'], ['tnrLine', 'TNR趨勢效率線'],
   ];
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
   const ld = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v) } catch (e) { return d } };
@@ -913,6 +914,145 @@ ${btRow(`擴散中日子（20日擴≥0.5，共${bt.expN}天、重疊樣本）`,
 <p class="muted">誠實判讀：<b>？待驗證</b>。高檔收斂事件數字看起來贏基準，但去重後只有 ${bt.convN} 次、門檻是本站事後自訂，
 樣本太小不能當買訊；擴散中日子後續反而常反彈，所以「擴散中」只能說底部未確認、<b>不能反著做空</b>。
 每日記錄存本機 txo.madisplog，每日08:35回測排程結算狀態變化後5/20/60日，累積30次事件再評分級（⑦準確度已列）。不改法人燈號、不是買賣建議。</p></section>`;
+  }
+
+
+  // ---------- Adaptive SNR / TNR 突破品質濾網（2026-12-21） ----------
+  // 來源：TradingView 開源 Adaptive SNR & S/R Pro 概念（MPL 2.0，訓練場卡 id55）。
+  // 白話：SNR 看最近14根K棒「漲跌得乾不乾淨」，TNR 看「走了多遠、繞了多少路」。
+  // 本站實作寫死：SNR14=|Σ(收-開)|/Σ|收-開|（實體同向一致性，0~1）；
+  // TNR14=|收盤-14日前收盤|/Σ|每日收盤變化|（趨勢效率，0~1）。
+  // 兩者都不帶方向：高分只代表推進乾淨，方向另看14日淨變化與價格位置。
+  // 突破五重檢核沿用原指標門檻：越前20日高+0.12ATR、實體≥45%振幅、
+  // 振幅≥0.85ATR、量≥0.9倍20日均量、SNR≥0.55。只當突破品質濾網，
+  // 不當買賣訊號、不改法人燈號。每日存 txo.snrlog 供08:35結算。
+  function snrSeries(bars) {
+    return bars.map((b, i) => {
+      if (i < 14) return null;
+      const w = bars.slice(i - 13, i + 1);
+      const bodyDen = w.reduce((a, x) => a + Math.abs(x.c - x.o), 0);
+      const dcDen = w.reduce((a, x, j) => a + Math.abs(x.c - bars[i - 14 + j].c), 0);
+      const net = b.c - bars[i - 14].c;
+      return { i, t: b.t, c: b.c, net,
+               snr: bodyDen ? Math.abs(w.reduce((a, x) => a + x.c - x.o, 0)) / bodyDen : 0,
+               tnr: dcDen ? Math.abs(net) / dcDen : 0 };
+    });
+  }
+  function snrAgg(bars, mode) {
+    const groups = new Map();
+    for (const b of bars) {
+      const key = mode === 'M' ? b.t.slice(0, 7)
+        : (() => { const d = new Date(b.t + 'T00:00:00Z'); const day = (d.getUTCDay() + 6) % 7;
+                   d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10) })();
+      if (!groups.has(key)) groups.set(key, { t: key, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 });
+      const g = groups.get(key); g.h = Math.max(g.h, b.h); g.l = Math.min(g.l, b.l); g.c = b.c; g.v += b.v || 0;
+    }
+    const agg = [...groups.values()], ser = snrSeries(agg);
+    const valid = ser.filter(Boolean);
+    return valid.length ? valid[valid.length - 1] : null;
+  }
+  function snrBreakoutChecks(bars, i, ser) {
+    if (i < 30 || !ser[i]) return null;
+    const b = bars[i], prior = Math.max(...bars.slice(i - 20, i).map(x => x.h));
+    const atr = bars.slice(i - 13, i + 1).reduce((a, x, j) => {
+      const pc = bars[i - 14 + j].c;
+      return a + Math.max(x.h - x.l, Math.abs(x.h - pc), Math.abs(x.l - pc));
+    }, 0) / 14;
+    const rng = b.h - b.l, volAvg = bars.slice(i - 20, i).reduce((a, x) => a + (x.v || 0), 0) / 20;
+    const checks = [
+      { label: '站出前20日高＋0.12ATR', ok: b.c >= prior + 0.12 * atr, val: `收盤 ${n(b.c)}／門檻 ${n(prior + 0.12 * atr)}` },
+      { label: '實體夠大（≥45%振幅）', ok: rng > 0 && Math.abs(b.c - b.o) >= 0.45 * rng, val: rng ? `實體佔 ${n(Math.abs(b.c - b.o) / rng * 100, 0)}%` : '無振幅' },
+      { label: '振幅夠大（≥0.85ATR）', ok: rng >= 0.85 * atr, val: `振幅 ${n(rng)}／ATR ${n(atr)}` },
+      { label: '量夠（≥0.9倍20日均量）', ok: volAvg > 0 && (b.v || 0) >= 0.9 * volAvg, val: volAvg ? `量比 ${n((b.v || 0) / volAvg, 2)} 倍` : '無量資料' },
+      { label: '推進乾淨（SNR≥0.55）', ok: ser[i].snr >= 0.55, val: `SNR ${n(ser[i].snr, 2)}` },
+    ];
+    return { prior, atr, checks, score: checks.filter(x => x.ok).length, isBreakout: b.c > prior };
+  }
+  function snrBacktest(bars) {
+    const ser = snrSeries(bars);
+    const stat = (idxs, signed) => [5, 20, 60].map(hz => {
+      const rs = idxs.filter(j => j + hz < bars.length).map(j => {
+        const r = bars[j + hz].c / bars[j].c * 100 - 100;
+        return signed ? (ser[j].net >= 0 ? r : -r) : r;
+      });
+      return rs.length ? { n: rs.length, win: rs.filter(r => r > 0).length / rs.length * 100,
+                           avg: rs.reduce((a, r) => a + r, 0) / rs.length } : null;
+    });
+    const all = [], hi = [], mid = [], lo = [], bo = [], bo4 = [], bo5 = [], boLo = [];
+    for (let i = 30; i < bars.length; i++) {
+      if (!ser[i]) continue;
+      all.push(i);
+      if (ser[i].snr >= 0.70) hi.push(i);
+      if (ser[i].snr >= 0.55) mid.push(i);
+      if (ser[i].snr < 0.40) lo.push(i);
+      const chk = snrBreakoutChecks(bars, i, ser);
+      if (chk && chk.isBreakout) { bo.push(i); if (chk.score >= 4) bo4.push(i);
+        if (chk.score === 5) bo5.push(i); if (chk.score <= 2) boLo.push(i) }
+    }
+    return { base: stat(all), hi: stat(hi, true), hiN: hi.length, mid: stat(mid, true), midN: mid.length,
+             lo: stat(lo, true), loN: lo.length, bo: stat(bo), boN: bo.length,
+             bo4: stat(bo4), bo4N: bo4.length, bo5: stat(bo5), bo5N: bo5.length,
+             boLo: stat(boLo), boLoN: boLo.length };
+  }
+  function snrSection(ind) {
+    const bars = ind.bars, ser = snrSeries(bars), valid = ser.filter(Boolean);
+    if (valid.length < 60) return '';
+    const cur = valid[valid.length - 1], i = cur.i, chk = snrBreakoutChecks(bars, i, ser);
+    const wk = snrAgg(bars, 'W'), mo = snrAgg(bars, 'M');
+    const grade = v => v >= 0.70 ? '很乾淨' : v >= 0.55 ? '偏乾淨' : v >= 0.40 ? '普通' : '雜訊多';
+    const dirTxt = cur.net >= 0 ? '14日淨往上' : '14日淨往下';
+    const verdict = cur.snr < 0.40 && cur.tnr < 0.25 ? '走走停停・不追價'
+      : cur.snr >= 0.55 && cur.tnr >= 0.40 ? `推進乾淨・${dirTxt}延續觀察`
+      : cur.snr >= 0.55 ? '實體同向但淨推進有限・等確認' : '普通・照結構判讀';
+    try {
+      const log = ld('txo.snrlog', []).filter(x => x.d !== cur.t);
+      log.push({ d: cur.t, close: cur.c, snr: +cur.snr.toFixed(3), tnr: +cur.tnr.toFixed(3),
+                 net14: cur.net, breakout: chk ? chk.isBreakout : null,
+                 score: chk ? chk.score : null, verdict });
+      sv('txo.snrlog', log.slice(-400));
+    } catch (e) {}
+    const bt = snrBacktest(bars);
+    const seg = valid.slice(-60), W = 720, H = 110;
+    const px = j => 30 + j * (W - 60) / Math.max(1, seg.length - 1);
+    const py = v => H - 12 - Math.min(1, Math.max(0, v)) * (H - 24);
+    const line = key => seg.map((x, j) => `${px(j).toFixed(1)},${py(x[key]).toFixed(1)}`).join(' ');
+    const btRow = (label, a) => `<tr><td>${label}</td>${a.map(x => x
+      ? `<td>${x.n} 次，勝率 <b class="num">${n(x.win, 0)}%</b>，平均 <b class="${cls(x.avg)}">${s(x.avg, 2)}%</b></td>` : '<td>—</td>').join('')}</tr>`;
+    return `<section class="sec" id="snr-ind"><h2>SNR／TNR：漲得乾不乾淨（Adaptive SNR 概念・突破品質濾網）</h2>
+<p>白話：<b>SNR</b> 看最近14根K棒是不是一路同方向推進（分數高＝乾淨、低＝來回拉扯雜訊多）；
+<b>TNR</b> 看14天實際走了多遠、繞了多少路（高＝直線推進、低＝走走停停）。
+兩個分數都<b>不帶方向</b>：跌得很乾淨也會高分，所以要配方向一起看，不能高分就買、低分就空。</p>
+<p>公式寫死（本站實作原指標概念）：<b>SNR14＝|Σ實體|÷Σ|實體|</b>、<b>TNR14＝|14日淨變化|÷Σ|每日收盤變化|</b>，都在0–1。
+門檻沿用原指標：SNR <b class="num">≥0.55</b> 算偏乾淨、<b class="num">≥0.70</b> 很乾淨、<b class="num">&lt;0.40</b> 雜訊多。</p>
+<p style="font-size:17px">目前（${cur.t} 日K收盤 <b class="num">${n(cur.c)}</b>，${dirTxt} <b class="${cls(cur.net)}">${s(cur.net)}</b> 點）：
+SNR <b style="color:${COL.snrLine};font-size:22px">${n(cur.snr, 2)}</b>（${grade(cur.snr)}）、
+TNR <b style="color:${COL.tnrLine};font-size:22px">${n(cur.tnr, 2)}</b>（${cur.tnr >= 0.55 ? '趨勢效率高' : cur.tnr >= 0.25 ? '效率普通' : '走走停停'}）。
+${wk ? `週線等級 SNR <b class="num">${n(wk.snr, 2)}</b>／TNR <b class="num">${n(wk.tnr, 2)}</b>；` : ''}${mo ? `月線等級 SNR <b class="num">${n(mo.snr, 2)}</b>／TNR <b class="num">${n(mo.tnr, 2)}</b>（週／月用日K合成、未完成週月為暫算）。` : ''}</p>
+<p style="border-left:6px solid ${COL.snrLine};padding:6px 10px"><b style="font-size:18px">判讀：${verdict}</b><br>
+${cur.snr < 0.40 ? '最近14根來回拉扯多，這種盤追價容易被甩；等拉回守支撐、或SNR升上0.55且收盤站穩關鍵價再升級。低分不等於會跌，不要反著做空。'
+  : cur.snr >= 0.55 && cur.net < 0 ? '推進乾淨但方向是往下，別接刀；等SNR降下來或價格站回關鍵價、方向翻正再看。'
+  : cur.snr >= 0.55 ? '推進偏乾淨，突破若同時過下面五重檢核，延續機會較好；仍要收盤確認、不追第一根。'
+  : '乾淨度普通，突破成敗看量價與關鍵價守不守，SNR只當輔助。'}</p>
+${chk ? `<p><b>今日突破五重檢核：${chk.score}／5</b>（${chk.isBreakout ? '收盤已突破前20日高' : `尚未突破前20日高 ${n(chk.prior)}`}；五項全過才算高品質突破，≤2項的突破先當假突破防）</p>
+<ul class="cmp-why">${chk.checks.map(x => `<li>${x.ok ? '✅' : '❌'} ${x.label}：${x.val}</li>`).join('')}</ul>` : ''}
+<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block" role="img" aria-label="近60日SNR與TNR走勢">
+<line x1="30" y1="${py(0.55)}" x2="${W - 30}" y2="${py(0.55)}" stroke="#888" stroke-dasharray="4 4"/>
+<polyline points="${line('snr')}" fill="none" stroke="${COL.snrLine}" stroke-width="2.5"/>
+<polyline points="${line('tnr')}" fill="none" stroke="${COL.tnrLine}" stroke-width="2"/></svg>
+<p class="muted">近60個交易日：<span style="color:${COL.snrLine}"><b>SNR</b></span>／<span style="color:${COL.tnrLine}"><b>TNR</b></span>，虛線＝0.55乾淨門檻（顏色可在改色面板改）。大區塊右上角可隱藏／打開。</p>
+<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>回測（台指日K開頁即時重算，2019起；延續＝照14日淨方向算）</th><th>後5日</th><th>後20日</th><th>後60日</th></tr></thead><tbody>
+${btRow('基準（全部日子）', bt.base)}
+${btRow(`SNR≥0.70 很乾淨、照方向延續（${bt.hiN}天，重疊樣本）`, bt.hi)}
+${btRow(`SNR≥0.55 偏乾淨、照方向延續（${bt.midN}天）`, bt.mid)}
+${btRow(`SNR<0.40 雜訊多、照方向延續（${bt.loN}天）`, bt.lo)}
+${btRow(`突破前20日高全部（${bt.boN}次）`, bt.bo)}
+${btRow(`突破五重檢核≥4項（${bt.bo4N}次）`, bt.bo4)}
+${btRow(`突破五重全過5/5（${bt.bo5N}次）`, bt.bo5)}
+${btRow(`突破檢核≤2項（${bt.boLoN}次）`, bt.boLo)}
+</tbody></table></div>
+<p class="muted">誠實判讀：<b>？待驗證</b>。五重全過的突破歷史上延續較好，但次數很少；檢核≥4項整體並不比≤2項好，
+所以只把「5/5全過」當加分、「雜訊多不追價」當紀律，不當買賣訊號。每日記錄存本機 txo.snrlog，
+每日08:35回測排程結算日／週／月SNR狀態與突破事件後5/20/60日，累積30次突破事件再評分級（⑦準確度已列）。不改法人燈號、不是買賣建議。</p></section>`;
   }
 
   // ---------- 海伊手法台股版：共振區＋VRVP＋台積電權重＋相對強弱 ----------
@@ -2894,6 +3034,7 @@ ${candleSection(ind)}
 ${bbSection(ind)}
 ${qqqSection(ind)}
 ${maDispSection(ind)}
+${snrSection(ind)}
 ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
@@ -3561,7 +3702,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     },
   };
   // 給本機測試用（node 載入驗算公式），不影響畫面
-  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection, maDispSeries, maDispInfo, maDispBacktest, maDispSection };
+  if (typeof window !== 'undefined') window.__txoPattern = { indicators, chengInfo, chengSection, chengDeepInfo, chengDeepSection, deductForecast, autoChannel, channelAt, fibInfo, lucasInfo, retraceInfo, gapInfo, hsWatch, bollinger, swingPoints, autoLevels, effLevels, candlePatterns, detectPattern, adamInfo, elliottInfo, elliottSection, scenarioInfo, macdSeries, macdDivergence, kdSeries, bollingerLast, volumeInfo, bars60From5m, multiTfInfo, consolidationInfo, maGroupInfo, srZones, trendInfo, vrvpInfo, haiyiInfo, haiyiSection, htfSeries, htfInfo, htfSection, turnInfo, turnSection, wChecklist, abbyInfo, abbySection, shuTempSeries, shuSection, yunoInfo, yunoSection, yunoBacktest, barsStepFrom5m, sarLast, trader618Leg, trader618Diverge, trader618Section, longwuSection, maDispSeries, maDispInfo, maDispBacktest, maDispSection, snrSeries, snrAgg, snrBreakoutChecks, snrBacktest, snrSection };
   Object.assign(X, {
     'k-ma2': ['均線', '<p>最近 N 根 K 棒收盤價的平均（日 K 就是 N 天）。</p><ul><li>5、10：短線（一、兩週）。20：約一個月（月線）。60：約一季（季線）。120：半年線。240：年線。</li><li>價格在均線上面＝這段期間買的人多數賺錢。</li><li>短均線在長均線上面而且由短到長依序往下排，叫多頭排列；反過來叫空頭排列。</li></ul>'],
     'k-cost2': ['20 成本是什麼', '<p>「20 成本」＝最近 20 根 K 棒的<b>成交量加權平均價</b>（VWAP）：每根 K 棒取（最高＋最低＋收盤）÷3 當作那根的平均成交價，乘上成交量加總，再除以總成交量。</p><ul><li>可以想成：<b>最近 20 根 K 棒期間進場的人，平均買在哪裡</b>。日 K 就是最近 20 個交易日（約一個月）。</li><li>和 20 均線的差別：20 均線每天一樣重；20 成本是<b>量大的日子比重大</b>，更貼近大家真正的持有成本。</li><li>現價在成本上面：這段期間進場的人多數賺錢，賣壓較小，常被當成支撐。</li><li>現價在成本下面：多數人被套，反彈到成本附近時，解套的賣壓常讓價格過不去，常被當成壓力。</li></ul><p class="muted">這是用公開的價量估算，不是真的知道「主力」的成本。</p>'],
