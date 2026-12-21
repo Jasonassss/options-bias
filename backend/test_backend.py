@@ -673,3 +673,25 @@ class TestRealtime7(unittest.TestCase):
         self.assertIn("SKFOREIGNLONG", src)
         self.assertNotIn("RequestStocks(-1", src)
         self.assertNotIn("osq.RequestStocks", src)
+
+
+class TestKlines(unittest.TestCase):
+    def test_parse_kline_row(self):
+        from capital_adapter import dedupe_bars, parse_kline_row
+        self.assertEqual(parse_kline_row("2026/12/18 09:01, 100, 105, 99, 104, 12"),
+                         {"d": "2026-12-18 09:01", "o": 100.0, "h": 105.0,
+                          "l": 99.0, "c": 104.0, "v": 12.0})
+        self.assertEqual(parse_kline_row("2026/12/18, 100, 105, 99, 104, 0")["d"],
+                         "2026-12-18")
+        self.assertIsNone(parse_kline_row("##"))
+        self.assertIsNone(parse_kline_row("2026/12/18, 0, 0, 0, 0, 0"))
+        self.assertEqual(len(dedupe_bars([{"d": "2026-01-01"}, {"d": "2026-01-01"}])), 1)
+
+    def test_store_klines_and_mock(self):
+        from capital_adapter import MockAdapter, QuoteStore
+        store = QuoteStore()
+        MockAdapter(store, {"rows": [], "underlying": {"price": 39000}}, "{root}").start()
+        snap = store.kline_snapshot()
+        for key in ("taiex", "tx", "ftse", "msci", "tpex", "dxy", "usdtwd"):
+            self.assertGreater(len(snap[key]["minute"]["bars"]), 1000)
+            self.assertGreater(len(snap[key]["daily"]["bars"]), 300)
