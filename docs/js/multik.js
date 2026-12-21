@@ -5,7 +5,7 @@
    附白話判讀。資料 docs/data/multik.json（build_multik.py）；資料太少時明示累積中、不硬算。
    每張是 .sec 大區塊，摺疊開關由 collapse.js 自動加上並記住狀態。紅漲綠跌。 */
 (() => {
-  const REST = ['ftse', 'msci', 'tpex', 'dxy', 'usdtwd'];
+  const REST = ['ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd'];
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
   let data = null, loading = false, liveQ = null, backendK = null;
@@ -21,9 +21,10 @@
   let ta = {};
   try { ta = JSON.parse(localStorage.getItem(KEY) || 'null') || {} } catch (e) { ta = {} }
   if (!Object.keys(ta).length) { try { const old = JSON.parse(localStorage.getItem('txo.multik.ta.v1') || '{}');
-    for (const [k, v] of Object.entries(old)) ta[k] = { tf: 'D', n: 120, ma: v.ma || [5, 20, 60], levels: '', on: { bb: !!v.bb, kd: !!v.kd, macd: !!v.macd } }; } catch (e) {} }
-  const cfg = k => { const c = ta[k] || (ta[k] = { tf: 'D', n: 120, ma: [5, 20, 60], levels: '', on: {} });
-    c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.ma = c.ma || [5, 20, 60]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
+    for (const [k, v] of Object.entries(old)) ta[k] = { tf: 'D', n: 120, ma: v.ma || [5, 13, 20, 34, 55, 60, 89], levels: '', on: { bb: !!v.bb, kd: !!v.kd, macd: !!v.macd } }; } catch (e) {} }
+  const cfg = k => { const c = ta[k] || (ta[k] = { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} });
+    if (!c.fibInit) { c.fibInit = 1; for (const p of [13, 34, 55, 89]) if (!c.ma.includes(p)) c.ma.push(p); c.ma.sort((a, b) => a - b); }
+    c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ta)) } catch (e) { } };
 
   const style = document.createElement('style');
@@ -62,7 +63,7 @@
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
     : Number(v).toLocaleString('zh-TW', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-  const decOf = key => (key === 'usdtwd' ? 3 : key === 'dxy' || key === 'tpex' ? 2 : 0);
+  const decOf = key => (key === 'usdtwd' ? 3 : key === 'dxy' || key === 'tpex' || key === 'twvix' ? 2 : 0);
 
   // ---- 指標計算（用全部日K算，畫最後 120 根）----
   const sma = (a, p) => a.map((_, i) => i + 1 < p ? null : a.slice(i + 1 - p, i + 1).reduce((s, v) => s + v, 0) / p);
@@ -140,7 +141,7 @@
     return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
   const dailyOf = key => mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
   const minuteOf = key => backendK?.items?.[key]?.minute?.bars || [];
-  const minuteErr = key => backendK?.items?.[key]?.minute?.error || '';
+  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : '');
   const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
     for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
       const tot = (+hm.slice(0, 2)) * 60 + (+hm.slice(3, 5)), bucket = Math.floor(tot / mins) * mins;
@@ -535,7 +536,9 @@
         `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}">${t}</button>`).join('');
     const nBtns = [[60, '60根'], [120, '120根'], [240, '240根'], [0, '全部']].map(([v, t]) =>
       `<button type="button" data-mk-n="${key}:${v}" class="${c.n === v ? 'on' : ''}">${t}</button>`).join('');
-    const maBtns = ALLMA.map(p => btn('ma' + p, MALAB[p] || p + '均線', c.ma.includes(p), MACOL2[p], avail(key, 'ma' + p))).join('')
+    const fibOn = [13, 34, 55, 89].every(p => c.ma.includes(p));
+    const maBtns = `<button type="button" data-mk-fib="${key}" class="${fibOn ? 'on' : ''}" style="border-left:4px solid #00e676">費波那契均線 13/34/55/89 一起${fibOn ? '關' : '開'}</button>`
+      + ALLMA.map(p => btn('ma' + p, MALAB[p] || p + '均線', c.ma.includes(p), MACOL2[p], avail(key, 'ma' + p))).join('')
       + btn('cost', '20成本線', c.on.cost, '#ff1ab2', avail(key, 'cost'));
     const groups = INDGROUPS.map(([gname, ids]) =>
       `<div class="multik-group"><span class="multik-gname">${gname}</span><div class="multik-ta">`
@@ -553,15 +556,19 @@ ${groups}
 
 
   // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
-  const liveOf = key => liveQ?.items?.[key]?.live ? liveQ.items[key] : null;
+  const liveOf = key => { const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key]; return q?.live ? q : null; };
   const badge = key => { const q = liveOf(key);
     if (!q) return `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
     // 報價停滯（後端事件凍結）不要還標即時：2026-12-21 國內停在 11:01 卻顯示即時
     if (q.stale || age > 90) return `<span style="color:#ff5252;font-weight:800">⚠ 群益停滯 ${(q.updated || '').slice(11, 19)} 未更新</span>`;
+    if (key === 'twvix') return q.approx
+      ? `<span style="color:#f5c518;font-weight:800">● 盤中自算近似 ${(q.updated || '').slice(11, 19)}（非官方）</span>`
+      : `<span class="r" style="font-weight:800">● 期交所官方即時 ${(q.updated || '').slice(11, 19)}</span>`;
     return `<span class="r" style="font-weight:800">● 群益即時 ${(q.updated || '').slice(11, 19)}</span>`; };
   const priceHtml = (key, it) => { const dec = decOf(key), q = liveOf(key);
-    const last = q ? q.price : it.last, pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
+    const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
+    if (q && pct == null && it.last) { chg = +(q.price - it.last).toFixed(2); pct = +((q.price / it.last - 1) * 100).toFixed(2); }
     const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
     return { cls, html: fmt(last, dec) + (pct == null ? '' :
       ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${pct >= 0 ? '+' : ''}${pct}%）</span>`) }; };
@@ -580,7 +587,7 @@ ${groups}
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
   function detailHtml(key) {
     const it = data.items[key], p = priceHtml(key, it);
-    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 7 張圖）</button>`
+    return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回列表（全部 8 張圖）</button>`
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
       + taBar(key)
@@ -647,6 +654,12 @@ ${groups}
     if (e.target.closest?.('[data-mk-nomin]')) return; // 無分K：按鈕小字已說明，不跳頁不假算
     if (e.target.closest?.('[data-mk-txmain]')) { closeDetail();
       setTimeout(() => document.getElementById('k-settings')?.scrollIntoView({ block: 'start' }), 50); return; }
+    const fibB = e.target.closest?.('[data-mk-fib]');
+    if (fibB && data) { const key = fibB.dataset.mkFib, c = cfg(key);
+      const allOn = [13, 34, 55, 89].every(p => c.ma.includes(p));
+      c.ma = allOn ? c.ma.filter(p => ![13, 34, 55, 89].includes(p))
+                   : [...new Set([...c.ma, 13, 34, 55, 89])].sort((a, b) => a - b);
+      save(); refreshDetail(key); return; }
     const tfB = e.target.closest?.('[data-mk-tf]');
     if (tfB && data) { const [key, v] = tfB.dataset.mkTf.split(':'); cfg(key).tf = v; save(); refreshDetail(key); return; }
     const nB = e.target.closest?.('[data-mk-n]');
@@ -706,7 +719,7 @@ ${groups}
       const pg = document.getElementById('pg');
       if (pg && existingNav.parentElement === pg && pg.firstElementChild !== existingNav) pg.prepend(existingNav);
     }
-    // 指數清單（共7項）：點任一項進詳情
+    // 指數清單（共8項，含台股VIX）：點任一項進詳情
     if (!document.getElementById('multik-nav')) {
       const nav = document.createElement('div');
       nav.className = 'multik-nav';
@@ -714,7 +727,7 @@ ${groups}
       const row = (key, label, id) => { const it = data.items[key] || {};
         const p = priceHtml(key, it);
         return `<button type="button" data-mk-jump="${id}"><span>${label} ▸<small data-mk-badge="${key}">${badge(key)}</small></span><b class="${p.cls}" data-mk-price="${key}">${p.html}</b></button>`; };
-      nav.innerHTML = '<h2>指數清單（共 7 項）</h2>'
+      nav.innerHTML = '<h2>指數清單（共 8 項）</h2>'
         + row('taiex', '加權指數', 'multik-taiex')
         + `<button type="button" data-mk-open="tx"><span>台指期 ▸<small data-mk-badge="tx">${badge('tx')}</small></span><b id="multik-nav-tx-price">${document.getElementById('uprice')?.textContent?.trim() || '—'}</b></button>`
         + REST.filter(k => data.items[k]).map(k => row(k, data.items[k].label, 'multik-' + k)).join('')
@@ -779,7 +792,7 @@ ${groups}
     } catch (e) { return; }
     if (kPollN++ % 15 === 0) pollKlines(api);
     if (!data) return;
-    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'dxy', 'usdtwd']) {
+    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd']) {
       const bh = badge(key);
       document.querySelectorAll(`[data-mk-badge="${key}"]`).forEach(el => { if (el.innerHTML !== bh) el.innerHTML = bh });
       const it = data.items[key]; if (!it) continue;
