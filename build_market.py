@@ -803,6 +803,88 @@ def chips_snapshot(cache, dates):
     return [chips_day(cache, d) for d in dates[-2:]] if dates else []
 
 
+def oi_card_svg(c, m, out):
+    """每日 OI 籌碼圖卡存檔（2026-12-22 使用者同意）：盤後排程自動產
+    docs/data/oi-card.svg，與 T 字表同源（chain rows 的 c.oi/p.oi）。
+    籌碼偏薄（合計<5000口或最大牆<500口）誠實標牆未成形，不硬湊支撐壓力。
+    牆準度待驗證（⑦準確度），不進燈號。"""
+    import html as _h
+    if not c or not c.get("rows"):
+        return
+    spot = (c.get("underlying") or {}).get("price")
+    rows = [r for r in c["rows"] if spot is None or abs(r["k"] - spot) <= 2000]
+    rows.sort(key=lambda r: -r["k"])
+    tot_c = sum((r.get("c") or {}).get("oi") or 0 for r in rows)
+    tot_p = sum((r.get("p") or {}).get("oi") or 0 for r in rows)
+    wall_c = max((r for r in rows if spot is None or r["k"] >= spot),
+                 key=lambda r: (r.get("c") or {}).get("oi") or 0, default=None)
+    wall_p = max((r for r in rows if spot is None or r["k"] <= spot),
+                 key=lambda r: (r.get("p") or {}).get("oi") or 0, default=None)
+    thin = (tot_c + tot_p) < 5000 or max((wall_c or {}).get("c", {}).get("oi") or 0,
+                                          (wall_p or {}).get("p", {}).get("oi") or 0) < 500
+    pcr = [x for x in m.get("pcr") or [] if x.get("oi") is not None]
+    inst = [x for x in m.get("inst_fut") or [] if x.get("foreign") is not None]
+    tx = [x for x in m.get("taiex") or [] if x.get("v")]
+    basis = (spot - tx[-1]["v"]) if spot is not None and tx else None
+    fmt = lambda v: "–" if v is None else f"{round(v):,}"
+    sgn = lambda v: "–" if v is None else ("+" if v > 0 else "") + fmt(v)
+    W, row_h, top = 1080, 30, 430
+    H = top + len(rows) * row_h + 300
+    max_oi = max([1] + [max((r.get("c") or {}).get("oi") or 0, (r.get("p") or {}).get("oi") or 0) for r in rows])
+    e = []
+    e.append(f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" font-family="Noto Sans TC,sans-serif">')
+    e.append(f'<rect width="{W}" height="{H}" fill="#171214"/>')
+    t = lambda x, y, s, size=29, fill="#f0e7e4", weight=400, anchor="start": e.append(
+        f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" text-anchor="{anchor}">{_h.escape(str(s))}</text>')
+    date_txt = c.get("data_date") or (c.get("updated") or "")[:10]
+    t(48, 72, "台指選擇權 OI 籌碼圖卡", 52, "#f7f1ee", 700)
+    t(48, 130, f"{c.get('expiry','')}　資料日 {date_txt}", 30, "#c9bab6")
+    chg = (c.get("underlying") or {}).get("change")
+    t(48, 190, f"台指期 {fmt(spot)}" + (f"（{sgn(chg)}）" if chg is not None else ""), 40, "#f5c518", 700)
+    t(48, 246, f"正價差 {sgn(basis) + ' 點' if basis is not None else '–'}　PCR(OI) {fmt(pcr[-1]['oi']) + '%' if pcr else '–'}　加權 {fmt(tx[-1]['v']) if tx else '–'}")
+    t(48, 296, f"外資淨部位 {sgn(inst[-1]['foreign']) + ' 口' if inst else '–'}　Call OI {fmt(tot_c)}／Put OI {fmt(tot_p)}")
+    if thin:
+        t(48, 352, "⚠ 籌碼偏薄、牆未成形，不硬湊支撐壓力", 30, "#ff8a3d", 700)
+    else:
+        t(48, 352, f"Call牆 {fmt(wall_c['k'])}（{fmt(wall_c['c'].get('oi'))}口）　Put牆 {fmt(wall_p['k'])}（{fmt(wall_p['p'].get('oi'))}口）", 30, "#4be38f", 700)
+    t(48, 400, "左紅=Call未平倉　右綠=Put未平倉　黃底=現價附近", 25, "#c9bab6")
+    cx = W // 2
+    for i, r in enumerate(rows):
+        y = top + i * row_h
+        is_spot = spot is not None and r["k"] == min(rows, key=lambda r2: abs(r2["k"] - spot))["k"]
+        if is_spot:
+            e.append(f'<rect x="24" y="{y}" width="{W-48}" height="{row_h}" fill="rgba(245,197,24,.18)"/>')
+        t(cx, y + 21, fmt(r["k"]), 24, "#f5c518" if is_spot else "#e8dcd8", 700 if is_spot else 400, "middle")
+        coi = (r.get("c") or {}).get("oi") or 0
+        poi = (r.get("p") or {}).get("oi") or 0
+        cw, pw = coi / max_oi * 280, poi / max_oi * 280
+        e.append(f'<rect x="{cx-90-cw:.0f}" y="{y+5}" width="{cw:.0f}" height="{row_h-10}" fill="#ff4d4f"/>')
+        e.append(f'<rect x="{cx+90}" y="{y+5}" width="{pw:.0f}" height="{row_h-10}" fill="#35d07f"/>')
+        if coi:
+            t(cx - 96 - cw, y + 21, fmt(coi), 22, "#ffb3b4", 400, "end")
+        if poi:
+            t(cx + 96 + pw, y + 21, fmt(poi), 22, "#a9ecc6")
+        if not thin and ((wall_c and r["k"] == wall_c["k"]) or (wall_p and r["k"] == wall_p["k"])):
+            col = "#ff8a3d" if wall_c and r["k"] == wall_c["k"] else "#4be38f"
+            e.append(f'<rect x="24" y="{y+2}" width="{W-48}" height="{row_h-4}" fill="none" stroke="{col}" stroke-width="3"/>')
+    fy = top + len(rows) * row_h + 60
+    verdict = ("籌碼偏薄、牆未成形：未平倉合計 " + fmt(tot_c + tot_p) + " 口，最大 OI 先不要當支撐壓力。"
+               if thin else
+               f"上方 Call 最大 OI {fmt(wall_c['k'])} 接近容易有壓、站穩穿過才算解除；下方 Put 最大 OI {fmt(wall_p['k'])} 接近常有撐、跌破防加速。牆是部位堆積處，準度待驗證。")
+    t(48, fy, "白話判讀：" + verdict, 26)
+    t(48, H - 88, "做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。", 23, "#c9bab6")
+    t(48, H - 44, f"來源：{c.get('source','期交所盤後資料')}；更新 {c.get('updated', date_txt)}；與 T 字表同源。", 23, "#c9bab6")
+    e.append("</svg>")
+    fn = os.path.join(out, "oi-card.svg")
+    txt = "\n".join(e)
+    old = open(fn, encoding="utf-8").read() if os.path.exists(fn) else None
+    if old != txt:
+        with open(fn, "w", encoding="utf-8") as f:
+            f.write(txt)
+        print("  OI 圖卡已更新", fn)
+
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=400)
@@ -876,6 +958,10 @@ def main():
     c = chain(last["d"], under)
     if c:
         write_if_changed(os.path.join(a.out, "chain.json"), c)
+        try:
+            oi_card_svg(c, m, a.out)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  OI 圖卡失敗：{ex}")
     else:
         print("  沒有抓到選擇權行情，沿用上次的 chain.json")
 
