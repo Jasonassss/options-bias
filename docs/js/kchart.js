@@ -1880,7 +1880,7 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
   }
 
   // 鄭詩翰社團深挖（2026-12-20）：43MA日生命線／扣抵倒數／回測第二買點／CB溫度／融資四象限／安全期日曆。
-  // 回測數字（加權20年）由深挖報告提供，寫死文案並標分級；CB無逐檔公開均價API→手動輸入誠實標示；
+  // 回測數字（加權20年）由深挖報告提供，寫死文案並標分級；CB均價由櫃買清單×Yahoo逐檔收盤自動計算；
   // 融資餘額由 build_market.py 抓證交所 MI_MARGN 自動更新（S.market.margin），抓不到才用手動欄。不改燈號。
   let cbCfg = Object.assign({ avg: '', below: '', date: '' }, ld('txo.cbTemp.v1', {}));
   let marginCfg = Object.assign({ amt: '', chg: '', date: '' }, ld('txo.marginQ.v1', {}));
@@ -1949,8 +1949,10 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
     const second = v.in87 ? '<b class="r">目前正回測87MA±2%帶內</b>（第二買點觀察區）'
       : v.in284 ? '<b class="r">目前正回測284MA±2%帶內</b>（乖離修正觀察區）'
       : `目前不在回測帶內${v.lastEvent ? `；最近一次進帶是 ${v.lastEvent.t} 回測${v.lastEvent.p}MA` : ''}`;
-    // CB市場溫度（手動輸入，未自動化）
-    const cbAvg = +cbCfg.avg || null, cbBelow = cbCfg.below === '' ? null : +cbCfg.below;
+    // CB市場溫度（自動：build_market.py 櫃買發行清單×Yahoo逐檔最近收盤；手動值只當備援）
+    const cbAuto = S.market?.cb;
+    const cbAvg = cbAuto?.avg ?? (+cbCfg.avg || null);
+    const cbBelow = cbAuto?.below_pct ?? (cbCfg.below === '' ? null : +cbCfg.below);
     const cbPlan = cbAvg == null ? null
       : cbAvg > 105 && (cbBelow == null || cbBelow < 40) ? ['A 積極水位', 'CB均價>105且破百占比<40%：市場願意給溢價，風險偏好高']
       : cbAvg < 100 || (cbBelow != null && cbBelow > 45) ? ['C 保守水位', 'CB均價<100或破百占比>45%：CB被當債券賣、風險偏好低，先保守']
@@ -1971,22 +1973,22 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
 <div class="kpis">
 ${kpi('k-cheng', '43MA日生命線', n(v.ma43d), `現價距它 ${v.dist43d.toFixed(1)}%・${v.above ? '站上' : '跌破'}第 ${v.streak} 天${v.lastCrossUp ? `・最近站上 ${v.lastCrossUp.t}` : ''}`, cls(v.close - v.ma43d))}
 ${kpi('k-cheng', '回測第二買點', v.in87 ? '回測87中' : v.in284 ? '回測284中' : '不在帶內', '87>284時回測87±2%／284±2%（△普通）', v.in87 || v.in284 ? 'r' : '')}
-${kpi('k-cheng', 'CB市場溫度', cbAvg == null ? '未輸入' : cbAvg.toFixed(1), cbPlan ? cbPlan[0] + '（手動輸入、未自動化）' : '手動輸入CB均價後判讀（未自動化）', '')}
+${kpi('k-cheng', 'CB市場溫度', cbAvg == null ? '資料不足' : cbAvg.toFixed(1), cbPlan ? cbPlan[0] + (cbAuto ? `（自動 ${cbAuto.d}・${cbAuto.n}/${cbAuto.total}檔）` : '（手動輸入）') : '自動抓取失敗時可手動輸入', '')}
 ${kpi('k-cheng', '融資四象限', quad ? quad[0] : '資料不足', mgAmt == null ? '無自動資料也未手動輸入' : `融資餘額 ${n(mgAmt)} 億・日變化 ${mgChg >= 0 ? '+' : ''}${mgChg.toFixed(1)} 億（${mg ? '證交所自動' : '手動'}）`, '')}
 ${kpi('k-cheng', '2027勞動節倒數', v.daysToMay > 0 ? v.daysToMay + ' 天' : '已到/已過', '社團主張：2027勞動節後空手（待驗證）', '')}
 </div>
 <p><b style="color:${COL.ma43d}">43MA日生命線（△普通）：</b>${life}。圖上<span style="color:${COL.ma43d}">亮綠線</span>就是43MA（顏色可在改色面板改）。</p>
 <div class="sigs">${dedCard(v.ded87, COL.ma87)}${dedCard(v.ded284, COL.ma284)}</div>
 <p><b style="color:${COL.secondBuy}">回測284第二買點／乖離修正（△普通）：</b>${second}。回測（加權20年）：87&gt;284架構下回測87±2%共85次、後20日均+0.88%勝率64.7%；回測284共28次、均+0.75%勝率75%（次數少）。圖上<span style="color:${COL.secondBuy}">紫圈</span>標進帶首日。這是「回檔到成本附近」的位置參考、不是必買點，跌破帶下緣就失效。</p>
-<p><b style="color:${COL.cbTemp}">CB市場溫度（？待驗證・手動輸入、未自動化）：</b>櫃買公開API只有券商彙總、沒有逐檔CB均價，本站抓不到就不編造，請手動填CB均價與破百占比（來源自己註明日期）。${cbPlan ? `目前 <b class="num">${cbAvg.toFixed(1)}</b>${cbBelow != null ? `、破百占比 <b class="num">${cbBelow}%</b>` : ''}（${cbCfg.date || '未註日期'}）→ <b>${cbPlan[0]}</b>：${cbPlan[1]}。` : '尚未輸入，填了才判讀。'}</p>
+<p><b style="color:${COL.cbTemp}">CB市場溫度（？待驗證・自動計算）：</b>櫃買中心轉(交)換債發行清單（上櫃中 ${cbAuto ? cbAuto.total : '—'} 檔）逐檔抓最近收盤價自己算均價與破百占比，每日盤後管線更新、不是盤中即時；沒成交的檔用3個月內最後收盤，覆蓋 ${cbAuto ? cbAuto.n + '/' + cbAuto.total + ' 檔' : '—'}。${cbPlan ? `目前均價 <b class="num">${cbAvg.toFixed(1)}</b>、中位數 <b class="num">${cbAuto ? cbAuto.median.toFixed(1) : '—'}</b>、破百占比 <b class="num">${cbBelow}%</b>（${cbAuto ? cbAuto.d + ' 自動' : (cbCfg.date || '手動未註日期')}）→ <b>${cbPlan[0]}</b>：${cbPlan[1]}。` : '自動資料不足，可在下方手動填。'}</p>
 <ul class="cmp-why">
-<li><b>ABC水位劇本觸發表（本站整理、待驗證）：</b>A積極＝CB均價&gt;105且破百&lt;40%（可提高水位）；B中性＝100–105或破百40–45%（照劇本）；C保守＝&lt;100或破百&gt;45%（降水位、先保命）。門檻來自社團主張，尚無CB均價歷史可回測。</li>
+<li><b>ABC水位劇本觸發表（本站整理、待驗證）：</b>A積極＝CB均價&gt;105且破百&lt;40%（可提高水位）；B中性＝100–105或破百40–45%（照劇本）；C保守＝&lt;100或破百&gt;45%（降水位、先保命）。門檻來自社團主張；本站已開始每日累積CB均價序列，滿1年再回測門檻。</li>
 </ul>
 <form id="cbForm"><div class="seg">
 <label>CB均價 <input id="cbAvg" type="text" inputmode="decimal" value="${esc(cbCfg.avg)}" placeholder="例如 103.5" ${inp}></label>
 <label>破百占比% <input id="cbBelow" type="text" inputmode="decimal" value="${esc(cbCfg.below)}" placeholder="例如 42" ${inp}></label>
 <label>資料日期 <input id="cbDate" type="date" value="${esc(cbCfg.date)}" ${inp}></label>
-<button type="submit" class="pri">儲存CB溫度</button><span class="muted">存在這台裝置；未自動化，不要把舊數字當今天的。</span></div></form>
+<button type="submit" class="pri">儲存CB溫度</button><span class="muted">自動值優先，手動只當備援；存在這台裝置。</span></div></form>
 <p><b style="color:${COL.marginQ}">融資四象限（？待驗證）：</b>${quad ? `<b>${quad[0]}</b>：${quad[1]}。（融資餘額 <b class="num">${n(mgAmt)}</b> 億、日變化 <b class="${cls(mgChg)}">${mgChg >= 0 ? '+' : ''}${mgChg.toFixed(1)} 億</b>，${mg ? `證交所MI_MARGN自動抓取 ${mg.d}` : '手動輸入'}；指數日變化 ${s(idxChg)} 點）` : '融資資料不足，不編造判讀。'}融資是散戶槓桿溫度，四象限是本站整理定義、尚未回測，不要單獨下單。</p>
 <form id="marginForm"><div class="seg">
 <label>融資餘額(億) <input id="mgAmt" type="text" inputmode="decimal" value="${esc(marginCfg.amt)}" placeholder="自動抓取時免填" ${inp}></label>
