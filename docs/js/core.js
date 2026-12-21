@@ -5,7 +5,7 @@ const S = {
   openK: null, expanded: false, prev: {}, route: 'overview', lastPageTick: 0,
   compact: matchMedia('(max-width:760px)').matches,
   cfg: { api: '', token: '', ms: 1500, range: 0 }, pipe: [], // 資料管線失敗紀錄（不靜默吞錯，頂欄標示）
-  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false,
+  beOk: false, noBackend: false, beProbeAt: 0, lastMarketAt: 0, eodAt: 0, beAt: 0, marketFail: 0, marketLoading: false, chainFail: 0,
   params: {},
 };
 try { Object.assign(S.cfg, JSON.parse(localStorage.getItem('txo.cfg') || '{}')) } catch (e) {}
@@ -188,27 +188,44 @@ ${pos.length ? `<div class="scroll"><table class="dt"><thead><tr><th>商品</th>
   : '<p class="muted">目前沒有未平倉部位。</p>'}`;
 }
 
-async function connect() {
-  try {
-    const c = norm(await getJSON(apiBase() + '/api/chain', 8000));
-    S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; pipeOk('後端chain'); if (c.demo) seedTrends(S.chain); // 本盤走勢只准示範資料用隨機線；即時/盤後不編造歷史
-    // 後端有回應但群益即時報價還沒連上（live:false）→ 顯示盤後，不要假裝即時
-    if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
+async function fetchBackendChain(attempts = 2) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try { const c = norm(await getJSON(apiBase() + '/api/chain', 15000));
+      S.chainFail = 0; pipeOk('後端chain'); return c; }
+    catch (e) { lastErr = e; if (i + 1 < attempts) await new Promise(r => setTimeout(r, 1000)); }
   }
-  catch (e) { if (backendWanted()) pipeFail('後端chain', e); else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
-    // 後端離線（或沒設定）：退回期交所盤後資料，不要跳示範資料
-    let eod = null;
-    try { eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 60000), 8000)); pipeOk('盤後chain') } catch (e1) { pipeFail('盤後chain', e1) }
-    if (eod) { S.chain = eod; S.src = 'eod'; S.eodAt = Date.now() }
-    else if (S.src !== 'demo') {
+  throw lastErr;
+}
+async function connect() {
+  // 先用盤後 chain 立即渲染（不等後端/market串行逾時造成整頁空白），後端成功再升級即時
+  let rendered = false;
+  const renderFirst = () => { if (!rendered && S.chain) { rendered = true; Store.cache = {}; renderAll(true, true); loop(); } };
+  const eodP = (async () => {
+    try { const eod = norm(await getJSON('data/chain.json?t=' + Math.floor(Date.now() / 60000), 8000));
+      pipeOk('盤後chain');
+      if (!S.beOk) { S.chain = eod; S.src = 'eod'; S.mode = backendWanted() ? 'err' : 'eod'; S.eodAt = Date.now(); renderFirst(); }
+    } catch (e1) { pipeFail('盤後chain', e1) }
+  })();
+  const marketP = loadMarket().then(() => { if (rendered) renderAll(); }).catch(() => {});
+  try {
+    const c = await fetchBackendChain(2);
+    S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; if (c.demo) seedTrends(S.chain);
+    if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
+    renderFirst(); if (rendered) renderAll();
+  } catch (e) {
+    S.chainFail = (S.chainFail || 0) + 1;
+    if (backendWanted()) { if (S.chainFail >= 1) pipeFail('後端chain', e); }
+    else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
+    await eodP;
+    if (!S.chain) {
       try { S.chain = norm(await getJSON('sample_chain.json')); demoExpiry(S.chain); seedTrends(S.chain); S.src = 'demo' }
       catch (e2) { $('pg').innerHTML = '<p class="empty">讀不到資料，請用後端網址開啟此頁。</p>'; return }
-    }
-    S.mode = S.src === 'eod' ? 'eod' : S.cfg.api ? 'err' : 'demo';
+      S.mode = S.cfg.api ? 'err' : 'demo';
+    } else if (S.src === 'eod') S.mode = backendWanted() ? 'err' : 'eod';
+    renderFirst();
   }
-  await loadMarket();
-  Store.cache = {};
-  renderAll(true,true); loop();
+  marketP.then(() => { if (rendered) renderAll(); });
 }
 function loop() {
   clearTimeout(S.t);
@@ -220,7 +237,7 @@ function loop() {
         if ((S.cfg.api || S.beOk) && Date.now() - (S.beAt || 0) > 15000) {
           S.beAt = Date.now();
           try {
-            const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain'); S.beOk = true;
+            const c = norm(await getJSON(apiBase() + '/api/chain', 15000)); pipeOk('後端chain'); S.beOk = true;
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; if (c.demo) seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
@@ -234,7 +251,7 @@ function loop() {
       else {
         S.beAt = Date.now();
         try {
-          const c = norm(await getJSON(apiBase() + '/api/chain', 8000)); pipeOk('後端chain'); S.beOk = true;
+          const c = norm(await getJSON(apiBase() + '/api/chain', 15000)); pipeOk('後端chain'); S.beOk = true;
           if (S.src === 'live') for (const r of c.rows) for (const sd of ['c', 'p']) {
             const old = S.chain.rows.find(x => x.k === r.k)?.[sd];
             // 本盤走勢只累積真的收到的即時價（不種隨機假線）；第一筆起累積，滿2筆才畫
