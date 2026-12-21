@@ -380,10 +380,15 @@ function renderAll(full) {
   renderBar();
   const isT = S.route === 'tquote';
   $('tq').hidden = !isT; $('pg').hidden = isT;
-  if (isT) { P.tquote.render(full); return }
+  // 保存捲動位置：即時更新重繪整頁時內容高度瞬間塌陷，瀏覽器會把 scrollTop 夾回 0，
+  // 造成往下滑突然跳回上面。重繪後還原（含下一幀與稍後非同步插入圖表後再還原一次）。
+  const view = $('view'), sy = view.scrollTop, sx = view.scrollLeft;
+  const restore = () => { if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy; if (view.scrollLeft !== sx) view.scrollLeft = sx };
+  if (isT) { P.tquote.render(full); restore(); return }
   const p = P[S.route];
   if (full) { p.render($('pg')); S.lastPageTick = Date.now() }
   else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick($('pg')); S.lastPageTick = Date.now() }
+  if (sy > 0) { restore(); requestAnimationFrame(restore); setTimeout(restore, 180) }
   if (S.openK != null && $('sh').classList.contains('on') && S.route === 'tquote') { }
 }
 // 只有寬度真的變了才重畫（手機捲動時網址列伸縮只改高度，不要整頁重建）
