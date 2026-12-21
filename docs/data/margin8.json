@@ -1,0 +1,205 @@
+{
+ "說明": "融資增減＋八大行庫每日歷史累積。融資:證交所MI_MARGN(上市,ALL含ETF,增減以同表前日餘額定案值算)+櫃買中心融資融券餘額頁尾(上櫃)。八大行庫:CubeLV八大行庫日報口徑(八家券商臺銀1040/土銀1030/合庫1020/第一5380/華南9300/彰銀1230/兆豐7000/台企銀1110,上市+上櫃含ETF,興櫃不列);作者圖/玩股網數字口徑不同不混用。單位:億元/張。",
+ "updated": "2026-12-22",
+ "history": {
+  "2026-12-15": {
+   "margin_twse": {
+    "balance_yi": 4180.46,
+    "change_yi": -16.08,
+    "lots": 8462189,
+    "lots_change": -6396
+   },
+   "margin_tpex": {
+    "balance_yi": 1285.91,
+    "change_yi": -12.58,
+    "lots": 1887852,
+    "lots_change": 446
+   },
+   "margin_total_change_yi": -28.66,
+   "eight_banks_total_yi": 69.0
+  },
+  "2026-12-16": {
+   "margin_twse": {
+    "balance_yi": 4196.47,
+    "change_yi": 16.01,
+    "lots": 8496831,
+    "lots_change": 34643
+   },
+   "margin_tpex": {
+    "balance_yi": 1279.1,
+    "change_yi": -6.81,
+    "lots": 1880820,
+    "lots_change": -7031
+   },
+   "margin_total_change_yi": 9.2,
+   "eight_banks_total_yi": 34.8
+  },
+  "2026-12-17": {
+   "margin_twse": {
+    "balance_yi": 4245.27,
+    "change_yi": 48.79,
+    "lots": 8531870,
+    "lots_change": 35040
+   },
+   "margin_tpex": {
+    "balance_yi": 1291.88,
+    "change_yi": 12.78,
+    "lots": 1889090,
+    "lots_change": 8272
+   },
+   "margin_total_change_yi": 61.58,
+   "eight_banks_total_yi": -54.8
+  },
+  "2026-12-18": {
+   "margin_twse": {
+    "balance_yi": 4219.72,
+    "change_yi": -25.54,
+    "lots": 8474049,
+    "lots_change": -56742
+   },
+   "margin_tpex": {
+    "balance_yi": 1292.55,
+    "change_yi": 0.67,
+    "lots": 1893558,
+    "lots_change": 4469
+   },
+   "margin_total_change_yi": -24.87,
+   "eight_banks_total_yi": 10.5
+  },
+  "2026-12-21": {
+   "margin_twse": {
+    "balance_yi": 4240.06,
+    "change_yi": 20.33,
+    "lots": 8464746,
+    "lots_change": -9303
+   },
+   "margin_tpex": {
+    "balance_yi": 1315.04,
+    "change_yi": 22.48,
+    "lots": 1913696,
+    "lots_change": 20139
+   },
+   "margin_total_change_yi": 42.82,
+   "eight_banks_total_yi": -139.43,
+   "margin_twse_top_inc": [
+    [
+     "00676R",
+     "富邦臺灣加權反1",
+     4010,
+     "ETF"
+    ],
+    [
+     "3704",
+     "合勤控",
+     2886
+    ],
+    [
+     "2464",
+     "盟立",
+     2760
+    ],
+    [
+     "009828",
+     "中信台日韓PCB",
+     1789,
+     "ETF"
+    ],
+    [
+     "2313",
+     "華通",
+     1775
+    ]
+   ],
+   "margin_twse_top_dec": [
+    [
+     "00685L",
+     "群益臺灣加權正2",
+     -9667,
+     "ETF"
+    ],
+    [
+     "00631L",
+     "元大台灣50正2",
+     -9073,
+     "ETF"
+    ],
+    [
+     "00664R",
+     "國泰臺灣加權反1",
+     -8559,
+     "ETF"
+    ],
+    [
+     "009816",
+     "凱基台灣TOP50",
+     -3679,
+     "ETF"
+    ],
+    [
+     "00981A",
+     "主動統一台股增長",
+     -3090,
+     "ETF"
+    ]
+   ],
+   "margin_tpex_top_inc": [
+    [
+     "00937B",
+     "群益ESG投等債20+",
+     1635,
+     "ETF"
+    ],
+    [
+     "3105",
+     "穩懋",
+     1587
+    ],
+    [
+     "6147",
+     "頎邦",
+     1448
+    ]
+   ],
+   "margin_tpex_top_dec": [
+    [
+     "4113",
+     "聯上",
+     -473
+    ],
+    [
+     "8932",
+     "智通*",
+     -452
+    ],
+    [
+     "6620",
+     "漢達",
+     -386
+    ]
+   ],
+   "eight_banks": {
+    "total_yi": -139.43,
+    "twse_yi": -131.4,
+    "tpex_yi": -8.1,
+    "buy_yi": 600.38,
+    "sell_yi": 739.8,
+    "by_bank_yi": {
+     "彰銀1230": -2.72,
+     "土銀1030": -7.46,
+     "第一5380": -7.48,
+     "合庫1020": -9.83,
+     "臺銀1040": -15.23,
+     "台企銀1110": -20.35,
+     "兆豐7000": -36.19,
+     "華南9300": -40.16
+    },
+    "top_buy": [
+     "文曄3036 +11.46億/+6,093張"
+    ],
+    "top_sell": [
+     "台積電2330 -38.38億/-1,766張"
+    ]
+   }
+  }
+ }
+}
