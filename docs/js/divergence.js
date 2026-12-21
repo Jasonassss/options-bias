@@ -118,7 +118,7 @@
   if (typeof window !== 'undefined') window.__txoDivergence = { analyzeBars, DEFS };
 
   const style = document.createElement('style');
-  style.textContent = `.dv-card{line-height:1.8}
+  style.textContent = `.dv-card{overflow-anchor:none;font-variant-numeric:tabular-nums;line-height:1.8}
 .dv-card button{min-height:48px;font-size:16px;font-weight:800;border-radius:10px;padding:10px 14px;margin:4px 8px 4px 0;cursor:pointer;background:#2a2124;color:#f7f1ee;border:2px solid #ff9100}
 .dv-card button.on{background:#ff9100;color:#2b1600}
 .dv-row{margin:8px 0;overflow-wrap:anywhere}
@@ -227,13 +227,25 @@
       fetch('data/kline_d.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' })
         .then(r => r.json()).then(d => { daily = d; mount(); }).catch(() => { loading = false; });
     }
+    if (window.__userScrolling && window.__userScrolling()) return; // 滑動中不更新，停手補上
     if (window.getSelection && String(window.getSelection())) return; // 選字複製中凍結
     const anchor = document.getElementById('vegaspa-ind') || nav;
     if (!card) { card = document.createElement('section'); card.id = 'divergence-ind'; card.className = 'sec dv-card';
       anchor ? anchor.after(card) : settings.before(card); }
     else if (anchor && card.previousElementSibling !== anchor && !card.contains(document.activeElement)) anchor.after(card);
-    const h = html();
-    if (card.innerHTML !== h) card.innerHTML = h;
+    // 原地逐列更新（不重建整卡）：舊版 innerHTML 整卡重建會洗掉 guide 白話導引框再插回，高度一縮一脹一直跳
+    const tpl = document.createElement('template'); tpl.innerHTML = html();
+    const fresh = [...tpl.content.children];
+    const guide = card.querySelector(':scope>.ind-guide');
+    const cur = [...card.children].filter(el => el !== guide);
+    fresh.forEach((node, i) => {
+      const old = cur[i];
+      if (!old) { card.appendChild(node); return; }
+      if (old.tagName !== node.tagName || old.className !== node.className) { old.replaceWith(node); return; }
+      if (old.innerHTML !== node.innerHTML) old.innerHTML = node.innerHTML;
+    });
+    cur.slice(fresh.length).forEach(el => el.remove());
+    if (guide && card.children[1] !== guide) card.children[0]?.after(guide);
   }
 
   document.addEventListener('click', e => {
