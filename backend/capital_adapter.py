@@ -32,6 +32,29 @@ TW = dt.timezone(dt.timedelta(hours=8))
 # 七項指數即時：國內 SKQuoteLib（加權 TSEA／櫃買 OTCA，群益官方 FAQ 代碼；
 # 屬證券行情，未簽證券 API 同意書可能驗不過→invalid_codes，前端標延遲不假裝）
 DOMESTIC_INDEX_CODES = ["TSEA", "OTCA"]
+
+def in_domestic_session(now=None):
+    """國內行情時段（台北）：日盤 08:40–13:50、夜盤 15:00–05:10。
+    停滯偵測只在時段內啟動，收盤後報價不跳是正常、不重連。"""
+    now = now or dt.datetime.now(TW)
+    mins = now.hour * 60 + now.minute
+    if now.weekday() < 5 and (8 * 60 + 40 <= mins <= 13 * 60 + 50 or mins >= 15 * 60):
+        return True
+    # 夜盤跨日：週二至週六凌晨
+    return now.weekday() in (1, 2, 3, 4, 5) and mins <= 5 * 60 + 10
+
+
+def quote_age_sec(updated, now=None):
+    """報價 updated(ISO) 距今秒數；解析不了回 None。"""
+    if not updated:
+        return None
+    try:
+        t = dt.datetime.fromisoformat(updated)
+    except ValueError:
+        return None
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=TW)
+    return ((now or dt.datetime.now(TW)) - t).total_seconds()
 # 海外 SKOSQuoteLib（海期；SKOO 是海選不要用）：訂閱格式 "交易所,代碼" 以 # 串接，
 # 近月=根碼+0000（2.13.59 實測 FX,SUSDTWD）。交易所字串未公開確認者列候選，
 # 啟動時先抓商品清單比對根碼自動組字串，比對不到才用候選第一個並在 diag 留紀錄。
@@ -510,6 +533,8 @@ class CapitalAdapter:
                     return
                 q = _stock_to_quote(stock)
                 if q and q.get("code"):
+                    diag["domestic_quote_events"] = diag.get("domestic_quote_events", 0) + 1
+                    diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
                     store.put(q.pop("code"), q)
 
             def OnNotifyKLineData(self, *a):
@@ -579,7 +604,7 @@ class CapitalAdapter:
             if not ready.is_set():
                 store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
                 return
-            def subscribe(code_list, note=""):
+            def subscribe(code_list, note="", grace=True):
                 """驗代碼後訂閱；頁碼每次都從 1 開始，重訂時覆蓋舊頁。"""
                 valid, invalid = [], []
                 for code in code_list:
@@ -592,6 +617,8 @@ class CapitalAdapter:
                 for i in range(0, len(valid), 100):  # 快照層一次最多 100 檔
                     quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + 100]))
                     page += 1
+                if grace:  # 停滯重訂閱不重置計時，否則永遠走不到重連那一步
+                    diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
                 store.set_status(state="subscribed", subscribed=len(valid), invalid_codes=invalid,
                                  detail=f"已訂閱 {len(valid)} 檔" + (f"，{len(invalid)} 檔代碼驗證不過" if invalid else "")
                                  + note)
@@ -998,6 +1025,50 @@ class CapitalAdapter:
                 store.set_status(state="reconnecting",
                                  detail=f"行情斷線，第 {n} 次重連沒成功，{wait} 秒後再試")
 
+            stale_state = {"stage": 0, "last_action": 0.0}
+
+            def domestic_stale_check():
+                """國內事件停滯自救（2026-12-21 真機：11:01 起國內報價凍結、
+                海外輪詢正常、無斷線事件，畫面停在舊價 37 分鐘）。
+                時段內 45 秒無國內事件：先重訂閱＋輪詢關鍵代碼（只在價/量
+                有變時寫入，不用舊快照假裝更新）；再 45 秒仍無事件就走
+                既有重連（LeaveMonitor→EnterMonitorLONG→重訂閱）。"""
+                if not in_domestic_session() or lost.is_set() or not ready.is_set():
+                    return
+                age = quote_age_sec(diag.get("domestic_last_event_at"))
+                if age is None or age < 45:
+                    stale_state["stage"] = 0
+                    return
+                now_t = time.time()
+                if now_t - stale_state["last_action"] < 45:
+                    return
+                stale_state["last_action"] = now_t
+                diag["domestic_stale_age_sec"] = int(age)
+                diag["domestic_stale_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                if stale_state["stage"] == 0:
+                    stale_state["stage"] = 1
+                    diag["domestic_stale_action"] = "resubscribe+poll"
+                    store.set_status(diag=diag, detail="國內報價停滯，自動重訂閱中")
+                    for code in [self.cfg.get("tx_code", "TX00")] + DOMESTIC_INDEX_CODES:
+                        try:
+                            stock, rc = _call_stock(quote, sk,
+                                                    "SKQuoteLib_GetStockByNoLONG", code)
+                            q = _stock_to_quote(stock) if rc == 0 else None
+                        except Exception:  # noqa: BLE001
+                            q = None
+                        if q and q.get("price") is not None:
+                            old_q = store.get(code) or {}
+                            if (q["price"], q.get("vol")) != (old_q.get("price"), old_q.get("vol")):
+                                q.pop("code", None)
+                                store.put(code, q)
+                    subscribe(self.codes, note="（國內報價停滯自動重訂閱）", grace=False)
+                else:
+                    stale_state["stage"] = 0
+                    diag["domestic_stale_action"] = "reconnect"
+                    store.set_status(diag=diag, detail="國內報價停滯，自動重連中")
+                    reconnect["next_at"] = 0.0
+                    lost.set()
+
             def refresh_codes():
                 """換約檢查：chain.json 換到下一期就改訂新合約。"""
                 try:
@@ -1140,6 +1211,7 @@ class CapitalAdapter:
             next_acct = time.time() + refresh_sec
             next_codes = time.time() + 60
             next_os_poll = 0.0
+            next_stale_check = time.time() + 5
             while True:  # COM 事件泵（reply_conn/quote_conn 保活中）
                 pump()
                 now = time.time()
@@ -1168,6 +1240,9 @@ class CapitalAdapter:
                     if overseas.get("poll_fn"):
                         overseas["poll_fn"]()
                     next_os_poll = now + 5
+                if now >= next_stale_check:
+                    domestic_stale_check()
+                    next_stale_check = now + 5
                 if now >= next_codes:
                     refresh_codes()
                     next_codes = time.time() + 60

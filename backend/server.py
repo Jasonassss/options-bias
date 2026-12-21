@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-all-klines"
+BACKEND_BUILD = "2026-12-21-stale-fix"
 import json
 import os
 import re
@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (DOMESTIC_INDEX_CODES, CapitalAdapter, MockAdapter,  # noqa: E402
-                             QuoteStore, chain_root, merge_live_chain, option_code)
+                             QuoteStore, chain_root, merge_live_chain, option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
@@ -166,9 +166,13 @@ class Backend:
         for key, label, code in spec:
             q = self.store.get(code) or {}
             price, ref = q.get("price"), q.get("ref")
+            from capital_adapter import quote_age_sec
+            age = quote_age_sec(q.get("updated"))
+            stale = price is not None and age is not None and age > 90
             item = {"label": label, "code": code, "live": price is not None,
                     "price": price, "ref": ref, "updated": q.get("updated"),
-                    "source": "群益即時" if price is not None else "延遲"}
+                    "stale": stale, "age_sec": int(age) if age is not None else None,
+                    "source": "群益停滯" if stale else "群益即時" if price is not None else "延遲"}
             if price is not None and ref:
                 item["chg"] = round(price - ref, 3)
                 item["pct"] = round((price - ref) / ref * 100, 2)

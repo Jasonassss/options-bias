@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 """後端測試（Linux 可跑）：代碼組裝、即時價合併、退回盤後、HTTP 端點、token。"""
 import json
+import pathlib
 import os
 import sys
 import threading
@@ -658,6 +659,30 @@ class TestRealtime7(unittest.TestCase):
         self.assertEqual(out["items"]["ftse"]["source"], "延遲")
         self.assertIn("TSEA", be.live_codes())
         self.assertIn("OTCA", be.live_codes())
+
+    def test_domestic_stale_detection(self):
+        # 2026-12-21 真機：國內事件 11:01 凍結、無斷線事件，畫面停舊價。
+        import datetime as dt
+        from capital_adapter import TW, in_domestic_session, quote_age_sec
+        mon = dt.datetime(2026, 12, 21, 11, 30, tzinfo=TW)   # 週一盤中
+        self.assertTrue(in_domestic_session(mon))
+        self.assertFalse(in_domestic_session(mon.replace(hour=14, minute=30)))
+        self.assertTrue(in_domestic_session(mon.replace(hour=23, minute=0)))
+        self.assertTrue(in_domestic_session(mon.replace(day=22, hour=2, minute=0)))
+        self.assertFalse(in_domestic_session(mon.replace(day=26, hour=11, minute=0)))  # 週六
+        self.assertAlmostEqual(quote_age_sec("2026-12-21T11:01:12+08:00", mon),
+                               29 * 60 - 12, delta=1)
+        self.assertIsNone(quote_age_sec(None, mon))
+        src = pathlib.Path(__file__).with_name("capital_adapter.py").read_text(encoding="utf-8")
+        self.assertIn("domestic_stale_check", src)
+        self.assertIn("grace=False", src)  # 重訂閱不重置計時，才能走到重連
+        # indices 標 stale，不假裝即時
+        be = srv.Backend(srv.load_config(None))
+        be.store.put("TSEA", {"price": 39000, "ref": 38437})
+        be.store._q["TSEA"]["updated"] = "2026-12-21T11:01:12+08:00"
+        item = be.indices()["items"]["taiex"]
+        self.assertTrue(item["stale"])
+        self.assertEqual(item["source"], "群益停滯")
 
     def test_overseas_official_method_names(self):
         # 官方說明 4-5：訂閱 SKOSQuoteLib_RequestStocks（頁號固定 1）、
