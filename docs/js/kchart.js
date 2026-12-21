@@ -1980,15 +1980,7 @@ ${kpi('k-cheng', '2027勞動節倒數', v.daysToMay > 0 ? v.daysToMay + ' 天' :
 <p><b style="color:${COL.ma43d}">43MA日生命線（△普通）：</b>${life}。圖上<span style="color:${COL.ma43d}">亮綠線</span>就是43MA（顏色可在改色面板改）。</p>
 <div class="sigs">${dedCard(v.ded87, COL.ma87)}${dedCard(v.ded284, COL.ma284)}</div>
 <p><b style="color:${COL.secondBuy}">回測284第二買點／乖離修正（△普通）：</b>${second}。回測（加權20年）：87&gt;284架構下回測87±2%共85次、後20日均+0.88%勝率64.7%；回測284共28次、均+0.75%勝率75%（次數少）。圖上<span style="color:${COL.secondBuy}">紫圈</span>標進帶首日。這是「回檔到成本附近」的位置參考、不是必買點，跌破帶下緣就失效。</p>
-<p><b style="color:${COL.cbTemp}">CB市場溫度（？待驗證・自動計算）：</b>櫃買中心轉(交)換債發行清單（上櫃中 ${cbAuto ? cbAuto.total : '—'} 檔）逐檔抓最近收盤價自己算均價與破百占比，每日盤後管線更新、不是盤中即時；沒成交的檔用3個月內最後收盤，覆蓋 ${cbAuto ? cbAuto.n + '/' + cbAuto.total + ' 檔' : '—'}。${cbPlan ? `目前均價 <b class="num">${cbAvg.toFixed(1)}</b>、中位數 <b class="num">${cbAuto ? cbAuto.median.toFixed(1) : '—'}</b>、破百占比 <b class="num">${cbBelow}%</b>（${cbAuto ? cbAuto.d + ' 自動' : (cbCfg.date || '手動未註日期')}）→ <b>${cbPlan[0]}</b>：${cbPlan[1]}。` : '自動資料不足，可在下方手動填。'}</p>
-<ul class="cmp-why">
-<li><b>ABC水位劇本觸發表（本站整理、待驗證）：</b>A積極＝CB均價&gt;105且破百&lt;40%（可提高水位）；B中性＝100–105或破百40–45%（照劇本）；C保守＝&lt;100或破百&gt;45%（降水位、先保命）。門檻來自社團主張；本站已開始每日累積CB均價序列，滿1年再回測門檻。</li>
-</ul>
-<form id="cbForm"><div class="seg">
-<label>CB均價 <input id="cbAvg" type="text" inputmode="decimal" value="${esc(cbCfg.avg)}" placeholder="例如 103.5" ${inp}></label>
-<label>破百占比% <input id="cbBelow" type="text" inputmode="decimal" value="${esc(cbCfg.below)}" placeholder="例如 42" ${inp}></label>
-<label>資料日期 <input id="cbDate" type="date" value="${esc(cbCfg.date)}" ${inp}></label>
-<button type="submit" class="pri">儲存CB溫度</button><span class="muted">自動值優先，手動只當備援；存在這台裝置。</span></div></form>
+<p><b style="color:${COL.cbTemp}">CB市場溫度：</b>已統一移到 <a href="#cb"><b>⑨ CB可轉債專頁</b></a>（均價/破百/ABC水位/歷史/手動備援都在那頁）。目前 ${cbAvg == null ? '資料不足' : cbAvg.toFixed(1)}，${cbPlan ? cbPlan[0] : ''}。</p>
 <p><b style="color:${COL.marginQ}">融資四象限（？待驗證）：</b>${quad ? `<b>${quad[0]}</b>：${quad[1]}。（融資餘額 <b class="num">${n(mgAmt)}</b> 億、日變化 <b class="${cls(mgChg)}">${mgChg >= 0 ? '+' : ''}${mgChg.toFixed(1)} 億</b>，${mg ? `證交所MI_MARGN自動抓取 ${mg.d}` : '手動輸入'}；指數日變化 ${s(idxChg)} 點）` : '融資資料不足，不編造判讀。'}融資是散戶槓桿溫度，四象限是本站整理定義、尚未回測，不要單獨下單。</p>
 <form id="marginForm"><div class="seg">
 <label>融資餘額(億) <input id="mgAmt" type="text" inputmode="decimal" value="${esc(marginCfg.amt)}" placeholder="自動抓取時免填" ${inp}></label>
