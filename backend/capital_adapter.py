@@ -759,23 +759,29 @@ class CapitalAdapter:
                               int(job["to"].strftime("%Y%m%d")))
                     fs, ts = job["from"].strftime("%Y%m%d"), job["to"].strftime("%Y%m%d")
                     rc = None
-                    for args in ((job["code"], job["type"], fi, ti),
-                                 (job["code"], job["type"], 1, fi, ti),
-                                 (job["code"], job["type"], fs, ts),
-                                 (job["code"], job["type"], 1, fs, ts)):
+                    fsl, tsl = (job["from"].strftime("%Y/%m/%d"),
+                                job["to"].strftime("%Y/%m/%d"))
+                    tries = []
+                    for args in ((job["code"], job["type"], fs, ts),
+                                 (job["code"], job["type"], fsl, tsl),
+                                 (job["code"], job["type"], fi, ti),
+                                 (job["code"], job["type"], 1, fs, ts),
+                                 (job["code"], job["type"], "1", fs, ts)):
                         try:
                             rc = fn(*args)
                             rc = rc[-1] if isinstance(rc, (list, tuple)) else rc
                         except Exception as e:  # noqa: BLE001
                             rc = f"例外 {e}"
+                        tries.append(f"{len(args)}args:{rc}")
                         if rc == 0:
                             diag[f"kline_{job['key']}_{job['kind']}_args"] = len(args)
                             break
+                    diag[f"kline_{job['key']}_{job['kind']}_tries"] = tries
                     diag[f"kline_{job['key']}_{job['kind']}_rc"] = rc
                     store.set_status(diag=diag)
                     if rc != 0:
                         store.set_kline(job["key"], job["kind"], [],
-                                        error=f"群益海外歷史K請求被拒 rc={rc}（1074=需簽同意書）")
+                                        error=f"群益海外歷史K請求被拒 rc={rc} tries={tries}（1074=需簽同意書）")
                         state.update(kcurrent=None, krows=[])
 
                 state["kline_next_fn"] = os_next_kline
