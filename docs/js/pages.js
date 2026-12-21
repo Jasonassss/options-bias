@@ -146,7 +146,7 @@ ${kpi('k-ma', '20 日線', n(ma2[ma2.length - 1]), ma1[ma1.length - 1] > ma2[ma2
     return { ok, risk, rew, rr: ok ? rew / risk : null, rm: risk * m, wm: rew * m, msg: ok ? '' : (L ? '做多時要：停損 < 進場 < 停利' : '做空時要：停利 < 進場 < 停損') };
   }
   async function plan(el) {
-    const u = Math.round(U()), plans = await Store.load('plans');
+    const u = Math.round(U()), plans = await Store.load('plans'); if (S.route !== 'plan') return;
     el.innerHTML = `<section class="hero"><h1>先寫好計畫，再下單</h1><p>寫下進場、停損、停利，馬上算出最多賠多少、可能賺多少，盤中會即時提醒價格走到哪了。</p></section>
 <div class="cols"><form class="sec form" id="pf">
 <h2>新增計畫</h2>
@@ -325,7 +325,7 @@ ${srcNote('inst_opt')}`;
   const optPrice = (k, cp) => { const r = S.chain.rows.find(x => x.k === k); return r ? Calc.mid(cp === 'C' ? r.c : r.p) : null };
   const curPx = t => t.kind === 'fut' ? U() : optPrice(t.k, t.cp);
   async function paper(el) {
-    const list = await Store.load('paper'), pre = S.paperPre || {}; S.paperPre = null;
+    const list = await Store.load('paper'), pre = S.paperPre || {}; S.paperPre = null; if (S.route !== 'paper') return;
     const ks = S.chain.rows.map(r => r.k);
     el.innerHTML = `<section class="hero" id="pph"></section>
 <div class="cols"><form class="sec form" id="pp"><h2>下一張模擬單</h2>
@@ -396,7 +396,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
 
   /* ================= ⑤ 我的帳戶 ================= */
   async function account(el) {
-    await loadAccount();
+    await loadAccount(); if (S.route !== 'account') return;
     const a = S.account; if (!a) { el.innerHTML = '<p class="empty">沒有帳戶資料</p>'; return }
     if (!a.demo && (a.available || a.state)) {  // 群益真實帳戶（只讀）
       el.innerHTML = `<section class="hero"><h1>我的帳戶（群益只讀）</h1><p>權益數、保證金與未平倉部位，資料只在本機後端與這個瀏覽器顯示，不上傳、不下單。</p></section>

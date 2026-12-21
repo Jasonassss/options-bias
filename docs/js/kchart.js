@@ -2679,6 +2679,7 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     if (!needM && !cacheD.m5 && cacheD.m5 !== false) await load('m5'); // 多週期/4小時/Abby卡都要60分資料
     if (!cacheD.stocks) { try { cacheD.stocks = await getJSON('data/stocks.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.stocks = false } }
     if (!cacheD.multi) { try { cacheD.multi = await getJSON('data/multik.json?t=' + Math.floor(Date.now() / 600000), 8000) } catch (e) { cacheD.multi = false } }
+    if (S.route !== 'kline') return; // 載入期間切走就不要寫進新頁面
     const all = bars();
     if (!all.length) {
       el.innerHTML = `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`
@@ -3320,7 +3321,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       if ((chan.edit || qqqCfg.edit) && handles.length) {
         const r = hit.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
         const hd = handles.find(h => Math.hypot(h.x - px, h.y - py) < 26);
-        if (hd) { dragHandle = hd.type; e.preventDefault(); return }
+        if (hd) { dragHandle = hd.type; try { hit.setPointerCapture(e.pointerId) } catch (err) {} e.preventDefault(); return }
       }
       show(e);
     });
@@ -3352,11 +3353,13 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     set('chanSlope', channelAt(ind.bars, chan, ind.bars.length - 1).slope.toFixed(1));
     e.preventDefault();
   });
-  addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!dragHandle) return;
     dragHandle = null; sv('txo.channel.v1', chan); sv('txo.qqqma.v1', qqqCfg);
     const pg = $('pg'); if (pg && S.route === 'kline') render(pg);
-  });
+  };
+  addEventListener('pointerup', endDrag);
+  addEventListener('pointercancel', endDrag); // 瀏覽器接管手勢時也要結束拖曳，不然之後滑圖都在拖通道
   function srcNote() {
     return `<p class="muted">資料：期交所台指期近月合約（日 K 取每天成交量最大的月合約日盤；分 K 由期交所每筆成交資料合成，每天盤後更新，網站從開始收集那天起累積）。白話說明只是幫你看懂，不是買賣建議。</p>`;
   }
