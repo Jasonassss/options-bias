@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-21-realtime7"
+BACKEND_BUILD = "2026-12-21-overseas-fix"
 import json
 import os
 import re
@@ -114,6 +114,31 @@ class Backend:
         else:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         self._start_chip_alert_thread()
+        self._start_diag_dump_thread()
+
+    def _start_diag_dump_thread(self):
+        """每 10 秒把七項指數狀態＋diag 寫到 backend/data/diag.json，
+        方便遠端除錯（不含帳密/持倉；diag 只有連線與訂閱狀態）。"""
+        import threading
+        import time as _time
+
+        def loop():
+            path = os.path.join(HERE, "data", "diag.json")
+            while True:
+                try:
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    payload = {"build": BACKEND_BUILD, "pid": os.getpid(),
+                               "indices": self.indices()}
+                    tmp = path + ".tmp"
+                    with open(tmp, "w", encoding="utf-8") as f:
+                        json.dump(payload, f, ensure_ascii=False, indent=1,
+                                  default=str)
+                    os.replace(tmp, path)
+                except Exception:  # noqa: BLE001
+                    pass
+                _time.sleep(10)
+
+        threading.Thread(target=loop, daemon=True).start()
 
     def live_codes(self):
         """目前要訂閱的代碼：期貨三檔＋chain.json 這一期全部履約價。

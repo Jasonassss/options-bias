@@ -658,3 +658,18 @@ class TestRealtime7(unittest.TestCase):
         self.assertEqual(out["items"]["ftse"]["source"], "延遲")
         self.assertIn("TSEA", be.live_codes())
         self.assertIn("OTCA", be.live_codes())
+
+    def test_overseas_official_method_names(self):
+        # 官方說明 4-5：訂閱 SKOSQuoteLib_RequestStocks（頁號固定 1）、
+        # 商品清單 SKOSQuoteLib_RequestOverseaProducts / OnOverseaProducts、
+        # 報價事件 OnNotifyQuoteLONG(nIndex) 單參數、結構 SKFOREIGNLONG。
+        # 舊版寫 osq.RequestStocks(-1) 方法不存在，海外四項從未訂閱成功。
+        import pathlib
+        src = pathlib.Path(__file__).with_name("capital_adapter.py").read_text(
+            encoding="utf-8")
+        self.assertIn("SKOSQuoteLib_RequestStocks", src)
+        self.assertIn("SKOSQuoteLib_RequestOverseaProducts", src)
+        self.assertIn("OnOverseaProducts", src)
+        self.assertIn("SKFOREIGNLONG", src)
+        self.assertNotIn("RequestStocks(-1", src)
+        self.assertNotIn("osq.RequestStocks", src)
