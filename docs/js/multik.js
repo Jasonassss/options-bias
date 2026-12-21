@@ -28,9 +28,6 @@
 
   const style = document.createElement('style');
   style.textContent = `
-.multik-top{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0;align-items:start}
-.multik-top>.sec{margin:0;padding:10px;min-width:0}
-.multik-top .chart svg{width:100%;height:auto}
 .multik-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:10px 0}
 .multik-grid>.sec{margin:0;padding:10px;min-width:0}
 .multik-grid>h2{grid-column:1/-1;margin:4px 2px 0;font-size:19px}
@@ -52,7 +49,6 @@
 .multik-back-btn{margin:10px 0 0}
 #multik-detail .multik-chart svg{width:100%;height:auto}
 @media(max-width:1100px){.multik-grid{grid-template-columns:repeat(2,1fr)}}
-@media(max-width:640px){.multik-top{gap:6px}.multik-top>.sec{padding:7px}}
 @media(max-width:420px){.multik-grid{gap:6px}.multik-grid>.sec{padding:7px}.multik-last{font-size:18px}}
 .multik-ta button{min-height:42px}
 .multik-ta button small{display:block;font-size:10.5px;font-weight:600;color:#f5c518}
@@ -589,18 +585,18 @@ ${groups}
     }
     box.innerHTML = detailHtml(key);
     box.hidden = false;
-    for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+    for (const id of ['multik-nav', 'multik-grid']) {
       const el = document.getElementById(id);
       if (el) el.hidden = true;
     }
     if (scroll) box.scrollIntoView({ block: 'start' });
   }
-  window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav','multik-top','multik-grid']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
+  window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav','multik-grid']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
   function closeDetail() {
     setDetailKey(null);
     const box = document.getElementById('multik-detail');
     if (box) { box.hidden = true; box.innerHTML = ''; }
-    for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+    for (const id of ['multik-nav', 'multik-grid']) {
       const el = document.getElementById(id);
       if (el) el.hidden = false;
     }
@@ -677,14 +673,16 @@ ${groups}
         if (!document.getElementById('multik-nav')) { /* 先讓下面把清單建好再開詳情 */ }
         else { openDetail(detailKey, false); return; }
       } else {
-        for (const id of ['multik-nav', 'multik-top', 'multik-grid']) {
+        for (const id of ['multik-nav', 'multik-grid']) {
           const el = document.getElementById(id); if (el) el.hidden = true;
         }
         return;
       }
     }
-    if (main.parentElement?.id === 'multik-top' && document.getElementById('multik-grid')
-      && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden && !detailKey) return;
+    // 加權/台指期已在指數清單（點進詳情），上方不再重複顯示兩卡；主圖保留在下方
+    const grid0 = document.getElementById('multik-grid');
+    if (grid0 && document.getElementById('multik-nav') && !document.getElementById('multik-nav').hidden
+      && !detailKey && (grid0.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
     const existingNav = document.getElementById('multik-nav');
     if (existingNav) {
       const detailOpen = document.getElementById('multik-detail') && !document.getElementById('multik-detail').hidden;
@@ -692,7 +690,7 @@ ${groups}
       const pg = document.getElementById('pg');
       if (pg && existingNav.parentElement === pg && pg.firstElementChild !== existingNav) pg.prepend(existingNav);
     }
-    // 七張圖快速跳轉列：上方兩張（加權/台指期）+ 下方五張，一眼看到全部都在
+    // 指數清單（共7項）：點任一項進詳情
     if (!document.getElementById('multik-nav')) {
       const nav = document.createElement('div');
       nav.className = 'multik-nav';
@@ -708,23 +706,19 @@ ${groups}
       const pg = document.getElementById('pg');
       if (pg) pg.prepend(nav); else main.before(nav);
     }
-    // 最上方兩欄：左加權指數、右台指期主圖
-    if (main.parentElement?.id !== 'multik-top' && data.items.taiex) {
-      const top = document.createElement('div');
-      top.className = 'multik-top';
-      top.id = 'multik-top';
-      main.before(top);
-      top.innerHTML = card('taiex', data.items.taiex);
-      top.appendChild(main);   // 台指期移到右欄（設定區留在下方全寬）
-    }
+    // 不再放加權卡＋台指期主圖兩欄（清單已有，點進詳情）；其他五張在清單下方，
+    // 台指期主圖移到五張下方保留（分K/設定區功能不變）
     if (!document.getElementById('multik-grid')) {
       const grid = document.createElement('div');
       grid.className = 'multik-grid';
       grid.id = 'multik-grid';
       grid.innerHTML = '<h2>其他指數與匯率 K 線（日K）</h2>'
         + REST.filter(k => data.items[k]).map(k => card(k, data.items[k])).join('');
-      (document.getElementById('multik-top') || main).after(grid);
+      const nav = document.getElementById('multik-nav');
+      if (nav) nav.after(grid); else main.before(grid);
     }
+    const grid = document.getElementById('multik-grid');
+    if (grid && !(grid.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING)) grid.after(main);
     if (detailKey && data.items[detailKey]) openDetail(detailKey, false);
   }
 
