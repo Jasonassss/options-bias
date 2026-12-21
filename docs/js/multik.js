@@ -693,6 +693,8 @@ ${groups}
   });
 
   function inject() {
+    // 舊版殘留的下方重複卡片一律清掉（滑動中/詳情開啟中也清，避免快取舊 DOM 還在）
+    document.querySelectorAll('#multik-grid, section.multik-card[id^="multik-"]:not(#multik-detail-card)').forEach(el => el.remove());
     if (window.__userScrolling && window.__userScrolling()) return; // 滑動中不插入/搬移節點，避免畫面跳動，停手後 interval 補上
     const main = document.getElementById('kchart-main');
     if (!main) return;
