@@ -1021,6 +1021,10 @@ class CapitalAdapter:
                     kline_state.update(current=None, rows=[])
 
             queue_domestic_klines()
+            # 歷史K不能只在開機抓一次（2026-12-22 08:30開機抓到昨收為止，
+            # 整天分K/日K都沒有今天這根，自選詳情停昨日）：盤中每10分鐘重抓、
+            # 收盤後再補抓一次定版。queue 空了才排，不打斷進行中的請求。
+            kline_refresh = {"next_at": time.time() + 600, "after_close_done": ""}
             reconnect = {"attempts": 0, "next_at": 0.0}
 
             def try_reconnect():
@@ -1299,6 +1303,18 @@ class CapitalAdapter:
                                     source=f"群益歷史K（{cur['code']}）",
                                     error="" if bars else "群益歷史K逾時未回（90秒）")
                     kline_state.update(current=None, rows=[])
+                if not kline_state.get("current") and not kline_state.get("queue"):
+                    _now_tw = dt.datetime.now(TW)
+                    _mins = _now_tw.hour * 60 + _now_tw.minute
+                    _today = _now_tw.date().isoformat()
+                    if _now_tw.weekday() < 5 and 8 * 60 + 40 <= _mins <= 13 * 60 + 40 \
+                            and now >= kline_refresh["next_at"]:
+                        queue_domestic_klines()
+                        kline_refresh["next_at"] = now + 600
+                    elif _now_tw.weekday() < 5 and _mins > 13 * 60 + 40 \
+                            and kline_refresh["after_close_done"] != _today:
+                        queue_domestic_klines()  # 收盤後補抓今日完整分K/日K定版
+                        kline_refresh["after_close_done"] = _today
                 next_domestic_kline()
                 if overseas.get("subscribe_at") and not overseas.get("subscribed") \
                         and now >= overseas["subscribe_at"]:

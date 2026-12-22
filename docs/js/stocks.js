@@ -1,6 +1,6 @@
 /* ⑥ 個股：族群熱力圖、今日漲什麼族群、個股排行、強勢股（盤後資料 data/stocks.json） */
 const Stocks = (() => {
-  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set(), relayWatchAt = null, txDaily = null, txLoading = false, loadedAt = 0, liveErr = false, nextPollAt = 0;
+  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set(), relayWatchAt = null, txDaily = null, txLoading = false, loadedAt = 0, liveErr = false, nextPollAt = 0, watchDaily = null;
   const RANKN = { gainers: '漲幅榜', losers: '跌幅榜', value: '成交金額榜', volume: '成交量榜' };
   // 假歷史去重：相鄰兩天重疊代碼的收盤/漲跌/量/金額全部一模一樣＝同一份資料被標了兩個日期
   // （2026-12-18 與 12-21 四檔相同），只保留第一天，量比/三重底/E型不把假日當真樣本。
@@ -14,6 +14,16 @@ const Stocks = (() => {
     return out;
   }
   const liveFresh = () => !!(D?.live && !liveErr && liveAt && Date.now() - new Date(liveAt).getTime() < 90000);
+  const tpToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  const tpMins = () => { const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Taipei' })); return d.getHours() * 60 + d.getMinutes(); };
+  const inferDate = ts => { if (!ts) return null; const d = new Date(new Date(ts).toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+    return (d.getDay() >= 1 && d.getDay() <= 5 && d.getHours() * 60 + d.getMinutes() >= 540)
+      ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(ts)) : null; };
+  // 自選列有效日期：row[8]=報價日；舊列無日期用 liveAt/relayAt 推（平日09:00後才算今日）
+  const rowDate = r => r?.[8] || (liveWatch.has(r?.[0]) ? (inferDate(liveAt) || inferDate(relayWatchAt) || D.date) : (D.watch_date || D.date));
+  const mergeWatchRow = (merged, r) => { const old = merged.get(r[0]);
+    if (old && old[8] === r[8] && (old[7] || 0) > (r[7] || 0)) r = [...r.slice(0, 6), old[6], old[7], r[8]];
+    merged.set(r[0], r); liveWatch.add(r[0]); };
   async function load(force) {
     if (loading) return;
     if (D && !force) {
@@ -31,6 +41,10 @@ const Stocks = (() => {
     }
     catch (e) { if (!D) D = { err: true }; loadedAt = Date.now() - 540000; }
     loading = false;
+    if (!watchDaily) { // 自選量比/E型用官方日K前20日均量（watch_hist 才累積3天，不夠算）
+      getJSON('data/multik.json?t=' + Math.floor(Date.now() / 60000), 8000)
+        .then(m => { watchDaily = { '2330': m.items?.s2330?.bars || [], '2412': m.items?.s2412?.bars || [] };
+          if (S.route === 'stocks') renderAll(true); }).catch(() => {}); }
     if (!txDaily && !txLoading) { txLoading = true; // 中華電E型量價判讀用：台指期日K當大盤代理算3日漲跌
       getJSON('data/kline_d.json?t=' + Math.floor(Date.now() / 60000), 8000)
         .then(d => { txDaily = d; if (S.route === 'stocks') renderAll(true); })
@@ -49,7 +63,7 @@ const Stocks = (() => {
       relayWatchAt = relay.at;
       const merged = new Map((D.watch || []).map(r => [r[0], r]));
       liveWatch = new Set();
-      relay.watch.forEach(r => { merged.set(r[0], r); liveWatch.add(r[0]); });
+      relay.watch.forEach(r => mergeWatchRow(merged, r[8] ? r : [...r, inferDate(relay.at)]));
       D = { ...D, watch: [...merged.values()] };
       if (S.route === 'stocks') renderAll(true);
     }
@@ -57,10 +71,18 @@ const Stocks = (() => {
     polling = true; nextPollAt = Date.now() + 20000;
     try {
       const h = await getJSON(apiBase() + '/api/heatmap', 20000);
-      if (h?.live && h.sectors?.length && D && !D.err) {
+      if (h?.watch?.length && D && !D.err && !(h.live && h.sectors?.length)) {
+        // 族群樣本失敗但自選備援有今日價：只更新自選，不假裝熱力圖即時
         const merged = new Map((D.watch || []).map(r => [r[0], r]));
         liveWatch = new Set();
-        (h.watch || []).forEach(r => { merged.set(r[0], r); liveWatch.add(r[0]); });
+        h.watch.forEach(r => mergeWatchRow(merged, r));
+        D = { ...D, watch: [...merged.values()] };
+        liveAt = h.updated || new Date().toISOString(); liveErr = false;
+        if (S.route === 'stocks' && !(window.__userInteracting && window.__userInteracting())) renderAll(true);
+      } else if (h?.live && h.sectors?.length && D && !D.err) {
+        const merged = new Map((D.watch || []).map(r => [r[0], r]));
+        liveWatch = new Set();
+        (h.watch || []).forEach(r => mergeWatchRow(merged, r));
         D = { ...D, sectors: h.sectors, breadth: h.breadth, rank: h.rank,
               strong: h.strong, watch: [...merged.values()],
               live: true, sample_n: h.sample_n };
@@ -188,16 +210,18 @@ const Stocks = (() => {
   // 量比=當日量/前20日均量，資料用watch_hist+盤後量；需23日歷史，算不出標資料累積中。
   // 大盤用台指期日K（kline_d.json）3日漲跌代理。觸發只當恐慌可能近尾聲、留意止跌確認，
   // 非買訊、不進燈號。每日狀態存txo.chtlog供08:35結算觸發後5/20日。
-  function chtEState(r, isLive) {
+  function chtEState(r, isLive, effDate) { effDate = effDate || D.date;
     const hist = D.watch_hist || {};
-    const series = Object.keys(hist).sort().filter(d => hist[d]['2412'])
+    let series = (watchDaily?.['2412'] || []).filter(b => b.d < effDate)
+      .map(b => ({ d: b.d, c: b.c, vol: b.v }));
+    if (series.length < 23) series = Object.keys(hist).sort().filter(d => hist[d]['2412'])
       .map(d => ({ d, c: hist[d]['2412'][0], vol: hist[d]['2412'][2] }));
-    if (!series.length || series[series.length - 1].d < D.date) series.push({ d: D.date, c: r[4], vol: r[7] });
-    else series[series.length - 1] = { d: D.date, c: r[4], vol: r[7] }; // 今日用最新價量覆寫
+    if (!series.length || series[series.length - 1].d < effDate) series.push({ d: effDate, c: r[4], vol: r[7] });
+    else series[series.length - 1] = { d: effDate, c: r[4], vol: r[7] }; // 今日用最新價量覆寫
     const N = series.length;
     let tx3 = null;
     if (txDaily?.d?.length) { let i = txDaily.d.length - 1;
-      while (i > 0 && txDaily.d[i] > D.date) i--;
+      while (i > 0 && txDaily.d[i] > effDate) i--;
       if (i >= 3) tx3 = (txDaily.c[i] / txDaily.c[i - 3] - 1) * 100; }
     const price3 = N >= 4 ? (series[N - 1].c / series[N - 4].c - 1) * 100 : null;
     let ratios = null;
@@ -210,8 +234,8 @@ const Stocks = (() => {
     if (!ready) state = 'accumulating';
     else { met = (ratios.every(v => v >= 1.5) ? 1 : 0) + (price3 >= 0 ? 1 : 0) + (tx3 < 0 ? 1 : 0);
       state = met === 3 ? 'triggered' : met === 2 ? 'near' : 'none'; }
-    try { const log = JSON.parse(localStorage.getItem('txo.chtlog') || '[]').filter(x => x.date !== D.date);
-      log.push({ date: D.date, close: r[4], vol: r[7], ratios: ratios?.map(v => v != null ? +v.toFixed(2) : null),
+    try { const log = JSON.parse(localStorage.getItem('txo.chtlog') || '[]').filter(x => x.date !== effDate);
+      log.push({ date: effDate, close: r[4], vol: r[7], ratios: ratios?.map(v => v != null ? +v.toFixed(2) : null),
         price3: price3 != null ? +price3.toFixed(2) : null, tx3: tx3 != null ? +tx3.toFixed(2) : null, met, state, histDays: N });
       localStorage.setItem('txo.chtlog', JSON.stringify(log.slice(-240))); } catch (e) {}
     const chk = (label, cond, val) => `${cond ? '✅' : '❌'}${label}${val ? '（' + val + '）' : ''}`;
@@ -228,9 +252,10 @@ const Stocks = (() => {
       + `${chk('大盤3日跌', tx3 < 0, '台指期' + s(tx3, 2) + '%')}<br>${verdict}</p>`;
   }
   // 自選量價對行情判斷白話（2026-12-22 使用者要求）：依當日漲跌×量比×3日價即時組裝
-  function watchJudge(cfg, r, volRatio, isLive) {
+  function watchJudge(cfg, r, volRatio, isLive, effDate) { effDate = effDate || D.date;
     const pctv = r[5];
-    const hist = Object.keys(D.watch_hist || {}).sort().filter(d => d < D.date && D.watch_hist[d][cfg.code])
+    let hist = (watchDaily?.[cfg.code] || []).filter(b => b.d < effDate).map(b => b.c);
+    if (hist.length < 3) hist = Object.keys(D.watch_hist || {}).sort().filter(d => d < effDate && D.watch_hist[d][cfg.code])
       .map(d => D.watch_hist[d][cfg.code][0]);
     const p3 = hist.length >= 3 ? (r[4] / hist[hist.length - 3] - 1) * 100 : null;
     let bias, why;
@@ -259,16 +284,23 @@ const Stocks = (() => {
     }
     const rows = SELF_WATCH.map(cfg => {
       const r = watch[cfg.code];
+      const effDate = r ? rowDate(r) : D.date, today = tpToday();
+      const inSession = tpMins() >= 540 && tpMins() <= 810;
       const relayFresh = relayWatchAt && Date.now() - Date.parse(relayWatchAt) <= 15 * 60 * 1000;
-      const isLive = (liveFresh() || relayFresh) && liveWatch.has(cfg.code);
-      const src = liveFresh() && liveWatch.has(cfg.code) ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）`
-        : relayFresh && liveWatch.has(cfg.code) ? `中繼資料 ${relayWatchAt.slice(11, 19)}（今日價、延遲約數分鐘）`
-        : D.live ? `最後即時 ${liveAt ? liveAt.slice(11, 19) : ''}（已中斷、非即時）` : `盤後 ${esc(D.date)}（證交所公開資料${D.date !== new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date()) ? '、不是今日價' : ''}）`;
+      const isLive = liveWatch.has(cfg.code) && effDate === today && inSession
+        && ((liveAt && Date.now() - new Date(liveAt).getTime() < 90000) || relayFresh);
+      const src = isLive && relayFresh && !(liveAt && Date.now() - new Date(liveAt).getTime() < 90000)
+          ? `中繼資料 ${relayWatchAt.slice(11, 19)}（今日價、延遲約數分鐘）`
+        : isLive ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）`
+        : effDate === today ? `今日收盤 ${esc(effDate)}（證交所）`
+        : `盤後 ${esc(effDate)}（今日資料未更新，後端連上/盤後檔更新後自動切今日）`;
       if (!r) return `<div class="sig"><div><b>${cfg.name} ${cfg.code}</b><span class="bd">資料累積中</span></div>
 <p>目前抓不到這檔價格（盤後清單與即時樣本都沒有），等每日盤後資料更新或後端連上後自動出現，不編造。</p></div>`;
       // 量比：今日量 vs watch_hist 前20日均量（不含今日）；歷史不足5日標累積中、不編造。
       // 只顯示價量數字方便盯量價是否同向，不加未驗證的量價訊號標示。
-      const histVols = Object.keys(D.watch_hist || {}).sort().filter(d => d < D.date && D.watch_hist[d][cfg.code])
+      let histVols = (watchDaily?.[cfg.code] || []).filter(b => b.d < effDate && b.v > 0)
+        .map(b => b.v).slice(-20);
+      if (histVols.length < 5) histVols = Object.keys(D.watch_hist || {}).sort().filter(d => d < effDate && D.watch_hist[d][cfg.code])
         .map(d => D.watch_hist[d][cfg.code][2]).filter(v => v > 0).slice(-20);
       const volRatio = histVols.length >= 5 && r[7] > 0
         ? r[7] / (histVols.reduce((a, v) => a + v, 0) / histVols.length) : null;
@@ -278,9 +310,9 @@ const Stocks = (() => {
 <div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
 <p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${s(r[5], 2)}%</b>
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
-<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive)}${cfg.code === '2412' ? chtEState(r, isLive) : ''}</div>`;
+<p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive, effDate)}${cfg.code === '2412' ? chtEState(r, isLive, effDate) : ''}</div>`;
     }).join('');
-    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() ? '即時價每20秒更新' : D.live ? '即時已中斷，顯示最後快照' : '盤後價標日期，後端連上自動切即時'}</small></h2>
+    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() && tpMins() >= 540 && tpMins() <= 810 ? '即時價每20秒更新' : '盤中即時、收盤後顯示今日收盤，日期標在每張卡上'}</small></h2>
 <div class="sigs">${rows}</div>
 <p class="muted">這兩檔固定顯示、不會因為掉出族群成交金額前20名就消失（後端 heatmap 強制併入自選代碼抓即時價；後端還沒同步新版時，中華電信先顯示盤後價並標日期）。台積電同時也在下方三重底檢核與半導體熱力圖裡，中華電信在通信網路族群裡，這裡是把兩檔拉到第一屏方便盯價，不是買賣建議。</p></section>`;
   }

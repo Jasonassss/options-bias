@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-fullfix-pm"
+BACKEND_BUILD = "2026-12-22-watch-today-close"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -227,7 +227,7 @@ class Backend:
             vol_lots = sum(b.get("v") or 0 for b in mins)
             pct = round((price / prev[-1]["c"] - 1) * 100, 2)
             out.append([code, name, "上市", ind, price, pct,
-                        int(price * vol_lots * 1000), int(vol_lots * 1000)])
+                        int(price * vol_lots * 1000), int(vol_lots * 1000), today])
         return out
 
     def _start_relay_thread(self):
@@ -317,6 +317,7 @@ class Backend:
                                "firewall": dict(FIREWALL_DIAG),
                                "indices": self.indices(),
                                "twvix_mis_status": self.twvix_mis_status,
+                               "heatmap_diag": getattr(self, "_heatmap_diag", {}),
                                "twvix_minute_bars": len(self.twvix_minute.get("bars", [])),
                                "os_kline_raw": (self.store.status.get("diag") or {}).get("os_kline_raw_sample"),
                                "klines": {k: {kind: {"bars": len(v[kind]["bars"]),
@@ -334,6 +335,58 @@ class Backend:
 
         threading.Thread(target=loop, daemon=True).start()
 
+
+    def _watch_fallback(self):
+        """自選五檔備援價：MIS 只抓五檔（600檔批次失敗時成功率較高），
+        再不行用群益訂閱報價（2330/2412 已加入 live_codes）。row[8]=報價日。"""
+        import urllib.parse
+        import urllib.request
+        meta = {"2330": ("台積電", "半導體"), "2317": ("鴻海", "其他電子"),
+                "2454": ("聯發科", "半導體"), "2308": ("台達電", "電子零組件"),
+                "2412": ("中華電信", "通信網路")}
+        out = []
+        try:
+            ex = "|".join(f"tse_{c}.tw" for c in WATCH_CODES)
+            url = ("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?ex_ch="
+                   + urllib.parse.quote(ex) + "&json=1&delay=0")
+            req = urllib.request.Request(url, headers={
+                "User-Agent": "Mozilla/5.0",
+                "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                arr = json.loads(r.read().decode("utf-8", "ignore")).get("msgArray", [])
+            for q in arr:
+                try:
+                    z, y, v = float(q.get("z") or 0), float(q.get("y") or 0), float(q.get("v") or 0)
+                except ValueError:
+                    continue
+                code = q.get("c")
+                if z > 0 and y > 0 and code in meta:
+                    d = str(q.get("d") or "")
+                    qdate = f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 and d.isdigit() else ""
+                    name, ind = meta[code]
+                    out.append([code, name, "上市", ind, z, round((z / y - 1) * 100, 2),
+                                int(z * v * 1000), int(v * 1000), qdate])
+        except Exception as e:  # noqa: BLE001
+            self._heatmap_diag = {**getattr(self, "_heatmap_diag", {}),
+                                  "watch_fallback_error": str(e)}
+        if len(out) < len(WATCH_CODES):
+            have = {r[0] for r in out}
+            today = dt.datetime.now(TW).date().isoformat()
+            for code in WATCH_CODES:
+                if code in have:
+                    continue
+                q = self.store.get(code) or {}
+                price, ref = q.get("price"), q.get("ref")
+                if price and ref and str(q.get("updated") or "")[:10] == today:
+                    name, ind = meta[code]
+                    out.append([code, name, "上市", ind, price,
+                                round((price / ref - 1) * 100, 2), 0, 0, today])
+        if not out:
+            try:
+                out = self._relay_watch_fallback()
+            except Exception:  # noqa: BLE001
+                pass
+        return out
 
     def heatmap(self):
         """個股族群熱力圖即時版：證交所 MIS 批次抓各族群成交金額前段個股
@@ -354,7 +407,12 @@ class Backend:
                 with urllib.request.urlopen(req, timeout=10) as r:
                     base = json.loads(r.read().decode("utf-8"))
             except Exception as e:  # noqa: BLE001
-                return {"error": f"族群清單抓不到：{e}"}
+                out = {"error": f"族群清單抓不到：{e}", "watch": self._watch_fallback(),
+                       "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
+                self._heatmap_diag = {"error": out["error"], "watch_n": len(out["watch"]),
+                                      "at": out["updated"]}
+                self._heatmap_cache = (_time.time(), out)
+                return out
         meta = {}
         for sec in base["sectors"]:
             for r in sec.get("top", []):
@@ -365,7 +423,7 @@ class Backend:
             meta.setdefault(r[0], r)
         for code, name, ind in (("2330", "台積電", "半導體"), ("2412", "中華電信", "通信網路")):
             meta.setdefault(code, [code, name, "上市", ind, 0, 0, 0, 0])
-        quotes = {}
+        quotes, mis_errors = {}, []
         codes = list(meta)
         for i in range(0, len(codes), 100):
             chunk = codes[i:i + 100]
@@ -379,7 +437,8 @@ class Backend:
                     "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
                 with urllib.request.urlopen(req, timeout=12) as r:
                     arr = json.loads(r.read().decode("utf-8", "ignore")).get("msgArray", [])
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                mis_errors.append(f"{i // 100}: {e}")
                 continue
             for q in arr:
                 try:
@@ -387,22 +446,28 @@ class Backend:
                 except ValueError:
                     continue
                 if z > 0 and y > 0:
-                    quotes[q.get("c")] = (z, (z / y - 1) * 100, v, q.get("t") or "")
-        if len(quotes) < 50:
-            # 樣本不足退回盤後熱力圖，但自選兩檔若有抓到仍回傳，
-            # 不讓 relay/自選因為熱力圖樣本不足一起空白。
-            partial = []
-            for c in WATCH_CODES:
-                if c in quotes and c in meta:
-                    z, pct, v, _t = quotes[c]
-                    r = meta[c]
-                    partial.append([r[0], r[1], r[2], r[3], z, round(pct, 2),
-                                    int(z * v * 1000), int(v * 1000)])
-            return {"error": f"證交所即時行情只抓到{len(quotes)}檔，退回盤後",
-                    "watch": partial}
+                    d = str(q.get("d") or "")
+                    qdate = f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 and d.isdigit() else ""
+                    quotes[q.get("c")] = (z, (z / y - 1) * 100, v, q.get("t") or "", qdate)
+        self._heatmap_diag = {"quotes": len(quotes), "mis_errors": mis_errors[:3],
+                              "at": dt.datetime.now(TW).isoformat(timespec="seconds")}
         def row(r):
-            z, pct, v, _t = quotes[r[0]]
-            return [r[0], r[1], r[2], r[3], z, round(pct, 2), int(z * v * 1000), int(v * 1000)]
+            z, pct, v, _t, qdate = quotes[r[0]]
+            # row[8]=報價日：前端靠它分辨今日收盤 vs 昨收，不拿昨收冒充今日
+            return [r[0], r[1], r[2], r[3], z, round(pct, 2), int(z * v * 1000), int(v * 1000), qdate]
+        if len(quotes) < 50:
+            # 樣本不足退回盤後熱力圖，但自選五檔仍回傳（批次有就用、缺的走備援），
+            # 錯誤也快取20秒，避免前端每20秒重打 MIS 被限流（2026-12-22 PC 實測 watch=[])。
+            watch = [row(meta[c]) for c in WATCH_CODES if c in quotes and c in meta]
+            if len(watch) < len(WATCH_CODES):
+                have = {r[0] for r in watch}
+                watch += [r for r in self._watch_fallback() if r[0] not in have]
+            out = {"error": f"證交所即時行情只抓到{len(quotes)}檔，退回盤後",
+                   "watch": watch,
+                   "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
+            self._heatmap_diag["watch_n"] = len(watch)
+            self._heatmap_cache = (_time.time(), out)
+            return out
         sectors, allrows = [], []
         for sec in base["sectors"]:
             rows = [row(r) for r in sec.get("top", []) if r[0] in quotes]
@@ -456,7 +521,7 @@ class Backend:
                for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
-                self.cfg.get("tmf_code", "TM0000")] + DOMESTIC_INDEX_CODES \
+                self.cfg.get("tmf_code", "TM0000"), "2330", "2412"] + DOMESTIC_INDEX_CODES \
             + DOMESTIC_VIX_CANDIDATES + list(opt)  # 台股VIX候選擴大再試訂；驗不過只記diag不顯示頂欄
 
 
