@@ -7,7 +7,8 @@
 2. 變動提醒（會響）：台指靠近或穿過未平倉牆、Gamma 最大價位移動、淨 GEX 正負翻轉、
    SC/SP 最大賣方牆換價位、期交所公布新的未平倉。
 未平倉一天只公布一次，盤中牆位不會變；盤中會變的是價格、GEX、SC/SP 牆。
-回測：未平倉牆不比同距離普通價位更擋得住（backtests/oi_wall.py），GEX 未回測，都只是位置參考、不進燈號。
+回測：未平倉牆不比同距離普通價位更擋得住（backtests/oi_wall.py），GEX 集中價位也沒有更擋得住、下方還更容易跌破；
+淨 GEX 為負時隔天振幅平均多約一成（backtests/gex.py）。都不進燈號。
 設定：config.json 的 "wall_push": false 可關；沿用 telegram_bot_token / telegram_chat_id。
 """
 import datetime as dt
