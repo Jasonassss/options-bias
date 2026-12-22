@@ -107,7 +107,7 @@ class TestWallPush(unittest.TestCase):
             b.step(base(), 39900, T0 + dt.timedelta(seconds=70))
             self.assertEqual(len(self.f.sent), n)
 
-    def test_local_outlet_no_telegram(self):
+    def test_local_outlet(self):
         got = []
         o = w.LocalOutlet(lambda a, b: got.append(b))
         p = w.WallPush(o.send, o.edit)
@@ -116,8 +116,19 @@ class TestWallPush(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("台指 39,900", o.snapshot()["card"])
         self.assertEqual(o.snapshot()["events"][0]["text"], got[0])
-        with open(w.__file__, encoding="utf-8") as f:
-            self.assertNotIn("api.telegram", f.read())
+
+    def test_outlet_telegram_and_hint(self):
+        tg, ed = [], []
+        o = w.LocalOutlet(None)
+        out = w.Outlet(o, (lambda t, q: (tg.append(t), 77)[1], lambda i, t: ed.append(i)))
+        p = w.WallPush(out.send, out.edit)
+        p.step(base(), 39000, T0, outlook="方向：測試")
+        p.step(base(), 37950, T0 + dt.timedelta(seconds=60), outlook="方向：測試")
+        self.assertIn("跌破最大支撐牆", tg[-1])
+        self.assertIn("接下來怎麼看：過去收盤跌破後", tg[-1])
+        self.assertIn("方向：測試", tg[-1])
+        self.assertEqual(ed, [77])                      # 看板用 Telegram 的訊息編號更新
+        self.assertEqual(o.snapshot()["events"][-1]["text"], tg[-1])
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
