@@ -708,10 +708,11 @@ function renderAll(full, force) {
     if (el) { if (l) el.scrollLeft = l; if (t) el.scrollTop = t; el.dataset.scrollKey = key; }
   }
   restoring = true;
-  if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+  const own = window.Steady && Steady.active(); // ②K線頁由 steady.js 依區塊固定位置，不拉回絕對數字
+  if (!own && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
   if (view.scrollLeft !== sx) view.scrollLeft = sx;
   requestAnimationFrame(() => {
-    if (!window.__userScrolling() && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+    if (!own && !window.__userScrolling() && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
     pg.style.minHeight = '';
     restoring = false;
   });

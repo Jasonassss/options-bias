@@ -1,0 +1,134 @@
+/* ②K線頁停著不動時畫面不准自己移動（2026-12-23）。只管版面，不碰任何數字與燈號。
+   1. Steady.paint：報價更新只改有變的文字／屬性，不整頁 innerHTML 重建；結構真的變了才重建，
+      而且維加斯、撐壓、背離、指數清單等外掛卡片原封不動放回原位（舊版會消失幾秒再補回，高度差上千 px）。
+   2. 位置固定：畫面頂端那個區塊的位置記住，上方任何內容變高變矮都在同一格畫面內補回捲動量
+      （iPhone Safari 沒有內建捲動錨定，一定要自己做）。使用者滑動、點按時不介入。
+   3. 高度只增不減：文字多一行少一行不讓下面的區塊上下抖；使用者點按或寬度改變時重算。 */
+(() => {
+  const isK = () => typeof S !== 'undefined' && S.route === 'kline';
+  const view = () => document.getElementById('view'), page = () => document.getElementById('pg');
+
+  // ---------- 1. 只改有變的地方 ----------
+  const ACT = 'button,input,select,textarea,form,details,[data-x]';
+  const parse = html => { const t = document.createElement('template'); t.innerHTML = html; return t.content; };
+  const same = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName;
+  let old = null, live = new WeakMap(), owner = null; // old=上次範本；live=範本節點→畫面節點
+  const link = (t, l) => { live.set(t, l); for (let i = 0; i < t.childNodes.length; i++) link(t.childNodes[i], l.childNodes[i]); };
+  const make = t => { const l = document.importNode(t, true); link(t, l); return l; };
+  const NEED = {}; // 需要整頁重建的訊號
+  function patch(a, b) {
+    const l = live.get(a); if (!l) throw NEED;
+    live.set(b, l);
+    if (a.nodeType !== 1 && a.nodeType !== 11) { if (a.nodeValue !== b.nodeValue) l.nodeValue = b.nodeValue; return; }
+    if (a.nodeType === 1) {
+      for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== 'class') l.removeAttribute(name);
+      for (const { name, value } of [...b.attributes]) { if (a.getAttribute(name) === value || name === 'class') continue;
+        l.setAttribute(name, value); if (name === 'value' && 'value' in l && document.activeElement !== l) l.value = value; }
+      if (a.className !== b.className) { // 收合等外加 class 要留著
+        const x = (a.getAttribute('class') || '').split(/\s+/).filter(Boolean), y = (b.getAttribute('class') || '').split(/\s+/).filter(Boolean);
+        l.classList.remove(...x.filter(c => !y.includes(c))); l.classList.add(...y.filter(c => !x.includes(c))); }
+    }
+    const x = [...a.childNodes], y = [...b.childNodes];
+    if (x.length === y.length && x.every((n, i) => same(n, y[i]))) { x.forEach((n, i) => patch(n, y[i])); return; }
+    if (a.nodeType === 11) throw NEED;
+    if ([...x, ...y].some(n => n.nodeType === 1 && (n.matches(ACT) || n.querySelector(ACT)))) throw NEED; // 有按鈕要重新綁事件
+    const first = x.map(n => live.get(n)).find(n => n?.parentNode === l), mark = document.createComment('');
+    first ? l.insertBefore(mark, first) : l.appendChild(mark);
+    x.forEach(n => live.get(n)?.remove()); y.forEach(n => l.insertBefore(make(n), mark)); mark.remove();
+  }
+  const name = n => n.id || (n.querySelector?.('h1,h2')?.textContent || '').replace(/[\d,.%+\-（）() ]/g, '').slice(0, 24) || n.className || '';
+  // 回傳 true＝整頁重建過（呼叫端要重新綁按鈕），false＝原地更新完成
+  function paint(el, html) {
+    const next = parse(html);
+    for (const n of [...next.childNodes]) if (n.nodeType !== 1) n.remove();
+    const mine = old && owner === el && [...old.childNodes].every(n => live.get(n)?.parentNode === el);
+    if (mine) { try { patch(old, next); old = next; settle(); return false; } catch (e) { if (e !== NEED) console.warn('[steady]', e); } }
+    const olds = old && owner === el ? new Map([...old.childNodes].map(n => [live.get(n), n])) : new Map();
+    const seq = mine ? [...el.childNodes].filter(n => n.nodeType === 1) : []; // 重建前的順序（含外掛卡片）
+    live = new WeakMap();
+    const frag = document.createDocumentFragment(); live.set(next, el);
+    const fresh = [...next.childNodes].map(t => [t, make(t)]), used = new Set(), keyOf = new Map();
+    for (const [t, l] of fresh) if (!keyOf.has(name(t))) keyOf.set(name(t), l);
+    for (const n of seq) {
+      if (!olds.has(n)) { frag.appendChild(n); continue; }
+      const l = keyOf.get(name(olds.get(n)));
+      if (l && !used.has(l)) { used.add(l);
+        // 收合狀態與導引先帶過去，不等下一輪補，避免先展開再縮回
+        if (n.dataset.collapseKey) l.dataset.collapseKey = n.dataset.collapseKey;
+        l.classList.toggle('is-collapsed', n.classList.contains('is-collapsed')); l.classList.toggle('combo-hidden', n.classList.contains('combo-hidden'));
+        const g = n.querySelector(':scope>.ind-guide'), h = l.querySelector(':scope>h2,:scope>h1'); if (g && h) h.after(g);
+        frag.appendChild(l); }
+    }
+    let prev = null; // 新出現的區塊照範本順序插在前一個後面
+    for (const [, l] of fresh) { if (!used.has(l)) prev ? prev.after(l) : seq.length ? frag.prepend(l) : frag.appendChild(l); prev = l; }
+    el.replaceChildren(frag); old = next; owner = el; settle();
+    return true;
+  }
+
+  // ---------- 2. 位置固定 ----------
+  let anchor = [], actAt = 0, selfAt = 0, seenW = innerWidth;
+  const busy = () => (window.__userScrolling && window.__userScrolling()) || Date.now() - actAt < 1200;
+  const chainAt = () => { // 畫面頂端附近的元素，由內到外，內層不見了就用外層
+    const v = view(), pg = page(); if (!v || !pg) return [];
+    const r = v.getBoundingClientRect(); let hit = null;
+    let box = pg; // 逐層找第一個跨過／低於頂端的子元素
+    for (let d = 0; d < 6; d++) {
+      const c = [...box.children].find(n => { const q = n.getBoundingClientRect(); return q.height > 0 && q.bottom > r.top + 4 && !/sticky|fixed/.test(getComputedStyle(n).position); });
+      if (!c || (c.getBoundingClientRect().top >= r.top && hit && d > 0)) { if (c) hit = c; break; }
+      hit = box = c;
+    }
+    const out = []; for (let n = hit; n && n !== pg; n = n.parentElement) out.push([n, n.getBoundingClientRect().top]); // 對螢幕而不是對捲動區：頂欄多一行也不推動內容
+    return out;
+  };
+  const capture = () => { anchor = isK() ? chainAt() : []; };
+  function settle(force) {
+    if (!isK() || !anchor.length) return;
+    if (force !== true && busy()) { queueMicrotask(capture); return; }
+    const v = view();
+    if (v.scrollTop < 2) return; // 本來就在最頂端：留在最頂端
+    const hit = anchor.find(([n]) => n.isConnected && n.getClientRects().length); if (!hit) return;
+    const d = hit[0].getBoundingClientRect().top - hit[1];
+    if (Math.abs(d) >= 1) { selfAt = Date.now(); v.scrollTop += d; }
+  }
+
+  // ---------- 3. 高度只增不減 ----------
+  const held = new Map();
+  const INNER = 'p,li,.ind-guide,.lv,.kpi,.vp-row,.dv-cell,.lvgrid,.kpis';
+  const targets = () => { const out = [...document.querySelectorAll('.bar .updwrap,.bar .u,#badge,#multik-nav>button,#multik-session')];
+    for (const c of page()?.children || []) { const r = c.getBoundingClientRect(); if (!r.height) continue; out.push(c);
+      if (c.id !== 'multik-detail' && r.bottom > -innerHeight && r.top < innerHeight * 2) for (const n of c.querySelectorAll(INNER)) { // 畫面附近的段落逐段固定
+        const q = n.getBoundingClientRect(); if (q.height && q.bottom > -innerHeight && q.top < innerHeight * 2) out.push(n); } }
+    return out; };
+  const release = box => { held.forEach((h, n) => { if (!box || n === box || box.contains(n)) { n.style.minHeight = ''; held.delete(n); } }); };
+  function hold() {
+    if (!isK()) { if (held.size) release(); return; }
+    if (Date.now() - actAt < 1200) return;
+    const grow = []; // 先全部量完再一起寫，不反覆重排
+    for (const n of targets()) {
+      if (n.id === 'multik-detail' || n.classList.contains('is-collapsed') || n.hidden) { if (held.delete(n)) n.style.minHeight = ''; continue; }
+      const h = n.getBoundingClientRect().height; if (h > (held.get(n) || 0) + .5) grow.push([n, h]);
+    }
+    for (const [n, h] of grow) { held.set(n, h); n.style.minHeight = h + 'px'; }
+    for (const n of held.keys()) if (!n.isConnected) held.delete(n);
+  }
+  const act = e => { if (e.isTrusted === false) return; actAt = Date.now(); };
+  const acted = e => { actAt = Date.now(); // 只放開點到的那一塊，並先把位置補回，再讓按鈕自己的動作執行
+    const top = e?.target?.closest?.('#pg > *'); capture(); release(e?.target ? top || document.createElement('i') : null); settle(true);
+    setTimeout(capture, 1250); };
+  ['touchstart', 'pointerdown', 'wheel', 'keydown'].forEach(t => addEventListener(t, act, { passive: true, capture: true }));
+  ['click', 'change', 'submit'].forEach(t => addEventListener(t, acted, { capture: true }));
+  addEventListener('resize', () => { if (innerWidth !== seenW) { seenW = innerWidth; acted(); } });
+  addEventListener('hashchange', () => { anchor = []; release(); actAt = Date.now(); setTimeout(capture, 1250); });
+
+  const start = () => {
+    const v = view(), pg = page(); if (!v || !pg) return;
+    v.addEventListener('scroll', () => { if (Date.now() - selfAt > 150) capture(); }, { passive: true });
+    let on = false; // 自己改 minHeight 不觸發（只看節點與文字）
+    const run = () => { if (on || !isK()) return; on = true; settle(); on = false; };
+    new MutationObserver(run).observe(pg, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
+    if (window.ResizeObserver) { const ro = new ResizeObserver(run); ro.observe(pg); ro.observe(v); }
+    setInterval(() => { hold(); if (!anchor.length) capture(); }, 1000);
+  };
+  window.Steady = { paint, settle, active: isK, reset: () => { old = null; } }; // reset：下次整頁重建（測試比對用）
+  document.body ? start() : addEventListener('DOMContentLoaded', start);
+})();
