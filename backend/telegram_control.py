@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Telegram 遠端控制 options-bias 群益後端（本程式只控制；盤中牆／GEX 推播由 server.py 的 wall_push.py 發送）。
+"""Telegram 遠端控制 options-bias 群益後端（只控制，不推播提醒）。
 
 手機 Telegram 傳 /start，跳按鈕選單：啟動後端／停止後端／重開後端／狀態／診斷。
 按狀態／診斷先立刻回「查詢中…」再更新同一則；10 秒沒出現查詢中＝電腦關機／休眠／斷網／控制程式沒跑。

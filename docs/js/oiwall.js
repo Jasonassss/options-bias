@@ -44,7 +44,7 @@
   }
   function check() {
     const x = current(), g = cfg();
-    if (!x?.st.lv || S.src !== 'live' || !g.on) return;
+    if (!x?.st.lv || S.src !== 'live' || !g.on || beOn()) return;
     const { st, px } = x; let dirty = false;
     for (const l of st.lv) {
       const s = stateOf(l, px), old = st.last[l.k];
@@ -61,6 +61,23 @@
     if (dirty) wr(KEY, st);
   }
   let html = '', LV = null, lvAt = 0;
+  // 後端盤中提醒（backend/wall_push.py：牆＋GEX＋SC/SP 牆）。後端是新版就由它判斷，網頁不重複響
+  let BE = null, beAt = 0; const seen = new Set();
+  async function loadBackend() {
+    if (S.src !== 'live' || Date.now() - beAt < 5000) return; beAt = Date.now();
+    try {
+      const d = await getJSON(apiBase() + '/api/wall-push', 4000), firstLoad = !BE;
+      BE = d; BE.at = Date.now();
+      for (const e of d.events || []) {
+        if (seen.has(e.id)) continue; seen.add(e.id);
+        if (firstLoad && Date.now() - new Date(e.t) > 6e4) continue;   // 剛開頁不補響舊的
+        const g = cfg(); if (g.on) Alerts.fire('be:' + e.id, e.text, /站上|站回|支撐|翻正/.test(e.text), { sound: g.sound });
+      }
+    } catch (e) { BE = null }
+  }
+  const beOn = () => BE && BE.card && Date.now() - BE.at < 3e4;
+  const beHTML = () => S.src === 'live' && beOn() ? `<div class="lv" style="border-left-color:var(--blu)">${esc(BE.card).replace(/\n/g, '<br>')}</div>`
+    + (BE.events.length ? `<p class="muted">今天的提醒：${BE.events.slice(-6).reverse().map(e => esc(e.t.slice(11, 16) + ' ' + e.text)).join('；')}</p>` : '') : '';
   // 上線後每日結算（backtests/oi_wall.py live，盤後自動更新）
   async function loadLive() {
     if (Date.now() - lvAt < 6e5) return; lvAt = Date.now();
@@ -87,14 +104,14 @@
     const body = !st.lv ? '<p><b>這個合約未平倉太少，牆還沒成形，不提醒。</b></p>'
       : '<div class="kpis">' + st.lv.map(l => { const s = stateOf(l, px), t = T[s]; return `<div class="kpi"><span>${l.name}</span><b class="num" style="color:var(${l.up ? '--red' : '--grn'})">${n(l.k)}</b><small>${n(l.oi)} 口・差 ${n(Math.abs(l.k - px))} 點・<em style="font-style:normal;font-weight:700;color:var(${t[1]})">${t[0]}</em></small></div>` }).join('') + '</div>';
     const today = new Date(Date.now() + 288e5).toISOString().slice(0, 10);
-    const h = `<h2>未平倉牆提醒（${esc(c.expiry || '')}）</h2>${body}
+    const h = `<h2>未平倉牆提醒（${esc(c.expiry || '')}）</h2>${body}${beHTML()}
 ${c.expiry_date === today ? '<p class="warn">這個合約今天結算，收盤後這幾道牆就作廢，會換成下一個合約重算。</p>' : ''}
 <p><label><input type="checkbox" data-w="on" ${g.on ? 'checked' : ''}> 靠近或穿過時提醒</label>　<label><input type="checkbox" data-w="sound" ${g.sound ? 'checked' : ''}> 聲音</label></p>
 <p class="muted">做什麼用：台指期走到大量未平倉的價位時叫你看一眼。小週期用，看當天到結算前。未平倉為 ${esc(oiDate)} 盤後。差 0.3% 內算靠近，每道牆靠近、穿過各提醒一次；要開著網頁且接上群益即時報價才會響。</p>
 <p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}`;
     if (h !== html) { html = h; el.innerHTML = h }
   }
-  const tick = () => { try { loadLive(); check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };
+  const tick = () => { try { loadLive(); loadBackend(); check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };
   setInterval(tick, 3000); setTimeout(tick, 800);
   window.__oiWall = { levels, stateOf, check, current };
 })();

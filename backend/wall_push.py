@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""盤中即時推播（Telegram）：壓力牆／支撐牆／GEX／SC-SP 賣方牆（2026-12-23 使用者要求）。
+"""盤中即時提醒（網頁；不用 Telegram，Windows 通知預設關）：壓力牆／支撐牆／GEX／SC-SP 賣方牆（2026-12-23 使用者要求）。
 
 兩種訊息：
-1. 即時看板：每個盤別一則，每分鐘原地更新，不響。
+1. 即時看板：網頁上每分鐘更新，不響。
 2. 變動提醒（會響）：台指靠近或穿過未平倉牆、Gamma 最大價位移動、淨 GEX 正負翻轉、
    SC/SP 最大賣方牆換價位、期交所公布新的未平倉。
 未平倉一天只公布一次，盤中牆位不會變；盤中會變的是價格、GEX、SC/SP 牆。
 回測：未平倉牆不比同距離普通價位更擋得住（backtests/oi_wall.py），GEX 集中價位也沒有更擋得住、下方還更容易跌破；
 淨 GEX 為負時隔天振幅平均多約一成（backtests/gex.py）。都不進燈號。
-設定：config.json 的 "wall_push": false 可關；沿用 telegram_bot_token / telegram_chat_id。
+設定：config.json 的 "wall_push": false 可關。
 """
 import datetime as dt
 import json
@@ -245,33 +245,28 @@ class WallPush:
         try:
             self.edit(c["id"], text)
         except Exception as e:  # noqa: BLE001
-            if "not modified" not in str(e) and "not found" in str(e):
-                c["id"] = None       # 使用者刪掉看板：下一分鐘重發
+            print(f"[牆提醒] 看板更新失敗 {type(e).__name__}", flush=True)
 
 
-def telegram_io(config_path):
-    """每次讀 config，手機之後才綁定也能用；沒設定回 None。"""
-    import urllib.error
-    from telegram_control import TelegramAPI
+class LocalOutlet:
+    """只送到網頁（/api/wall-push）；notify 有給才跳 Windows。使用者 2026-12-23 指示不用 Telegram、Windows 也先不跳。"""
 
-    def conf():
-        with open(config_path, encoding="utf-8") as f:
-            c = json.load(f)
-        return (c.get("telegram_bot_token") or "").strip(), str(c.get("telegram_chat_id") or "")
+    def __init__(self, notify):
+        self.notify, self.card, self.events, self.n = notify, None, [], 0
 
-    def call(method, payload):
-        token, chat = conf()
-        if not token or not chat:
-            raise RuntimeError("telegram 尚未設定或綁定")
-        try:
-            return TelegramAPI(token).call(method, {"chat_id": chat, **payload}, timeout=10)
-        except urllib.error.HTTPError as e:      # 取出 Telegram 的說明，不把含 token 的網址寫進紀錄
-            raise RuntimeError(f"Telegram {method} {e.code} {e.read()[:150].decode(errors='ignore')}") from None
-    try:
-        token, chat = conf()
-    except Exception:  # noqa: BLE001
-        return None
-    if not token or not chat:
-        return None
-    return (lambda t, silent: (call("sendMessage", {"text": t, "disable_notification": bool(silent)}) or {}).get("message_id"),
-            lambda i, t: call("editMessageText", {"message_id": i, "text": t}))
+    def send(self, text, silent):
+        self.n += 1
+        if silent:
+            self.card = text
+        else:
+            self.events = (self.events + [{"id": f"{os.getpid()}-{self.n}", "t": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                                           "text": text}])[-30:]
+            if self.notify:
+                self.notify("options-bias 盤中提醒", text)
+        return self.n
+
+    def edit(self, _id, text):
+        self.card = text
+
+    def snapshot(self):
+        return {"card": self.card, "events": self.events}

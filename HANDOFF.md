@@ -44,6 +44,7 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 盤中提醒改成不用 Telegram（使用者 03:45 指示「不要用tg推播」「windows也先不用跳」；分支 claude/wall-push-no-tg，Claude 自行合併）：wall_push 只顯示在網頁，Windows 通知也預設關（config wall_push_windows:true 才跳）（新端點 /api/wall-push，③未平倉牆卡片顯示即時看板與提醒），build=2026-12-23-wall-push-local。**部署只需 wall_push.py、server.py 兩檔**，不要部署 PR #198 的版本（會發 Telegram）。Telegram 仍只做後端控制。燈號未動。
 - 2026-12-23 Claude GEX 回測（使用者要求；分支 claude/gex-backtest，Claude 自行合併，待 Muse 事後檢查）：新增 backtests/gex.py、⑦準確度 2 條（淨GEX為負＝波動放大△、GEX集中價位當撐壓✗）。燈號未動。wall_push.py 只改說明文字。
 - 2026-12-23 Claude 盤中即時推播到 Telegram（使用者要求「盤中有更新都要即時跳」；分支 claude/wall-live-push，Claude 自行合併，待 Muse 事後檢查與部署）：
   - 做了什麼：①新增 backend/wall_push.py（即時看板每分鐘原地更新不響；靠近／穿過／退回牆、GEX 集中價位移動、淨 GEX 翻正負、SC/SP 牆換價位、新未平倉公布會響）②server.py 新增 wall-push 執行緒、/api/health 加 wall_push 狀態，build=2026-12-23-wall-push ③修：電腦 docs/data/chain.json 沒同步時（12/22 盤中仍是 12/18 未平倉），後端每10分鐘抓 GitHub 較新盤後檔到記憶體，訂閱合約、未平倉、牆都跟著用新的，不寫檔。**燈號未動**。
