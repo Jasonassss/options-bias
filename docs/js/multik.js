@@ -170,9 +170,43 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   // 後端群益歷史K：日K與公開資料合併（同日以後端為準）、分K用1分鐘合成
   const mergeBars = (a, b) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { if (x?.d) m.set(x.d, x) });
     return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
-  const dailyOf = key => mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
   const minuteOf = key => backendK?.items?.[key]?.minute?.bars?.length
     ? backendK.items[key].minute.bars : (staticMinute?.[key] || []);
+  // 今日K棒即時合成（2026-12-22 修：歷史日K只到昨日、即時價只更新文字，圖上沒有今天這根）：
+  // 用今天（台北日期）全部1分K聚合開高低收量（台指期含日盤+夜盤），再用即時價延伸高低收；
+  // 無分K時用即時價補一根（開盤前不補，避免昨收假裝今日K）。8指數+自選同一套。
+  const tpToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
+  const tpMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
+    return (+p.find(x => x.type === 'hour').value % 24) * 60 + (+p.find(x => x.type === 'minute').value); };
+  function todayBar(key) {
+    const today = tpToday(), mins = minuteOf(key).filter(b => b.d.slice(0, 10) === today);
+    const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key];
+    const price = isWatch(key) ? watchLive?.[key]?.price : (q?.live ? q.price : null);
+    let bar = null;
+    if (mins.length) bar = { d: today, o: mins[0].o, h: Math.max(...mins.map(b => b.h)),
+      l: Math.min(...mins.map(b => b.l)), c: mins[mins.length - 1].c,
+      v: mins.reduce((s, b) => s + (b.v || 0), 0), live: true };
+    if (price != null && isFinite(price)) {
+      const m = tpMins();
+      const opened = isWatch(key) ? m >= 540 : key === 'tx' ? (m >= 525 || m < 300)
+        : (key === 'taiex' || key === 'tpex' || key === 'twvix') ? m >= 535 : true;
+      if (bar) { bar.h = Math.max(bar.h, price); bar.l = Math.min(bar.l, price); bar.c = price;
+        const vol = isWatch(key) ? watchLive?.[key]?.vol : q?.vol;
+        if (vol) bar.v = Math.max(bar.v, vol); }
+      else if (opened) bar = { d: today, o: price, h: price, l: price, c: price,
+        v: (isWatch(key) ? watchLive?.[key]?.vol : q?.vol) || 0, live: true };
+    }
+    return bar;
+  }
+  const dailyOf = key => { const bars = mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
+    const tb = todayBar(key); if (!tb) return bars;
+    const last = bars[bars.length - 1];
+    if (last?.d === tb.d) { // 已有今日官方/後端日K：與即時合成取聯集，不覆蓋開盤
+      bars[bars.length - 1] = { ...last, o: last.o ?? tb.o, h: Math.max(last.h, tb.h),
+        l: Math.min(last.l, tb.l), c: tb.c, v: Math.max(last.v || 0, tb.v || 0), live: true };
+      return bars; }
+    if (!last || last.d < tb.d) bars.push(tb);
+    return bars; };
   // 中繼模式自選分K：讀網站 data/watch_minute.json（後端群益1分K經中繼同步，緊湊陣列）
   async function loadStaticMinute() {
     if (Date.now() - staticMinuteAt < 300000) return;
@@ -1241,6 +1275,17 @@ ${groups}
         document.querySelectorAll(`[data-mk-watchvol="${key}"]`).forEach(el => {
           const txt = el.closest('#multik-detail-card') ? `${vh}・${sessionOf(key).label}（自選與⑥個股同步，點進來就是這檔的主圖）` : vh;
           if (el.textContent !== txt) el.textContent = txt; }); }
+    }
+    // 今日K棒變了就重畫詳情圖（日/週/月由日K合成；拖曳/滑動/選字中不動，停手後下一輪補）
+    if (detailKey && data.items[detailKey] && !/^\d+$/.test(cfg(detailKey).tf)
+        && !mkDragging && !(window.__userScrolling && window.__userScrolling())) {
+      const tb = todayBar(detailKey), sig = tb ? `${tb.d}|${tb.o}|${tb.h}|${tb.l}|${tb.c}` : '';
+      if (sig && sig !== pollLive._tbSig && Date.now() - (pollLive._tbAt || 0) > 4000) {
+        pollLive._tbSig = sig; pollLive._tbAt = Date.now();
+        const detail = document.getElementById('multik-detail-card');
+        if (detail) { setDetailChart(detail, detailKey, false);
+          const rd = detail.querySelector('.multik-read');
+          if (rd) rd.innerHTML = reading(detailKey, data.items[detailKey].bars || [], true); } }
     }
   }
   async function pollWatch(api) {
