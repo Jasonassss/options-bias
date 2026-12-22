@@ -175,7 +175,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   async function loadStaticMinute() {
     if (Date.now() - staticMinuteAt < 300000) return;
     staticMinuteAt = Date.now();
-    try { const r = await fetch('data/watch_minute.json?t=' + Math.floor(Date.now() / 300000), { cache: 'no-store' });
+    try { let r = await fetch('https://raw.githubusercontent.com/Jasonassss/options-bias/main/docs/data/watch_minute.json?t=' + Math.floor(Date.now() / 300000), { cache: 'no-store' }).catch(() => null);
+      if (!r?.ok) r = await fetch('data/watch_minute.json?t=' + Math.floor(Date.now() / 300000), { cache: 'no-store' });
       if (!r.ok) return; const j = await r.json(); const out = {};
       for (const [k, rows] of Object.entries(j.items || {}))
         out[k] = rows.map(a => ({ d: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0 }));
