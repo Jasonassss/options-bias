@@ -202,6 +202,10 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
             hit += 1
     out["live"] = hit > 0
     out["live_hits"] = hit
+    # 日期標籤一致（2026-12-22 修）：盤後模板的 data_date 是 OI/結算基準日，
+    # 即時報價併入後 data_date 必須改成報價日，舊日期移到 oi_date 明標，
+    # 不可出現「更新 12/22、資料日期 12/18」互相矛盾、或未平倉被標示範。
+    out["oi_date"] = out.get("data_date")
     if hit:
         out["source"] = "群益 API 即時報價（本機後端）"
         last = store.status.get("last_quote_at")
@@ -214,6 +218,7 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
             if age > 300:  # 斷線/收盤後報價停住，不要假裝還在跳
                 out["source"] += f"（報價 {last[11:16]} 後未更新，可能是收盤或連線中斷）"
         out["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        out["data_date"] = out["updated"][:10]
         out["eod"] = False
         out["demo"] = False
     else:

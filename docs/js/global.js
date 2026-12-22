@@ -42,7 +42,12 @@ const Global = (() => {
         if (q?.live && q.price > 0) live[k] = { price: q.price, chg: q.chg, pct: q.pct, vol: q.vol,
           date: (q.updated || '').slice(0, 16).replace('T', ' '), source: q.source || '群益即時' }; }
     } catch (e) { /* 後端未連上改讀中繼，見下方 */ }
-    if (!live.ftse || !live.msci) { const r = window.__relay;
+    const relayFresh = window.__relay?.at && Date.now() - Date.parse(window.__relay.at) <= 15 * 60 * 1000;
+    if (!live.tw && relayFresh) { const q = window.__relay.indices?.items?.tw_vix;
+      if (q?.live && q.price > 0) live.tw = { value: q.price, chg: q.ref ? q.price - q.ref : null,
+        chg_pct: q.ref ? (q.price - q.ref) / q.ref * 100 : null,
+        at: (window.__relay.at || '').slice(11, 19), source: '中繼資料（延遲約數分鐘）', approx: !!q.approx, stale: !!q.stale }; }
+    if ((!live.ftse || !live.msci) && relayFresh) { const r = window.__relay;
       for (const k of ['ftse', 'msci']) { const q = r?.indices?.items?.[k];
         if (!live[k] && q?.price > 0) live[k] = { price: q.price, chg: q.chg, pct: q.pct, vol: q.vol,
           date: (r.at || '').slice(0, 16).replace('T', ' '), source: '中繼資料（群益真報價延遲約數分鐘）' }; } }
@@ -128,7 +133,7 @@ const Global = (() => {
         + `${lv.chg != null ? `，${s(lv.chg, 2)}／${s(lv.chg_pct, 1)}%` : ''}；官方收盤 ${esc(v?.date || '')} ${n(v?.value, 2)}）`
         + (rd?.pct != null ? `・盤中${lv.approx ? '近似' : ''}第 <b>${n(rd.pct, 0)}</b> 百分位（估算，近 ${n(v.n)} 個交易日）` : '')
         + (v?.ok ? `・官方第 ${n(v.pctile, 0)} 百分位（對照）` : '')
-      : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
+      : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}${v.stale || Date.now() - Date.parse(v.date + 'T23:59:59+08:00') > 4 * 864e5 ? '・⚠資料已逾4天、可能停更（假日除外請留意）' : ''}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
         + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
     if (rd) {
       const icon = rd.kind.startsWith('bottom') ? '🟢' : rd.kind.startsWith('top') ? '🔴' : '⚪';
@@ -210,12 +215,14 @@ ${tx ? `<div class="lvgrid">
     <div class="lv-price ${cls(tx.day.chg)}">${n(tx.day.c)}</div>
     <div class="lv-dist ${cls(tx.day.chg)}">${s(tx.day.chg)} 點</div>
     <div class="lv-basis">高 ${n(tx.day.h)}・低 ${n(tx.day.l)}・成交 ${n(tx.day.v)} 口</div></div>
-  ${tx.night ? `<div class="lv ${tx.gap > 0 ? 'res' : 'sup'}"><div class="lv-name">夜盤收盤（${tx.night_date ? esc(tx.night_date) + ' ' : ''}15:00–次日 05:00）</div>
+  ${tx.night && tx.night_date === tx.date ? `<div class="lv ${tx.gap > 0 ? 'res' : 'sup'}"><div class="lv-name">夜盤收盤（${esc(tx.night_date)} 15:00–次日 05:00）</div>
     <div class="lv-price ${cls(tx.gap)}">${n(tx.night.c)}</div>
     <div class="lv-dist ${cls(tx.gap)}">比日盤 ${s(tx.gap)} 點（${s(tx.gap_pct, 2)}%）</div>
-    <div class="lv-basis">高 ${n(tx.night.h)}・低 ${n(tx.night.l)}・成交 ${n(tx.night.v)} 口</div></div>` : ''}
+    <div class="lv-basis">高 ${n(tx.night.h)}・低 ${n(tx.night.l)}・成交 ${n(tx.night.v)} 口</div></div>`
+    : tx.night ? `<div class="lv neck"><div class="lv-name">夜盤資料日期不一致</div>
+    <div class="lv-basis">夜盤起始日 ${esc(tx.night_date || '未標')} 與日盤 ${esc(tx.date)} 不同（舊資料或管線未更新），不拿來跟日盤算跳空，避免舊夜盤掛新日期誤判。</div></div>` : ''}
 </div>
-<p>夜盤比日盤${tx.gap > 0 ? '高' : tx.gap < 0 ? '低' : '一樣'} <b class="num">${n(Math.abs(tx.gap || 0))}</b> 點，這就是隔天開盤的跳空壓力：夜盤大漲通常隔天開高，但開高後能不能守住要看現貨與法人燈號，夜盤漲幅太大反而容易開高走低。</p>`
+${tx.night && tx.night_date === tx.date ? `<p>夜盤比日盤${tx.gap > 0 ? '高' : tx.gap < 0 ? '低' : '一樣'} <b class="num">${n(Math.abs(tx.gap || 0))}</b> 點，這就是隔天開盤的跳空壓力：夜盤大漲通常隔天開高，但開高後能不能守住要看現貨與法人燈號，夜盤漲幅太大反而容易開高走低。</p>` : tx.night ? '<p class="muted">夜盤與日盤日期不一致時不判跳空，等管線更新到同一交易日再判。</p>' : ''}`
       : '<p class="muted">日/夜盤資料暫缺。</p>'}
 </section>
 
