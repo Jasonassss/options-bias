@@ -40,9 +40,10 @@
     ];
     const bull = sigs.filter(x => x.v > 0).length, bear = sigs.filter(x => x.v < 0).length;
     // 盤後資料不是今天時不要寫「今天漲/跌」，標明資料日期（週末看週五資料最容易誤會）
-    const dayLbl = S.mode === 'live' || !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/');
+    const sessLbl = txSession(S.mode === 'live' || S.mode === 'relay' ? c.updated : null);
+    const dayLbl = S.mode === 'live' || S.mode === 'relay' ? (sessLbl.includes('夜盤') ? '夜盤' : '今天') : !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/'); // 中繼/即時漲跌是夜盤對昨結算，data_date是盤後基準日不可拿來標日期
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
-    const head = `${esc(c.underlying.name || '台指期')}・${txSession(S.mode === 'live' ? c.updated : null)} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`}`;
+    const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`}`;
     const sigDir = x => x.na ? '無資料' : x.v > 0 ? '偏多' : x.v < 0 ? '偏空' : '觀望';
     const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x)}`).join('；');
     // 最後統整一句白話總結（使用者要求）：講整體偏哪邊、誰在反方、現在該怎麼看

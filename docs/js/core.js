@@ -15,6 +15,7 @@ const save = (k, v) => { try { localStorage.setItem(k, v) } catch (e) {} };
 const pipeFail = (name, e) => { const msg = name + '失敗：' + (e?.name === 'AbortError' ? '逾時' : e?.message || e || '未知');
   S.pipe = [...S.pipe.filter(x => !x.startsWith(name)), msg].slice(-4); console.warn('[pipe]', msg); };
 const pipeOk = name => { S.pipe = S.pipe.filter(x => !x.startsWith(name)) };
+const relayOk = () => { pipeOk('中繼資料'); pipeOk('後端chain'); pipeOk('後端market'); }; // 中繼正常接手時，後端直連失敗是已知狀態（防火牆擋），不跳警告
 
 /* ---------- 格式 ---------- */
 const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true });
@@ -148,7 +149,7 @@ async function loadMarketInner() {
         if (attempt === 0) { await new Promise(r => setTimeout(r, 1200)); continue; }
         // 連續2輪（約2分鐘）都失敗才跳警告；chain還即時跳動時單輪逾時多半是Tailscale瞬斷，不跳假警告
         S.marketFail = (S.marketFail || 0) + 1;
-        if (S.marketFail >= 2) pipeFail('後端market', e); else pipeOk('後端market');
+        if (S.marketFail >= 2 && S.src !== 'relay') pipeFail('後端market', e); else pipeOk('後端market');
       }
     }
   }
@@ -251,7 +252,7 @@ async function connect() {
   const relayP = (async () => {
     try {
       const rc = await fetchRelay();
-      if (!S.beOk && S.src !== 'live') { S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料'); renderFirst(); if (rendered) renderAll(); }
+      if (!S.beOk && S.src !== 'live') { S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; relayOk(); renderFirst(); if (rendered) renderAll(); }
       return true;
     } catch (e3) { pipeFail('中繼資料', e3); return false; }
   })();
@@ -262,13 +263,13 @@ async function connect() {
     renderFirst(); if (rendered) renderAll();
   } catch (e) {
     S.chainFail = (S.chainFail || 0) + 1;
-    if (backendWanted()) { if (S.chainFail >= 1) pipeFail('後端chain', e); }
+    if (backendWanted()) { if (S.chainFail >= 1 && S.src !== 'relay') pipeFail('後端chain', e); else pipeOk('後端chain'); }
     else { S.noBackend = true; S.beProbeAt = Date.now(); pipeOk('後端chain') }
     if (!(await relayP) && S.src !== 'relay') {
       // 首次中繼抓取失敗（瞬斷/快照剛好過舊）再試一次，不要一次失敗就整頁盤後
       try {
         const rc = await fetchRelay();
-        S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料');
+        S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; relayOk();
         renderFirst(); if (rendered) renderAll();
       } catch (e3) { pipeFail('中繼資料', e3) }
     }
@@ -295,7 +296,7 @@ function loop() {
           try { const c = await probeBackendChain(); S.beOk = true;
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; loadMarket(); }
           } catch (e) {
-            try { S.chain = await fetchRelay(); pipeOk('中繼資料') } catch (e2) { pipeFail('中繼資料', e2) }
+            try { S.chain = await fetchRelay(); relayOk() } catch (e2) { pipeFail('中繼資料', e2) }
           }
         }
       }
@@ -312,7 +313,7 @@ function loop() {
         // 盤後模式也要每60秒重試中繼：首次抓取失敗不能永遠停在盤後舊值（2026-12-22 使用者實測bug）
         if (!S.beOk && Date.now() - (S.relayTryAt || 0) > 60000) {
           S.relayTryAt = Date.now();
-          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; pipeOk('中繼資料') } catch (e) { pipeFail('中繼資料', e) }
+          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; relayOk() } catch (e) { pipeFail('中繼資料', e) }
         }
         // 長開頁面：盤後 chain 每 10 分鐘重抓（有後端時由上面 15 秒探測更新，不重複抓檔）
         if (!S.beOk && Date.now() - (S.eodAt || 0) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); pipeOk('盤後chain') } catch (e) { pipeFail('盤後chain', e) } }
