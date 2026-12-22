@@ -7,7 +7,7 @@
    台股自算近似越過門檻只標待官方收盤確認，不假裝官方訊號成立。 */
 const Global = (() => {
   let D = null, loading = false, timer = null;
-  const live = { tw: null, us: null, taiex: null };  // {value, chg, chg_pct, at, source, approx}
+  const live = { tw: null, us: null, taiex: null, ftse: null, msci: null };  // {value, chg, chg_pct, at, source, approx}
   const hhmmss = () => new Date().toLocaleTimeString('zh-TW', { hour12: false });
   async function loadGlobal() {
     try { D = await getJSON('data/global.json?t=' + Math.floor(Date.now() / 60000), 8000) }
@@ -26,9 +26,9 @@ const Global = (() => {
   }
   async function loadTwVix() {
     const base = typeof apiBase === 'function' ? apiBase() : '';
-    if (!base && S.src !== 'live') return;
+    if (!base && S.src !== 'live' && S.src !== 'relay') return;
     try {
-      const j = await getJSON(base + '/api/indices', 6000);
+      const j = base ? await getJSON(base + '/api/indices', 6000) : null;
       const tx2 = j?.items?.taiex;
       if (tx2?.live && tx2.price > 0) live.taiex = { price: tx2.price, chg: tx2.chg, pct: tx2.pct,
         vol: tx2.vol, updated: tx2.updated, stale: !!tx2.stale, source: tx2.source || '群益即時' };
@@ -38,7 +38,14 @@ const Global = (() => {
         chg_pct: it.ref ? (it.price - it.ref) / it.ref * 100 : null,
         at: (it.updated || '').slice(11, 19) || hhmmss(),
         source: it.source || '群益即時', approx: !!it.approx, stale: !!it.stale };
-    } catch (e) { /* 後端未連上保留官方收盤 */ }
+      for (const k of ['ftse', 'msci']) { const q = j?.items?.[k];
+        if (q?.live && q.price > 0) live[k] = { price: q.price, chg: q.chg, pct: q.pct, vol: q.vol,
+          date: (q.updated || '').slice(0, 16).replace('T', ' '), source: q.source || '群益即時' }; }
+    } catch (e) { /* 後端未連上改讀中繼，見下方 */ }
+    if (!live.ftse || !live.msci) { const r = window.__relay;
+      for (const k of ['ftse', 'msci']) { const q = r?.indices?.items?.[k];
+        if (!live[k] && q?.price > 0) live[k] = { price: q.price, chg: q.chg, pct: q.pct, vol: q.vol,
+          date: (r.at || '').slice(0, 16).replace('T', ' '), source: '中繼資料（群益真報價延遲約數分鐘）' }; } }
   }
   async function refresh() {
     if (loading) return;
@@ -182,7 +189,7 @@ ${vixBanner(label, v, lv)}
       <div class="lv-name">${title}</div>
       <div class="lv-price ${cls(q.pct)}">${n(q.price, q.price < 100 ? 2 : 2)}${unit}</div>
       <div class="lv-dist ${cls(q.pct)}">${q.chg != null ? s(q.chg, 2) + '（' + pctTxt(q.pct) + '）' : pctTxt(q.pct)}</div>
-      <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : q.date) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
+      <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : (q.source ? q.source + ' ' : '') + q.date) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
       + `${q.oi ? `・未平倉 ${n(q.oi)} 口` : ''}${q.night_close ? `・夜盤收 ${n(q.night_close, 1)}` : ''}`
       + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}</span></div></div>`;
   };
@@ -214,8 +221,8 @@ ${tx ? `<div class="lvgrid">
 
 <section class="sec"><h2>海外台股期貨與費半 <small class="muted">看外資動向與半導體領先指標</small></h2>
 <div class="lvgrid">
-${quoteCard('富台指（SGX 富時台灣期貨）', D.ftse_tw, '新加坡交易的富時台灣指數期貨，外資避險與布局台股的主要海外工具；台股休市時它先反映外資態度。')}
-${quoteCard('摩台指（HKEX MSCI 台灣期貨）', D.msci_tw, '港交所的 MSCI 台灣(美元)指數期貨，結算價；夜盤收盤看隔夜外資情緒。')}
+${quoteCard('富台指（SGX 富時台灣期貨）', live.ftse || D.ftse_tw, '新加坡交易的富時台灣指數期貨，外資避險與布局台股的主要海外工具；台股休市時它先反映外資態度。')}
+${quoteCard('摩台指（HKEX MSCI 台灣期貨）', live.msci || D.msci_tw, '港交所的 MSCI 台灣(美元)指數期貨，結算價；夜盤收盤看隔夜外資情緒。')}
 ${quoteCard('費半（費城半導體指數 SOX）', D.sox, '美國半導體股指數，台積電 ADR、輝達、博通都在裡面。費半大漲的隔天，台股半導體族群通常跟著開高；費半大跌，台積電與半導體權值股容易被拖累。跟燈號對照：燈號偏多但費半連跌，半導體權重高的台股要打折看；燈號偏空但費半強彈，隔天可能有半導體帶頭的反彈。')}
 </div>
 <p class="muted">富台/摩台跟台指期方向不一致時（例如夜盤台指漲、富台跌），隔天開盤容易拉扯，先看誰的成交量大。資料：${esc(D.ftse_tw?.source || 'TradingView 延遲行情')}；${esc(D.msci_tw?.source || '港交所每日報告')}；${esc(D.sox?.source || 'TradingView 延遲行情 NASDAQ:SOX')}。</p></section>

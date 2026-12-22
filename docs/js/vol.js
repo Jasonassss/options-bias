@@ -217,7 +217,7 @@ ${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `$
 <li>合約在 13:30 停止交易，價內部位自動以現金結算，不用自己平倉。</li></ul></section>
 <section class="sec"><h2>接下來的結算日</h2><div class="kv">${ND.map(x => `<span>${x.lbl}</span><span>${x.kind}</span>`).join('')}</div>
 <p class="muted">遇到假日會順延到下一個營業日，實際日期以期交所公告為準。</p></section></div>
-<p class="muted">報價：${S.chain?.demo ? '示範報價（不是真實行情）' : S.src === 'live' ? '券商即時報價' : S.src === 'eod' ? esc(S.chain.source || '期交所盤後資料') + '；末日當天盤中的變化要接券商即時報價才看得到' : '示範報價'}。白話說明只是幫你看懂，不是買賣建議。</p>`;
+<p class="muted">報價：${S.chain?.demo ? '示範報價（不是真實行情）' : S.src === 'relay' ? '中繼資料（群益真報價延遲約數分鐘）' : S.src === 'live' ? '券商即時報價' : S.src === 'eod' ? esc(S.chain.source || '期交所盤後資料') + '；末日當天盤中的變化要接券商即時報價才看得到' : '示範報價'}。白話說明只是幫你看懂，不是買賣建議。</p>`;
     $('edPrev').onclick = () => { P_.prev = !P_.prev; endday(el) };
   }
   /* 法人選擇權多空偏向小卡（看漲差額＝買權淨未平倉金額 − 賣權淨未平倉金額，千元） */
