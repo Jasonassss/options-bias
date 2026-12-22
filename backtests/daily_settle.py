@@ -3,7 +3,8 @@
 
 txo.sweetlog / txo.vegaslog 只存在開網頁那台瀏覽器的 localStorage，
 08:35 排程讀不到。本腳本改由管線用 repo 內 docs/data/kline_d.json
-逐日重算 sweet 區間狀態與斐波（上漲/下跌兩方向）狀態，寫入
+逐日重算 sweet 區間狀態、斐波（上漲/下跌兩方向）與 Buare 無量反彈
+（優化版）狀態，寫入
 docs/data/verify_log.json，並結算每個狀態後 5/20 日報酬。
 只用當日（含）以前資料，swing pivot 需右側 5 根、天然不偷看未來。
 冪等：重跑覆寫同一份檔案。08:35 排程與 GitHub Actions 都跑這支。
@@ -90,26 +91,72 @@ def fib_of(d, i):
             "golden": golden, "above50": c[i] > ma50}
 
 
+def buare_of(to, bars, date):
+    """與 docs/js/buare.js compute 同法。to: market.json turnover（至 date 為止）；
+    bars: multik.json 加權日K（至 date 為止）。資料不足回 None。"""
+    to = [x for x in to if x["d"] <= date and x["amt"] > 0 and x["close"] > 0]
+    bars = [b for b in bars if b["d"] <= date]
+    if len(to) < 25 or len(bars) < 65:
+        return None
+    last = to[-1]
+    avg_amt = sum(x["amt"] for x in to[-21:-1]) / 20
+    ratio = last["amt"] / avg_amt
+    closes = [x["close"] for x in to[-20:]]
+    mid = sum(closes) / 20
+    span, n = 5, len(bars)
+    neck = None
+    for i in range(n - span - 1, max(span, n - 60) - 1, -1):
+        if all(bars[j]["h"] <= bars[i]["h"] for j in range(i - span, i + span + 1)):
+            neck = bars[i]["h"]
+            break
+    low60 = min(b["l"] for b in bars[-60:])
+    close = last["close"]
+    rebound = close >= low60 * 1.03 and (neck is None or close < neck)
+    if neck is not None and close > neck:
+        state = ("量甜蜜區破頸線・順勢確認△" if 1.0 <= ratio <= 1.2
+                 else "爆量破頸線・防假突破✗" if ratio > 1.2
+                 else "無量破頸線・待確認")
+    elif close < low60:
+        state = "跌破失效價・結構失效"
+    elif close < mid:
+        state = "布林中軌站不回・反彈未修復警戒"
+    elif rebound and ratio < 1.0:
+        state = "無量反彈・警戒不追多不做空"
+    else:
+        state = "中性觀察"
+    return {"state": state, "ratio": round(ratio, 3),
+            "neck": round(neck) if neck else None, "mid": round(mid),
+            "low60": round(low60), "amtDate": last["d"]}
+
+
 def main():
     d = json.loads(KL.read_text())
+    mkt = json.loads((ROOT / "docs/data/market.json").read_text())
+    mk = json.loads((ROOT / "docs/data/multik.json").read_text())
+    turnover = mkt.get("turnover") or []
+    taiex_bars = (mk.get("items") or {}).get("taiex", {}).get("bars") or []
     n = len(d["d"])
     recs = []
     for i in range(max(260, n-BACKFILL), n):
         bars = [{"h": d["h"][j], "l": d["l"][j], "c": d["c"][j], "v": d["v"][j]}
                 for j in range(i+1)]
         rec = {"date": d["d"][i], "close": d["c"][i],
-               "sweet": zones_of(bars), "fib": fib_of(d, i)}
+               "sweet": zones_of(bars), "fib": fib_of(d, i),
+               "buare": buare_of(turnover, taiex_bars, d["d"][i])}
         for k in (5, 20):
             rec[f"ret{k}"] = (round((d["c"][i+k]/d["c"][i] - 1 - COST)*100, 2)
                               if i+k < n else None)
         recs.append(rec)
     # 統計：各狀態後5/20日（去重：同狀態連續日只算首日，避免重疊灌水）
     stats = {}
-    for key in ("sweet", "fib"):
+    for key in ("sweet", "fib", "buare"):
         groups = {}
         prev = None
         for r in recs:
-            st = r[key]["state"]
+            st = (r[key] or {}).get("state")
+            if st is None:
+                prev = None
+                continue
             if st != prev:
                 groups.setdefault(st, []).append(r)
             prev = st
@@ -123,12 +170,13 @@ def main():
                                 "avg": round(statistics.mean(vals), 2) if vals else None}
             stats[key][st] = row
     out = {"updated": recs[-1]["date"], "source": "backtests/daily_settle.py 重算 docs/data/kline_d.json",
-           "note": "localStorage 的 txo.sweetlog/txo.vegaslog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
+           "note": "localStorage 的 txo.sweetlog/txo.vegaslog/txo.buarelog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
            "stats": stats, "records": recs}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1))
     print(f"verify_log.json: {len(recs)} 筆，最新 {recs[-1]['date']} "
-          f"sweet={recs[-1]['sweet']['state']} fib={recs[-1]['fib']['state']}")
-    for key in ("sweet", "fib"):
+          f"sweet={recs[-1]['sweet']['state']} fib={recs[-1]['fib']['state']} "
+          f"buare={(recs[-1]['buare'] or {}).get('state')}")
+    for key in ("sweet", "fib", "buare"):
         for st, row in stats[key].items():
             print(f"  {key} {st}: 事件{row['events']} 5日 n={row['d5']['n']} 勝{row['d5']['win']}% 均{row['d5']['avg']}%"
                   f"｜20日 n={row['d20']['n']} 勝{row['d20']['win']}% 均{row['d20']['avg']}%")
