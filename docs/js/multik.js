@@ -145,8 +145,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     ['fibozone', '斐波空間色帶', 60, '#ff9100'],
     ['pa', 'PA結構HH/HL/BOS/掃盤', 25, '#76ff03'],
     ['divergence', '背離提示（頂背離警示）', 70, '#ff9100'],
+    ['sweetzone', '區間撐壓互換(sweet規則版)', 60, '#e040fb'],
   ];
   const INDGROUPS = [
+    ['區間撐壓互換 sweet規則版（觀察・預設關・不進燈號）', ['sweetzone']],
     ['Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）', ['vegas', 'fibo', 'fibozone', 'pa']],
     ['型態與通道', ['cloud', 'pagoda', 'bb', 'channel', 'levels', 'srzones', 'trend', 'pattern', 'candle', 'gaps', 'hsWatch', 'retrace', 'adam', 'elliott']],
     ['時間窗', ['fibwin', 'lucas']],
@@ -569,6 +571,18 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           evs.sort((a, b) => a.i - b.i).slice(-12).forEach(m => markers.push(m));
           const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠️成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
           notes.push(`背離提示（做什麼用：價格創高但KD-K/RSI14/MACD柱沒跟上＝漲勢力竭警示，底背離反之；看多久：${tfName}，KD/RSI看60根新高、MACD柱看20根新高，成立後看後20根；目前${res.map(line).join('、')}；對後續影響：頂背離成立先不追高/減碼、不要做空——台指日K回測（選參2019–2023/驗證2024–2026，基準20日+2.56%）KD-K超額+0.89%(n22)、MACD柱+0.34%(n23)、RSI14+0.26%(n20)，分級△普通、頂背離後平均仍漲只是漲得少；底背離全不行/樣本不足（超額-1.00%~-7.59%）✗不當抄底；MACD線/ROC/威廉/量比/SNR/OBV背離✗不採用。規格：創W日新高＋指標落後前高≥近250日全距5%＋3日內收盤轉弱確認${c.tf === 'D' ? '' : '；回測只驗證日K，' + tfName + '背離未驗證、只當觀察'}。預設關、各指數各自保存、不進燈號）。`); } } }
+    if (c.on.sweetzone) { if (!on('sweetzone')) notes.push(`區間撐壓互換：${lackTxt(avail(key, 'sweetzone'))}。`);
+      else if (!window.__txoSweetZone) notes.push('區間撐壓互換：計算模組載入中，稍後自動出現。');
+      else { const r = window.__txoSweetZone.zonesOf(bars);
+        if (!r) notes.push('區間撐壓互換：資料不足（需至少60根），不硬算。');
+        else { const zt = (z, lab, col) => { if (!z) return lab + '無';
+            zones.push({ lo: z.lo, hi: z.hi, col, opacity: .26, strong: last >= z.lo && last <= z.hi,
+              label: `${lab} ${F(z.lo)}~${F(z.hi)} 中點${F(z.mid)}` });
+            hlines.push({ p: z.mid, col, label: lab + '中點(中繼站)' });
+            return `${lab} ${F(z.lo)}~${F(z.hi)}（中點/中繼站 ${F(z.mid)}、觸碰${z.n}次、距 ${pct((z.mid / last - 1) * 100)}）`; };
+          const upT = zt(r.up, '上方壓力區', '#e040fb'), dnT = zt(r.dn, '下方支撐區', '#ba68c8');
+          const tgt = r.up ? r.up.hi + (r.up.hi - r.up.lo) : null;
+          notes.push(`區間撐壓互換 sweet規則版（做什麼用：前高前低密集處畫成區間色帶，突破後回測守住中點＝舊壓力變新支撐；原作者手畫選點主觀，本站規則代理非原版；看多久：${tfName}區間，60分看數日、日K看數週；目前狀態「${r.state}」，價格 ${F(last)}，${upT}，${dnT}${tgt ? `，等幅推估目標約 ${F(tgt)}` : ''}；對後續影響：回測守住才順勢、收破支撐區下緣 ${r.dn ? F(r.dn.lo) : '—'} 失效。回測分級△普通偏待驗證：台指日K回測守住20日驗證段n=17勝76%均+5.05%但選參段僅+0.27%輸基準；✗不行用法：突破當天追價（20日輸基準）、收破下緣做空（均-0.83%多反彈）。預設關、各指數各自保存、不進燈號）。`); } } }
     if (c.on.mtf) { if (!on('mtf')) notes.push(`多週期判讀：${lackTxt(avail(key, 'mtf'))}。`);
       else { const dirOf = tf => { const b = groupBars(daily, tf), cl = b.map(x => x.c), m20 = lastOf(sma(cl, 20)), m60 = lastOf(sma(cl, 60));
           const k = lastOf(kd(b)), m = macd(cl)[cl.length - 1];
