@@ -565,22 +565,15 @@ function fmtAge(sec) {
   if (sec < 86400) return Math.floor(sec / 3600) + ' 小時 ' + Math.floor(sec % 3600 / 60) + ' 分前';
   return Math.floor(sec / 86400) + ' 天 ' + Math.floor(sec % 86400 / 3600) + ' 小時前';
 }
+let optAt = null;
+fetch('data/optimization.json').then(r => r.ok ? r.json() : null).then(j => { optAt = j?.optimized_at || null; renderAge(); }).catch(() => {});
 function renderAge() {
   const el = $('age'); if (!el) return;
-  if (!S.chain) { el.textContent = '最後更新時間載入中…'; return; }
-  const c = S.chain; let ts = NaN, label = '資料', warn = 300, bad = 900;
-  if (S.mode === 'relay' && S.relayDataAt) { ts = Date.parse(S.relayDataAt); label = '中繼資料'; warn = 300; bad = 900; }
-  else if (S.mode === 'live') { ts = c.updated ? Date.parse(c.updated) : NaN; label = '即時報價'; warn = 60; bad = 300; }
-  else if (c.data_date) { ts = Date.parse(c.data_date + 'T13:45:00+08:00'); label = '盤後資料（' + c.data_date.slice(5).replace('-', '/') + '）'; warn = 86400; bad = 4 * 86400; }
-  else if (c.updated) { ts = Date.parse(c.updated); label = '資料'; }
-  if (isNaN(ts)) { el.textContent = label + '更新時間未知'; el.style.color = 'var(--org)'; return; }
-  const sec = (Date.now() - ts) / 1000;
-  const dt2 = new Date(ts);
-  const hhmmss = dt2.toLocaleTimeString('zh-TW', { hour12: false });
-  const md = (dt2.getMonth() + 1) + '/' + dt2.getDate() + ' ';
-  el.textContent = '最後更新 ' + md + hhmmss + '・' + fmtAge(sec) + '（' + label + '）'
-    + (sec > bad ? ' ⚠️太舊，請檢查連線' : sec > warn ? '（偏舊）' : '');
-  el.style.color = sec > bad ? 'var(--red)' : sec > warn ? 'var(--yel)' : 'var(--grn)';
+  if (!optAt) { el.textContent = '最後優化時間載入中…'; el.style.color = 'var(--mut)'; return; }
+  const ts = Date.parse(optAt), sec = (Date.now() - ts) / 1000, d = new Date(ts);
+  el.textContent = '最後優化 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' '
+    + d.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) + '・' + fmtAge(sec);
+  el.style.color = sec > 2 * 86400 ? 'var(--red)' : sec > 86400 ? 'var(--yel)' : 'var(--grn)';
 }
 setInterval(renderAge, 1000);
 
