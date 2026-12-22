@@ -51,47 +51,56 @@
       mTxt = `60分隧道 ${F(Math.min(a, b))}~${F(Math.max(a, b))}，價格在${price > Math.max(a, b) ? '上方（短波段偏多）' : price < Math.min(a, b) ? '下方（短波段偏空）' : '隧道內（拉扯）'}（5分K合成、看約6天）`; }
     // 斐波（2026-12-22優化）：手動覆寫優先，否則短波段20日錨定（前20日高、其前20日低，與回測同法）。
     // 舊版60日高/180日低波段太寬、價位幾乎碰不到（事件n≤17），改短波段後黃金區才有觀察價值。
-    const [, c] = txCfg(); let hiP, loP, segTxt;
-    if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; segTxt = '手動波段'; }
-    else { let hiI = Math.max(0, N - 21);
+    const [, c] = txCfg(); let hiP, loP, segTxt, upSeg = true;
+    if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; segTxt = '手動波段（上漲波段）'; }
+    else { // 與詳情頁 multik.js 同法（2026-12-22修錨點不一致）：上漲/下跌波段都算、取幅度較大者並標明方向，兩方向都納入測試持續驗證
+      let hiI = Math.max(0, N - 21);
       for (let i = hiI; i < N - 1; i++) if (daily.h[i] > daily.h[hiI]) hiI = i;
       let loI = Math.max(0, hiI - 20);
       for (let i = loI; i <= hiI; i++) if (daily.l[i] < daily.l[loI]) loI = i;
-      hiP = daily.h[hiI]; loP = daily.l[loI];
-      segTxt = `自動短波段20日 ${daily.d[loI]}低${F(loP)}→${daily.d[hiI]}高${F(hiP)}`; }
-    const rg = hiP - loP, lv = [0.236, 0.382, 0.5, 0.618, 0.786].map(r => [r, hiP - r * rg])
-      .concat([1.272, 1.618].map(r => [r, loP + r * rg]));
+      let loI2 = Math.max(0, N - 21);
+      for (let i = loI2; i < N - 1; i++) if (daily.l[i] < daily.l[loI2]) loI2 = i;
+      let hiI2 = Math.max(0, loI2 - 20);
+      for (let i = hiI2; i <= loI2; i++) if (daily.h[i] > daily.h[hiI2]) hiI2 = i;
+      if (daily.h[hiI] / daily.l[loI] >= daily.h[hiI2] / daily.l[loI2]) { hiP = daily.h[hiI]; loP = daily.l[loI]; upSeg = true;
+        segTxt = `自動短波段20日・上漲波段 ${daily.d[loI]}低${F(loP)}→${daily.d[hiI]}高${F(hiP)}`; }
+      else { hiP = daily.h[hiI2]; loP = daily.l[loI2]; upSeg = false;
+        segTxt = `自動短波段20日・下跌波段 ${daily.d[hiI2]}高${F(hiP)}→${daily.d[loI2]}低${F(loP)}`; } }
+    const rg = hiP - loP, lv = [0.236, 0.382, 0.5, 0.618, 0.786].map(r => [r, upSeg ? hiP - r * rg : loP + r * rg])
+      .concat([1.272, 1.618].map(r => [r, upSeg ? loP + r * rg : hiP - r * rg]));
     const touch = lv.filter(([, p]) => Math.abs(price / p - 1) <= 0.005).map(([r]) => r);
     const priorH = Math.max(...daily.h.slice(N - 21, N - 1)), priorL = Math.min(...daily.l.slice(N - 21, N - 1));
     const bos = lastClose > priorH ? 'BOS向上成立' : lastClose < priorL ? 'BOS向下成立' : 'BOS未成立（區間內）';
     const sweepHi = daily.h[N - 1] > priorH && lastClose < priorH, sweepLo = daily.l[N - 1] < priorL && lastClose > priorL;
     // 回撤1=波段低、擴展1=波段高，兩個1不同價，須分開算（修0.786–1空間爆到波段高的bug）
-    const retr = r => hiP - r * rg, ext = r => loP + r * rg;
+    const retr = r => upSeg ? hiP - r * rg : loP + r * rg, ext = r => upSeg ? loP + r * rg : hiP - r * rg;
     const bands = [[0,0.236],[0.236,0.382],[0.382,0.5],[0.5,0.618],[0.618,0.786],[0.786,1]]
-        .map(([r1,r2]) => ({ r1, r2, zlo: retr(r2), zhi: retr(r1) }))
-      .concat([[1,1.272],[1.272,1.618]].map(([r1,r2]) => ({ r1, r2, zlo: ext(r1), zhi: ext(r2) })))
+        .map(([r1,r2]) => ({ r1, r2, zlo: Math.min(retr(r1),retr(r2)), zhi: Math.max(retr(r1),retr(r2)) }))
+      .concat([[1,1.272],[1.272,1.618]].map(([r1,r2]) => ({ r1, r2, zlo: Math.min(ext(r1),ext(r2)), zhi: Math.max(ext(r1),ext(r2)) })))
       .sort((a,b) => b.zhi - a.zhi); // 價格由高到低依序、不重疊不漏段
     const curBand = bands.find(b => price >= b.zlo && price <= b.zhi) || null;
     // 確認狀態（回測：黃金區觸及+收紅+量>20日均，5日勝79%均+1.23% n=28；未確認只觀察）
     const ma50 = closes.slice(N - 50).reduce((a, b) => a + b, 0) / 50;
     const volAvg = (daily.v || []).slice(N - 20).reduce((a, b) => a + b, 0) / 20;
     const goldenTouch = [0.382, 0.5, 0.618].filter(r => { const p = retr(r);
-      return daily.l[N - 1] <= p * 1.005 && lastClose >= p; });
-    const deepTouch = daily.l[N - 1] <= retr(0.786) * 1.005 && lastClose >= retr(0.786);
+      return upSeg ? (daily.l[N - 1] <= p * 1.005 && lastClose >= p) : (daily.h[N - 1] >= p * 0.995 && lastClose <= p); });
+    const deepTouch = upSeg ? (daily.l[N - 1] <= retr(0.786) * 1.005 && lastClose >= retr(0.786))
+      : (daily.h[N - 1] >= retr(0.786) * 0.995 && lastClose <= retr(0.786));
     const redDay = lastClose > daily.o[N - 1], volUp = volAvg > 0 && daily.v[N - 1] > volAvg;
-    const fiboState = goldenTouch.length && redDay && volUp && lastClose > ma50 ? '反彈確認（黃金區觸及＋收紅＋放量＋站上50日線）'
+    const fiboState = !upSeg ? (goldenTouch.length ? '下跌波段・反彈觸及黃金區壓力（只觀察、不標反彈確認，兩方向測試中）' : '下跌波段・未觸及黃金區壓力（只當觀察價位）')
+      : goldenTouch.length && redDay && volUp && lastClose > ma50 ? '反彈確認（黃金區觸及＋收紅＋放量＋站上50日線）'
       : goldenTouch.length ? '觸及黃金區・未確認（等收紅＋放量，不搶先買）'
       : deepTouch ? '深回檔警戒（觸及0.786，5日反彈不可靠、跌破波段結構轉弱）'
       : '未觸及黃金區（只當觀察價位）';
     return { date: daily.d[N - 1], lastClose, price, e12, tLo, tHi, mTxt, hiP, loP, segTxt, lv, touch, priorH, priorL, bos, sweepHi, sweepLo, bands, curBand,
-      ma50, goldenTouch, deepTouch, redDay, volUp, fiboState };
+      ma50, goldenTouch, deepTouch, redDay, volUp, fiboState, upSeg };
   }
 
   function logDaily(r) {
     try { const arr = JSON.parse(localStorage.getItem(LOGKEY) || '[]');
       const rec = { date: r.date, close: r.lastClose, price: r.price, tunnelLo: Math.round(r.tLo), tunnelHi: Math.round(r.tHi),
         pos: r.price > r.tHi ? 'above' : r.price < r.tLo ? 'below' : 'inside', ema12: Math.round(r.e12),
-        fiboSeg: [r.loP, r.hiP], fibo: Object.fromEntries(r.lv.map(([k, p]) => [k, Math.round(p)])),
+        fiboSeg: [r.loP, r.hiP], fiboUpSeg: r.upSeg, fibo: Object.fromEntries(r.lv.map(([k, p]) => [k, Math.round(p)])),
         fiboTouch: r.touch, fiboGoldenTouch: r.goldenTouch, fiboState: r.fiboState, fiboRed: r.redDay, fiboVolUp: r.volUp, fiboAbove50: r.lastClose > r.ma50, fiboSpace: r.curBand ? [r.curBand.r1, r.curBand.r2] : null, bos: r.bos, prior20H: r.priorH, prior20L: r.priorL, sweepHi: r.sweepHi, sweepLo: r.sweepLo };
       const i = arr.findIndex(x => x.date === r.date);
       if (i >= 0) arr[i] = rec; else arr.push(rec);
@@ -119,7 +128,7 @@
       + Array.from({ length: 8 }, () => `<div class="vp-band"></div>`).join('') + `</div>`
       + `<div class="vp-row" data-vp-pa></div>`
       + `<div class="vp-row" data-vp-judge></div>`
-      + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波△短線觀察（2026-12-22優化改短波段20日錨定：黃金區0.382–0.618觸及＋收紅＋放量，5日勝79%均+1.23% n=28、20日68%均+1.54%，扣0.10%成本；未確認觸及5日66%/+0.70%、20日不贏趨勢基準，單獨不當買點；0.786深回檔5日反彈不可靠只警戒；擴展1.272主目標、1.618遠目標低信心）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日記錄存 txo.vegaslog 供08:35驗證。</div>`;
+      + `<div class="vp-row"><b>回測分級與不行用法：</b>隧道狀態△（20日僅小幅贏基準、與87MA一致89.7%）；站上/跌破隧道首日追價✗（兩段皆虧）；斐波◎複核中（2026-12-22獨立複核：去重方式不同結果不同，5日去重 n=50 勝66%均+0.64% 不顯著、20日去重 n=31 勝71%均+1.19%；原數字5日勝79%均+1.23% n=28 未完全重現，兩方向波段都納入測試持續驗證；未確認觸及5日66%/+0.70%、20日不贏趨勢基準，單獨不當買點；0.786深回檔5日反彈不可靠只警戒；擴展1.272主目標、1.618遠目標低信心）；PA BOS△（20日+1.97%/+3.16%贏基準）；掃高回收做空✗（-1.26%/-3.58%）。每日狀態由管線重算寫入 docs/data/verify_log.json 供08:35結算（localStorage紀錄排程讀不到、僅本機參考）。</div>`;
   }
   function update(bar, card) {
     const [, c] = txCfg(), r = compute();

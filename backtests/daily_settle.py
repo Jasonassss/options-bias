@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""每日結算管線（2026-12-22 修 Claude 問題2）。
+
+txo.sweetlog / txo.vegaslog 只存在開網頁那台瀏覽器的 localStorage，
+08:35 排程讀不到。本腳本改由管線用 repo 內 docs/data/kline_d.json
+逐日重算 sweet 區間狀態與斐波（上漲/下跌兩方向）狀態，寫入
+docs/data/verify_log.json，並結算每個狀態後 5/20 日報酬。
+只用當日（含）以前資料，swing pivot 需右側 5 根、天然不偷看未來。
+冪等：重跑覆寫同一份檔案。08:35 排程與 GitHub Actions 都跑這支。
+"""
+import json, statistics, sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+KL = ROOT / "docs/data/kline_d.json"
+OUT = ROOT / "docs/data/verify_log.json"
+COST = 0.0010
+BACKFILL = 250  # 結算紀錄保留最近 250 個交易日狀態
+
+
+def zones_of(bars):
+    """與 docs/js/sweetzone.js zonesOf 同法。bars: list of dict h/l/c/v。"""
+    N = len(bars)
+    if N < 60:
+        return None
+    atr = sum(max(bars[i]["h"] - bars[i]["l"], abs(bars[i]["h"] - bars[i-1]["c"]),
+                  abs(bars[i]["l"] - bars[i-1]["c"])) for i in range(N-14, N)) / 14
+    pts, span = [], 5
+    for i in range(max(span, N-250), N-span):
+        if all(bars[j]["h"] <= bars[i]["h"] for j in range(i-span, i+span+1)):
+            pts.append((i, bars[i]["h"], bars[i]["v"] or 0))
+        elif all(bars[j]["l"] >= bars[i]["l"] for j in range(i-span, i+span+1)):
+            pts.append((i, bars[i]["l"], bars[i]["v"] or 0))
+    pts.sort(key=lambda x: x[1])
+    tol, cls = 0.5*atr, []
+    for pt in pts:
+        if cls and pt[1] - cls[-1][-1][1] <= tol:
+            cls[-1].append(pt)
+        else:
+            cls.append([pt])
+    zones = []
+    for cl in cls:
+        lo, hi = min(x[1] for x in cl), max(x[1] for x in cl)
+        if hi - lo < 0.2*atr:
+            lo -= 0.1*atr; hi += 0.1*atr
+        zones.append({"lo": lo, "hi": hi, "mid": (lo+hi)/2, "n": len(cl)})
+    last = bars[-1]["c"]
+    up = min((z for z in zones if z["mid"] > last), key=lambda z: z["mid"], default=None)
+    dn = max((z for z in zones if z["mid"] <= last), key=lambda z: z["mid"], default=None)
+    state = "區間外整理"
+    for i in range(max(1, N-10), N):
+        for z in zones:
+            if z is dn and bars[i-1]["c"] <= z["hi"] and bars[i]["c"] > z["hi"] and last > z["mid"]:
+                retest = any(b["l"] <= z["hi"]*1.003 and b["c"] >= z["mid"] for b in bars[i+1:])
+                state = "回測守住・撐壓互換確認" if retest else "突破區間上緣・待回測"
+            elif z is up and bars[i-1]["c"] >= z["lo"] and bars[i]["c"] < z["lo"] and last < z["mid"]:
+                state = "收破區間下緣・失效警示"
+    if state == "區間外整理" and any(z["lo"] <= last <= z["hi"] for z in zones):
+        state = "區間內整理"
+    zf = lambda z: [round(z["lo"]), round(z["hi"]), round(z["mid"]), z["n"]] if z else None
+    return {"state": state, "up": zf(up), "dn": zf(dn)}
+
+
+def fib_of(d, i):
+    """與 vegaspa.js/multik.js 日K同法：上漲/下跌波段都算取幅度大者。i=當日索引。"""
+    h, l, c, o, v = d["h"], d["l"], d["c"], d["o"], d["v"]
+    hiI = max(range(max(0, i-20), i), key=lambda j: h[j])
+    loI = min(range(max(0, hiI-20), hiI+1), key=lambda j: l[j])
+    loI2 = min(range(max(0, i-20), i), key=lambda j: l[j])
+    hiI2 = max(range(max(0, loI2-20), loI2+1), key=lambda j: h[j])
+    up = h[hiI]/l[loI] >= h[hiI2]/l[loI2]
+    hiP, loP = (h[hiI], l[loI]) if up else (h[hiI2], l[loI2])
+    rg = hiP - loP
+    retr = lambda r: hiP - r*rg if up else loP + r*rg
+    golden = [r for r in (0.382, 0.5, 0.618)
+              if ((l[i] <= retr(r)*1.005 and c[i] >= retr(r)) if up
+                  else (h[i] >= retr(r)*0.995 and c[i] <= retr(r)))]
+    ma50 = sum(c[i-49:i+1])/50
+    vol_up = v[i] > sum(v[i-19:i+1])/20
+    red = c[i] > o[i]
+    if not up:
+        state = "下跌波段・反彈觸及黃金區壓力" if golden else "下跌波段・未觸及"
+    elif golden and red and vol_up and c[i] > ma50:
+        state = "反彈確認"
+    elif golden:
+        state = "觸及黃金區・未確認"
+    else:
+        state = "未觸及黃金區"
+    return {"upSeg": up, "seg": [round(loP), round(hiP)], "state": state,
+            "golden": golden, "above50": c[i] > ma50}
+
+
+def main():
+    d = json.loads(KL.read_text())
+    n = len(d["d"])
+    recs = []
+    for i in range(max(260, n-BACKFILL), n):
+        bars = [{"h": d["h"][j], "l": d["l"][j], "c": d["c"][j], "v": d["v"][j]}
+                for j in range(i+1)]
+        rec = {"date": d["d"][i], "close": d["c"][i],
+               "sweet": zones_of(bars), "fib": fib_of(d, i)}
+        for k in (5, 20):
+            rec[f"ret{k}"] = (round((d["c"][i+k]/d["c"][i] - 1 - COST)*100, 2)
+                              if i+k < n else None)
+        recs.append(rec)
+    # 統計：各狀態後5/20日（去重：同狀態連續日只算首日，避免重疊灌水）
+    stats = {}
+    for key in ("sweet", "fib"):
+        groups = {}
+        prev = None
+        for r in recs:
+            st = r[key]["state"]
+            if st != prev:
+                groups.setdefault(st, []).append(r)
+            prev = st
+        stats[key] = {}
+        for st, rs in groups.items():
+            row = {"events": len(rs)}
+            for k in (5, 20):
+                vals = [r[f"ret{k}"] for r in rs if r[f"ret{k}"] is not None]
+                row[f"d{k}"] = {"n": len(vals),
+                                "win": round(100*sum(x > 0 for x in vals)/len(vals)) if vals else None,
+                                "avg": round(statistics.mean(vals), 2) if vals else None}
+            stats[key][st] = row
+    out = {"updated": recs[-1]["date"], "source": "backtests/daily_settle.py 重算 docs/data/kline_d.json",
+           "note": "localStorage 的 txo.sweetlog/txo.vegaslog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
+           "stats": stats, "records": recs}
+    OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    print(f"verify_log.json: {len(recs)} 筆，最新 {recs[-1]['date']} "
+          f"sweet={recs[-1]['sweet']['state']} fib={recs[-1]['fib']['state']}")
+    for key in ("sweet", "fib"):
+        for st, row in stats[key].items():
+            print(f"  {key} {st}: 事件{row['events']} 5日 n={row['d5']['n']} 勝{row['d5']['win']}% 均{row['d5']['avg']}%"
+                  f"｜20日 n={row['d20']['n']} 勝{row['d20']['win']}% 均{row['d20']['avg']}%")
+
+
+if __name__ == "__main__":
+    main()

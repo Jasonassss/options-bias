@@ -513,8 +513,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           let hiI2 = Math.max(0, loI2 - fibW);
           for (let i = hiI2; i <= loI2; i++) if (bars[i].h > bars[hiI2].h) hiI2 = i;
           const upMove = bars[hiI].h / bars[loI].l - 1, dnMove = bars[hiI2].h / bars[loI2].l - 1;
-          if (upMove >= dnMove) { hiP = bars[hiI].h; loP = bars[loI].l; upSeg = true; segTxt = `${tfName}自動波段${fibW}根 ${bars[loI].d}低${F(loP)}→${bars[hiI].d}高${F(hiP)}`; }
-          else { hiP = bars[hiI2].h; loP = bars[loI2].l; upSeg = false; segTxt = `${tfName}自動波段${fibW}根 ${bars[hiI2].d}高${F(hiP)}→${bars[loI2].d}低${F(loP)}`; } }
+          if (upMove >= dnMove) { hiP = bars[hiI].h; loP = bars[loI].l; upSeg = true; segTxt = `${tfName}自動波段${fibW}根・上漲波段 ${bars[loI].d}低${F(loP)}→${bars[hiI].d}高${F(hiP)}`; }
+          else { hiP = bars[hiI2].h; loP = bars[loI2].l; upSeg = false; segTxt = `${tfName}自動波段${fibW}根・下跌波段 ${bars[hiI2].d}高${F(hiP)}→${bars[loI2].d}低${F(loP)}（反彈確認只在上漲波段標示，兩方向都納入測試）`; } }
         const rg = hiP - loP, lv = [];
         for (const r of [0.236, 0.382, 0.5, 0.618, 0.786]) lv.push([r, upSeg ? hiP - r * rg : loP + r * rg]);
         for (const r of [1.272, 1.618]) lv.push([r, upSeg ? loP + r * rg : hiP - r * rg]);
@@ -541,7 +541,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           : '現價在斐波空間之外（波段外）';
         const above = lv.filter(([, p]) => p > last).sort((a, b) => a[1] - b[1])[0];
         const below = lv.filter(([, p]) => p < last).sort((a, b) => b[1] - a[1])[0];
-        notes.push(`${c.on.fibo ? '斐波回撤/擴展空間' : '斐波空間色帶（單獨開、未畫斐波線）'}（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：錨點依週期自動調整（5分60根約1日、15/30分40根約2–3日、60分60根約6日、日K20日約1–4週、週K20週約5月、月K12月約1年），切週期線與色帶同步重算；分K/60分回測僅約6週下跌段樣本且多為負、只當位置觀察不當訊號，週K觸及後4週均+1.01% n=17、月K樣本≤3不足明示；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級△短線觀察（2026-12-22改短波段20日錨定，台指日K2019–2026扣0.10%成本：黃金區0.382–0.618觸及＋收紅＋放量5日勝79%均+1.23% n=28、20日68%均+1.54%，分段方向一致；未確認觸及20日不贏站上50日線基準，證明不了單獨支撐力。擴展突破後先到1.272共171次、先跌3%停損52次，1.618為114比84，故1.272主目標、1.618遠目標低信心。確認＝黃金區觸及＋收紅＋量>20日均＋站上50日線，失效＝收破0.618往0.786警戒、收破波段低作廢）；✗不行用法：未確認搶買、0.786接刀、單獨拿斐波位當買點/停損，可在設定區手動覆寫波段高低）。`); } }
+        notes.push(`${c.on.fibo ? '斐波回撤/擴展空間' : '斐波空間色帶（單獨開、未畫斐波線）'}（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：錨點依週期自動調整（5分60根約1日、15/30分40根約2–3日、60分60根約6日、日K20日約1–4週、週K20週約5月、月K12月約1年），切週期線與色帶同步重算；分K/60分回測僅約6週下跌段樣本且多為負、只當位置觀察不當訊號，週K觸及後4週均+1.01% n=17、月K樣本≤3不足明示；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級◎複核中（2026-12-22獨立複核：去重方式不同結果不同，5日去重 n=50 勝66%均+0.64%不顯著、20日去重 n=31 勝71%均+1.19%，原5日勝79%均+1.23% n=28未完全重現；上漲/下跌兩方向都納入測試持續驗證；未確認觸及20日不贏站上50日線基準，證明不了單獨支撐力。擴展突破後先到1.272共171次、先跌3%停損52次，1.618為114比84，故1.272主目標、1.618遠目標低信心。確認＝黃金區觸及＋收紅＋量>20日均＋站上50日線，失效＝收破0.618往0.786警戒、收破波段低作廢）；✗不行用法：未確認搶買、0.786接刀、單獨拿斐波位當買點/停損，可在設定區手動覆寫波段高低）。`); } }
     if (c.on.pa) { if (!on('pa')) notes.push(`PA結構：${lackTxt(avail(key, 'pa'))}。`);
       else { const psw = swing(bars, 3), lastH = {}, labs = [];
         for (const s of psw) { const prev = lastH[s.type];
