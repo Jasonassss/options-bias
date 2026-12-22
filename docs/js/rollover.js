@@ -6,7 +6,7 @@
 // 轉倉窗：2026-12 已知窗 12/23–12/30（618哥口徑）；其他月份以「月底前約一週」估算並標估算。
 (() => {
   const ONKEY = 'txo.rollover.on';
-  let multik = null, loading = false;
+  let multik = null, signals = null, loading = false;
   const F = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('zh-TW');
   const isOn = () => { try { return localStorage.getItem(ONKEY) !== '0' } catch (e) { return true } };
   const KNOWN = { '2026-12': ['2026-12-23', '2026-12-30'] };
@@ -73,7 +73,12 @@
     const judgeEl = card.querySelector('[data-ro-judge]');
     if (!on) { setHtml(reading, '已關閉（只控制本卡顯示，不影響燈號）。'); setHtml(judgeEl, ''); return; }
     if (!multik) return;
-    const bars = multik.items?.taiex?.bars || [];
+    let bars = (multik.items?.taiex?.bars || []).slice();
+    // Yahoo/TWSE 日K 常慢一天：signals.json 每日盤後有最新加權收盤，較新就補一根（開高低以收盤代，僅供距離/ATR估算並標示）
+    if (signals?.data_date && signals?.taiex && bars.length && signals.data_date > bars[bars.length-1].d) {
+      const c = signals.taiex, prev = bars[bars.length-1];
+      bars.push({d: signals.data_date, o: prev.c, h: Math.max(prev.c,c), l: Math.min(prev.c,c), c, v:0, supplemented:true});
+    }
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Taipei' });
     const r = compute(bars, today);
     if (!r) { setHtml(reading, '加權日K資料不足，暫不判讀（不編造）。'); return; }
@@ -82,7 +87,7 @@
       : '近60日無未補向上跳空缺口';
     setHtml(reading,
       `<b>目前讀數（${today}）：</b>轉倉窗 <b>${r.win.start} ～ ${r.win.end}</b>${r.win.known ? '（618哥口徑）' : '（估算）'}，現在${r.inWin ? '<b style="color:#ffb74d">在轉倉窗內</b>' : r.before ? '還沒進窗' : '本月窗已過'}。`
-      + `<br>加權最新收盤 ${F(r.last.c)}（資料至 ${r.last.d}）；${gapTxt}。ATR14（近14日平均真實波幅）約 <b>${F(r.atr)} 點</b>，618哥說的轉倉震幅 2,000–2,500 點約等於 ${(2000 / r.atr).toFixed(1)}–${(2500 / r.atr).toFixed(1)} 倍 ATR，屬極端波動等級。`);
+      + `<br>加權最新收盤 ${F(r.last.c)}（資料至 ${r.last.d}${r.last.supplemented?'，盤後訊號檔補齊':''}）；${gapTxt}。ATR14（近14日平均真實波幅）約 <b>${F(r.atr)} 點</b>，618哥說的轉倉震幅 2,000–2,500 點約等於 ${(2000 / r.atr).toFixed(1)}–${(2500 / r.atr).toFixed(1)} 倍 ATR，屬極端波動等級。`);
     const judge = r.inWin
       ? `方向未定、震幅放大：不追高不追空、部位降下來，等訊號出現再動；${r.gap ? `若先往下補缺口 ${F(r.gap.bot)}–${F(r.gap.top)} 守住，比較像第二隻腳，跌破缺口下緣才轉弱警戒` : '突破窗內高低點才算方向表態'}。`
       : r.before
@@ -100,8 +105,10 @@
     if (!nav && !settings) return;
     if (!multik && !loading) { loading = true;
       const t = Math.floor(Date.now() / 600000);
-      fetch('data/multik.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
-        .then(k => { multik = k; loading = false; mount(true); });
+      Promise.all([
+        fetch('data/multik.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+        fetch('data/signals.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+      ]).then(([k, sg]) => { multik = k; signals = sg; loading = false; mount(true); });
     }
     if (!force && window.__userScrolling && window.__userScrolling()) return;
     if (window.getSelection && String(window.getSelection())) return;

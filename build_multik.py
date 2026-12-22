@@ -4,7 +4,7 @@
 K 線頁小圖資料：加權指數、富台指、摩台指、櫃買指數、美元指數、美元/台幣、自選台積電/中華電信（日 K）。
 
 來源（公開資料，抓不到就保留上次並標示，不編造）：
-  加權指數    Yahoo Finance ^TWII 日 K（延遲）
+  加權指數    Yahoo ^TWII 歷史＋證交所 OpenAPI MI_5MINS_HIST 當月官方覆寫（每日自動更新）
   美元指數    Yahoo Finance DX-Y.NYB 日 K（延遲）
   美元/台幣   Yahoo Finance TWD=X 日 K（延遲）
   櫃買指數    櫃買中心 OpenAPI tpex_index（只回當月，cache/multik_hist.json 累積歷史）
@@ -80,6 +80,23 @@ def twse_stock_day(code, months=2):
         except Exception as ex:  # noqa: BLE001
             print(f"  STOCK_DAY {code} {y}-{mo:02d} 失敗：{ex}")
         time.sleep(0.4)
+    return out
+
+
+def twse_month():
+    """證交所 OpenAPI 加權指數當月日K（官方，民國年日期）。"""
+    import requests
+    r = requests.get("https://openapi.twse.com.tw/v1/indicesReport/MI_5MINS_HIST", headers=UA, timeout=30)
+    r.raise_for_status()
+    out = []
+    for row in r.json():
+        d = str(row.get("Date", ""))
+        if not re.fullmatch(r"\d{7}", d):
+            continue
+        o,h,l,c = num(row.get("OpeningIndex")),num(row.get("HighestIndex")),num(row.get("LowestIndex")),num(row.get("ClosingIndex"))
+        if None in (o,h,l,c):
+            continue
+        out.append({"d": f"{int(d[:3])+1911}-{d[3:5]}-{d[5:]}", "o":o,"h":h,"l":l,"c":c,"v":0})
     return out
 
 
@@ -251,6 +268,17 @@ def main():
         merge(hist, "tpex", yahoo("%5ETWOII"))
     except Exception as ex:  # noqa: BLE001
         print(f"  櫃買 Yahoo 歷史失敗：{ex}")
+    # 加權：證交所官方當月覆寫 Yahoo（Yahoo 常慢一天），確保每日最新收盤
+    try:
+        tw = twse_month()
+        if tw and items.get("taiex", {}).get("bars") is not None:
+            merged = {b["d"]: b for b in items["taiex"]["bars"]}
+            for b in tw: merged[b["d"]] = b
+            bars = [merged[d] for d in sorted(merged)][-KEEP:]
+            items["taiex"] = item("taiex", "加權指數", "Yahoo ^TWII＋證交所 OpenAPI 當月官方", bars)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  加權證交所覆寫失敗，沿用 Yahoo：{ex}")
+
     try:
         bars = merge(hist, "tpex", tpex_month())
     except Exception as ex:  # noqa: BLE001
