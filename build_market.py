@@ -737,6 +737,21 @@ def otc_rs_snapshot(cache):
             return {dt.datetime.fromtimestamp(t + off, dt.timezone.utc).date().isoformat(): q["close"][i]
                     for i, t in enumerate(ts) if q["close"][i]}
         otc, tw = yahoo("006201.TWO"), yahoo("%5ETWII")
+        # Yahoo 指數/ETF 收盤常落後一天（2026-12-21 為 null），用櫃買/證交所官方最新收盤補齊
+        try:
+            rows = requests.get("https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+                                headers=UA, timeout=60).json()
+            row = next(x for x in rows if x.get("SecuritiesCompanyCode") == "006201")
+            rd = str(row["Date"]); d = f"{int(rd[:3]) + 1911}-{rd[3:5]}-{rd[5:7]}"
+            if num(row.get("Close")): otc[d] = num(row["Close"])
+        except Exception as ex:  # noqa: BLE001
+            print(f"  006201官方補值失敗：{ex}")
+        try:
+            today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+            for x in taiex(cache, today.replace(day=1), today):
+                tw[x["d"]] = x["v"]
+        except Exception as ex:  # noqa: BLE001
+            print(f"  加權官方補值失敗：{ex}")
         dates = sorted(set(otc) & set(tw))
         if len(dates) < 400:
             raise ValueError(f"對齊樣本太少 {len(dates)}")
@@ -1053,6 +1068,14 @@ def main():
             print(f"  OI 圖卡失敗：{ex}")
     else:
         print("  沒有抓到選擇權行情，沿用上次的 chain.json")
+    # 個股/族群盤後（stocks.json）：workflow 未排 build_stocks，掛在這裡每日一起更新，避免日期停滯
+    try:
+        import subprocess, sys
+        print("個股族群盤後（build_stocks）")
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_stocks.py"),
+                        "--out", a.out], check=True, timeout=600)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  build_stocks 失敗（沿用上次 stocks.json）：{ex}")
 
 
 if __name__ == "__main__":
