@@ -8,9 +8,9 @@
     const avg = cb?.avg ?? (+cfg.avg || null);
     const below = cb?.below_pct ?? (cfg.below === '' ? null : +cfg.below);
     const plan = avg == null ? null
-      : avg > 105 && (below == null || below < 40) ? ['A 積極水位', 'r', 'CB均價>105且破百<40%：市場願意給溢價、風險偏好高，鄭詩翰劇本可提高水位']
-      : avg < 100 || (below != null && below > 45) ? ['C 保守水位', 'g', 'CB均價<100或破百>45%：CB被當債券賣、風險偏好低，先保守降水位']
-      : ['B 中性水位', '', '均價已過105但破百還在40–45%（或均價100–105）：溫度中間，照原劇本、不加碼不恐慌'];
+      : avg > 105 && (below == null || below < 40) ? ['A 積極水位', 'r', 'CB均價>105且破百<40%：作者劇本說可提高水位；但2007年以來九成五的日子都符合，回測跟任意一天一樣，不能當加碼理由']
+      : avg < 100 || (below != null && below > 45) ? ['C 保守水位', 'g', 'CB均價<100或破百>45%：作者劇本說降水位；但回測這是最冷的時候，要配合加權有沒有站回87日線，不宜只因為這條砍在低點']
+      : ['B 中性水位', '', '均價已過105但破百還在40–45%（或均價100–105）：作者劇本是不加碼不恐慌；破百40%以上其實已經是歷次風暴的低溫，以上方CB預警為準'];
     // 鄭詩翰結合：43MA生命線（台指期日K）
     const bars = (S.market?.kline || []).filter(b => b.c > 0);
     let life = '43MA資料不足';
@@ -69,7 +69,7 @@
 <div class="kpi"><span>PR75（75%在這之下）</span><b class="num" style="font-size:30px">${cb.p75?.toFixed(1) ?? '–'}</b><small>作者判底核心之一</small></div>
 <div class="kpi"><span>PR90（90%在這之下）</span><b class="num" style="font-size:30px">${cb.p90?.toFixed(1) ?? '–'}</b><small>高價尾巴有多長</small></div>
 <div class="kpi"><span>低於110占比</span><b class="num" style="font-size:30px">${cb.below110_pct ?? '–'}%</b><small>作者判底核心之一</small></div>
-<div class="kpi"><span>舊價格檔數</span><b class="num" style="font-size:30px">${cb.stale30 ?? '–'}</b><small>超過30天沒成交用舊收盤</small></div>
+${cb.traded != null ? `<div class="kpi"><span>今天有成交</span><b class="num" style="font-size:30px">${cb.traded}/${cb.n}</b><small>共${n(cb.vol)}張，其餘用參考價</small></div>` : `<div class="kpi"><span>舊價格檔數</span><b class="num" style="font-size:30px">${cb.stale30 ?? '–'}</b><small>超過30天沒成交用舊收盤</small></div>`}
 </div>
 <div class="scroll"><table class="mini"><thead><tr><th>CB價格區間</th><th>檔數</th><th>占比</th><th></th></tr></thead><tbody>
 ${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td class="num">${b.pct}%</td><td>${bar(b.pct)}</td></tr>`).join('')}
@@ -77,7 +77,7 @@ ${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td c
 <ul class="cmp-why">
 <li><b>白話：</b>均價會被少數高價CB拉高（目前均價${cb.avg}但中位數只有${cb.median}，≥120的尾巴占${cb.dist[5]?.pct ?? '–'}%）。PR75=把全部CB由低到高排，75%那一檔的價格；低於110占比=有多少CB還沒被炒上去。兩個一起看，才知道是「全面回暖」還是「少數飆股拉均價」。</li>
 <li><b>作者判底參照（2022年底）：</b>低於110占比86%、PR75只有103.65。目前低於110占比${cb.below110_pct}%、PR75 ${cb.p75}——離2022年底那種全面便宜還很遠，不要把現在當歷史大底。</li>
-<li><b>固定門檻會漂移✗：</b>110/103.65是當年市場結構下的數字，CB檔數、利率、發行條件變了門檻就該重估；本站每日累積分布（txo.cbdistlog）滿1年回測，不把固定數字當永遠有效的買訊。轉換價值/溢價率需要現行轉換價（公開清單只有發行時轉換價、沒含調整），算出來不可靠，先不做、不編造。</li>
+<li><b>固定門檻會漂移✗：</b>110/103.65是當年市場結構下的數字，CB檔數、利率、發行條件變了門檻就該重估；2007年起的歷史已重建（見上方CB預警），不把固定數字當永遠有效的買訊。轉換價值/溢價率需要現行轉換價（公開清單只有發行時轉換價、沒含調整），算出來不可靠，先不做、不編造。</li>
 </ul>`;
     }
 
@@ -134,7 +134,7 @@ ${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${c
       const seenRisk = new Set();
       cb.risk180 = cb.risk180.filter(e => { const k = [e.d, e.kind, e.code].join('|'); if (seenRisk.has(k)) return false; seenRisk.add(k); return true; });
       riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180.length}件）</h3>
-<p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。價格為逐檔最近收盤（日期見表）。</p>
+<p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。當天沒成交的用櫃買參考價。</p>
 <div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>剩天</th><th>種類</th><th>代碼</th><th>名稱</th><th>最近價</th><th>賣回價</th><th>餘額億</th></tr></thead><tbody>
 ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${esc(e.kind)}</td><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td class="num">${e.price ?? '–'}${e.price_d ? '<br><small>' + e.price_d + '</small>' : ''}</td><td class="num">${e.put_price ?? '–'}</td><td class="num">${e.outstanding_yi > 0 ? e.outstanding_yi : '–'}</td></tr>`).join('')}
 </tbody></table></div>`;
@@ -144,19 +144,21 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
     const hist = (cb?.history || []).slice(-30).reverse();
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
     el.innerHTML = `<section class="sec"><h2>⑨ CB可轉債專頁（鄭詩翰CB策略）</h2>
+<div id="cbWarn"></div>
+<h3>今天的CB溫度與作者ABC劇本</h3>
 <div class="kpis">
 <div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
 <div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(1) ?? '–'}</b><small>一半CB在這之下</small></div>
 <div class="kpi"><span>破百占比</span><b class="num" style="font-size:34px">${below == null ? '–' : below + '%'}</b><small>價格&lt;100的比例</small></div>
-<div class="kpi"><span>ABC水位</span><b class="${plan?.[1] || ''}" style="font-size:28px">${plan ? plan[0] : '資料不足'}</b><small>鄭詩翰劇本（待驗證）</small></div>
+<div class="kpi"><span>ABC水位</span><b class="${plan?.[1] || ''}" style="font-size:28px">${plan ? plan[0] : '資料不足'}</b><small>鄭詩翰劇本（回測✗，僅對照）</small></div>
 </div>
-<p style="font-size:17px"><b>結合判讀：</b>${plan ? plan[2] : '無CB資料不判讀'}。距A門檻：均價${avg == null ? '–' : (avg > 105 ? '已過105' : '還差' + (105 - avg).toFixed(1))}、破百${below == null ? '–' : (below < 40 ? '已低於40%' : '還差降' + (below - 40).toFixed(1) + '個百分點到40%以下')}；距C警戒：均價跌破100或破百升破45%就轉保守。</p>
-<p><b>鄭詩翰其他條件一起看：</b>${life}。CB是風險偏好溫度、43MA是價格位置，兩個都偏多才積極；CB中性＋43MA下方＝不加碼等站回。2027勞動節倒數 ${daysMay} 天（社團主張勞動節後空手、逃命波，待驗證只當日曆）。</p>
+<p style="font-size:17px"><b>結合判讀：</b>${plan ? plan[2] : '無CB資料不判讀'}。距A門檻：均價${avg == null ? '–' : (avg > 105 ? '已過105' : '還差' + (105 - avg).toFixed(1))}、破百${below == null ? '–' : (below < 40 ? '已低於40%' : '還差降' + (below - 40).toFixed(1) + '個百分點到40%以下')}；距C警戒：均價跌破100或破百升破45%就轉保守（均價跌破100在2007年以來沒發生過）。</p>
+<p><b>鄭詩翰其他條件一起看：</b>${life}。CB是風險偏好溫度、43MA是價格位置；CB冷＋指數還在均線下方＝先等站回。2027勞動節倒數 ${daysMay} 天（社團主張勞動節後空手、逃命波，待驗證只當日曆）。</p>
 <ul class="cmp-why">
 <li><b>A積極：</b>均價&gt;105且破百&lt;40%（可提高水位）${plan?.[0].startsWith('A') ? ' ← 目前' : ''}</li>
 <li><b>B中性：</b>均價100–105或破百40–45%（照劇本）${plan?.[0].startsWith('B') ? ' ← 目前' : ''}</li>
 <li><b>C保守：</b>均價&lt;100或破百&gt;45%（降水位保命）${plan?.[0].startsWith('C') ? ' ← 目前' : ''}</li>
-<li>算法：櫃買中心轉(交)換債發行清單上櫃中 ${cb?.total ?? '—'} 檔，逐檔抓最近收盤（3個月內最後一筆）平均，覆蓋 ${cb ? cb.n + '/' + cb.total : '—'} 檔；每日盤後自動更新、非盤中即時，沒成交用舊收盤。門檻本站整理、非作者公式，歷史每日累積滿1年回測（⑦準確度同步）。不改法人燈號。</li>
+<li>算法：${esc(cb?.source || '—')}，${cb ? cb.n + '/' + cb.total : '—'} 檔每檔一票；每日盤後自動更新、非盤中即時。門檻本站整理、非作者公式，已用2007年起資料回測（見上方表格與⑦準確度）。不改法人燈號。</li>
 </ul>
 ${vixHtml}
 ${distHtml}
@@ -170,15 +172,17 @@ ${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="s
 <label>資料日期 <input id="cbDate2" type="date" value="${esc(cfg.date)}" ${inp}></label>
 <button type="submit" class="pri">儲存手動備援</button><span class="muted">自動值優先，手動只當備援。</span></div></form>
 </section>`;
+    window.CBWarn?.mount(el);
     el.querySelector('#cbForm2').onsubmit = e => { e.preventDefault();
       cfg = { avg: el.querySelector('#cbAvg2').value.trim(), below: el.querySelector('#cbBelow2').value.trim(), date: el.querySelector('#cbDate2').value };
       save('txo.cbTemp.v1', JSON.stringify(cfg)); render(el); };
   }
   P.cb = { render, tick: el => { // 長開頁面：market 每分鐘重抓，CB/43MA 資料變了就重畫（打字中不洗掉輸入）
     if (el.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName)) return;
+    window.CBWarn?.tick();
     const bars2 = (S.market?.kline || []).filter(b => b.c > 0);
     const key = [S.market?.cb?.d, S.market?.cb?.avg, S.market?.cb?.below_pct, bars2[bars2.length - 1]?.d, bars2[bars2.length - 1]?.c].join('|');
     if (key !== lastKey) { lastKey = key; render(el); }
   } };
-  X['page-cb'] = ['CB可轉債怎麼看', '<ul><li>CB均價越高＝市場越願意給溢價、風險偏好高；但均價會被高價尾巴拉高，要連PR75與低於110占比一起看。</li><li>破百占比越高＝越多CB被當債券賣、偏保守。</li><li>櫃買相對強弱四格看中小型股有沒有跟上；背離首日不是賣訊，狀態拖久才降風險。</li><li>融資清洗120天只是日曆，配合43MA/87MA站回才算數。</li><li>A/B/C水位結合鄭詩翰43MA一起看，不要單獨下單。</li></ul>'];
+  X['page-cb'] = ['CB可轉債怎麼看', '<ul><li><b>先看最上面的CB預警</b>：高檔轉弱＝指數還在高點、CB先變弱，要降風險；冷＋站回87日線才考慮分批低接；冷但在87日線下先等。</li><li>CB均價越高＝市場越願意給溢價、風險偏好高；但均價會被高價尾巴拉高，要連PR75與低於110占比一起看。</li><li>破百占比越高＝越多CB被當債券賣、偏保守。</li><li>櫃買相對強弱四格看中小型股有沒有跟上；背離首日不是賣訊，狀態拖久才降風險。</li><li>融資清洗120天只是日曆，配合43MA/87MA站回才算數。</li><li>A/B/C水位是作者劇本對照，回測沒有預測力。</li></ul>'];
 })();
