@@ -10,7 +10,8 @@
   const F = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('zh-TW');
   const isOn = () => { try { return localStorage.getItem(ONKEY) !== '0' } catch (e) { return true } };
   const KNOWN = { '2026-12': ['2026-12-23', '2026-12-30'] };
-  const fmtD = d => d.toISOString().slice(0, 10);
+  // 本地日期格式化（toISOString 是 UTC，台北時間會少一天，PR#194 事後檢查修正）
+  const fmtD = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function windowOf(now) {
     const y = now.getFullYear(), m = now.getMonth();
     const key = `${y}-${String(m + 1).padStart(2, '0')}`;
@@ -29,13 +30,14 @@
       trs.push(Math.max(b.h - b.l, Math.abs(b.h - p.c), Math.abs(b.l - p.c)));
     }
     const atr = trs.reduce((s, x) => s + x, 0) / trs.length;
-    // 最近未補向上跳空缺口（下方缺口）：low[i] > high[i-1]，之後低點未跌入缺口上緣
+    // 最近未補向上跳空缺口（下方缺口）：low[i] > high[i-1]；
+    // 之後低點跌到下緣以下才算補完，部分回補時上緣縮到回補後最低點
     let gap = null;
     for (let i = bars.length - 1; i >= Math.max(1, bars.length - 60); i--) {
       if (bars[i].l > bars[i - 1].h) {
-        const top = bars[i].l, bot = bars[i - 1].h;
-        const filled = bars.slice(i + 1).some(b => b.l <= bot);
-        if (!filled && last.c > bot) { gap = { date: bars[i].d, bot, top }; break; }
+        const bot = bars[i - 1].h;
+        const minLow = bars.slice(i + 1).reduce((s, b) => Math.min(s, b.l), Infinity);
+        if (minLow > bot && last.c > bot) { gap = { date: bars[i].d, bot, top: Math.min(bars[i].l, minLow) }; break; }
       }
     }
     const win = windowOf(new Date(todayStr + 'T12:00:00'));
