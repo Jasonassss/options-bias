@@ -556,6 +556,29 @@ function route() {
 addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
 
+
+/* 資料年齡（2026-12-22 使用者要求：每頁頂欄更新行下方顯示多久前更新，每秒跳動、過舊變色） */
+function fmtAge(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  if (sec < 60) return sec + ' 秒前';
+  if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒前';
+  if (sec < 86400) return Math.floor(sec / 3600) + ' 小時 ' + Math.floor(sec % 3600 / 60) + ' 分前';
+  return Math.floor(sec / 86400) + ' 天 ' + Math.floor(sec % 86400 / 3600) + ' 小時前';
+}
+function renderAge() {
+  const el = $('age'); if (!el || !S.chain) return;
+  const c = S.chain; let ts = NaN, label = '資料', warn = 300, bad = 900;
+  if (S.mode === 'relay' && S.relayDataAt) { ts = Date.parse(S.relayDataAt); label = '中繼資料'; warn = 300; bad = 900; }
+  else if (S.mode === 'live') { ts = c.updated ? Date.parse(c.updated) : NaN; label = '即時報價'; warn = 60; bad = 300; }
+  else if (c.data_date) { ts = Date.parse(c.data_date + 'T13:45:00+08:00'); label = '盤後資料（' + c.data_date.slice(5).replace('-', '/') + '）'; warn = 86400; bad = 4 * 86400; }
+  else if (c.updated) { ts = Date.parse(c.updated); label = '資料'; }
+  if (isNaN(ts)) { el.textContent = label + '更新時間未知'; el.style.color = 'var(--org)'; return; }
+  const sec = (Date.now() - ts) / 1000;
+  el.textContent = label + ' ' + fmtAge(sec) + '更新' + (sec > bad ? ' ⚠️太舊，請檢查連線' : sec > warn ? '（偏舊）' : '');
+  el.style.color = sec > bad ? 'var(--red)' : sec > warn ? 'var(--yel)' : 'var(--grn)';
+}
+setInterval(renderAge, 1000);
+
 function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
@@ -573,6 +596,7 @@ function renderBar() {
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
+  renderAge();
 }
 /* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
    舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，
