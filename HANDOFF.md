@@ -44,6 +44,7 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Muse 事後檢查 PR #195/#197 完成：獨立重抓期交所 2019–2026 逐月未平倉（96 檔）重跑 backtests/oi_wall.py，1,907 交易日、壓力牆 426 次守住 56.3% 對普通 55.8%、支撐牆 395 次 59.0% 對 57.3%、2024 起 46.1%/50.0% 對 51.5%/54.0%，與⑦✗條目完全一致，selftest 過。提醒模擬（node mock）：靠近/穿過各響一次、退回再靠近不重複、重新整理不重複、靜音 sound=false、關閉不響、開頁已穿過不補響、支撐側同樣成立。修圖卡文字不一致：build_market.py 圖卡判讀「準度待驗證」改回測數字＋✗結論、oicard.js 註解同步、docs/data/oi-card.svg 以 12/22 chain/market 重產。未動：oicard judge() 貼近牆±1 分計分（屬判斷邏輯、非文字，待使用者決定是否拿掉）、牆門檻、法人燈號。未驗證：真機、真實群益後端。
 - 2026-12-23 Claude 未平倉牆每日前向驗證（使用者要求持續驗證；分支 claude/oi-wall-live，Claude 自行合併，待 Muse 事後檢查）：oi_wall.py 新增 seed/live，update.yml 加一步，結果顯示在③未平倉牆卡片。規則與判定門檻已凍結，08:35 只需讀 docs/data/oiwall_live.json 的 verdict/missing，不要調門檻、不要挪 FREEZE。證據：單日抓取與月檔、網站 chain 三方一致；selftest 含防偷看未來。燈號未動、backend 不用重開。
 - 2026-12-23 Claude 未平倉牆提醒＋修 SC 牆提醒失效（使用者同意加入；分支 claude/oi-wall-alert，Claude 自行合併，待 Muse 事後檢查）：
   - 做了什麼：①新增 docs/js/oiwall.js v1（③T字報價頁最上方卡片，靠近0.3%／穿過0.1%提醒，可關提醒、可靜音）②修 bug：decision.js 三處呼叫不存在的 IntradayAlerts，條件一成立就丟錯，SC/SP撞牆、翻象限、紫線提醒從未響過，四象限卡也會整張消失；改用 Alerts.fire ③新增 backtests/oi_wall.py、oi_wall_ui_test.py ④⑦準確度「最大未平倉壓力/支撐」由待驗證改✗ ⑤oicard.js 說明文字改成回測結論、guide.js 跳過本卡。**法人燈號未動**、backend 不用重開。
