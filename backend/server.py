@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-watch-minute-relay"
+BACKEND_BUILD = "2026-12-22-fullfix-pm"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -198,6 +198,38 @@ class Backend:
         self._start_twvix_thread()
 
 
+    @staticmethod
+    def _public_status(status):
+        """公開中繼檔只留狀態摘要：diag 含主機名/IP/商品清單等本機資訊，
+        relay.json 會同步到公開網站，必須剝除（2026-12-22 修）。"""
+        s = status or {}
+        return {k: s.get(k) for k in ("state", "detail", "invalid_codes",
+                                      "subscribed", "last_quote_at") if k in s}
+
+    def _relay_watch_fallback(self):
+        """heatmap（證交所MIS）抓不到時，自選價改用群益分K最後一根合成，
+        不讓 relay watch 空著、自選停在昨日盤後價。只用今日分K，
+        昨收取日K前一根；今日無分K就不放（前端誠實標盤後日期）。"""
+        today = dt.datetime.now(TW).date().isoformat()
+        ks = self.store.kline_snapshot()
+        meta = {"s2330": ("2330", "台積電", "半導體"),
+                "s2412": ("2412", "中華電信", "通信網路")}
+        out = []
+        for key, (code, name, ind) in meta.items():
+            slot = ks.get(key) or {}
+            mins = [b for b in ((slot.get("minute") or {}).get("bars") or [])
+                    if str(b.get("d", "")).startswith(today)]
+            daily = (slot.get("daily") or {}).get("bars") or []
+            prev = [b for b in daily if str(b.get("d", ""))[:10] < today]
+            if not mins or not prev or not prev[-1].get("c"):
+                continue
+            price = mins[-1]["c"]
+            vol_lots = sum(b.get("v") or 0 for b in mins)
+            pct = round((price / prev[-1]["c"] - 1) * 100, 2)
+            out.append([code, name, "上市", ind, price, pct,
+                        int(price * vol_lots * 1000), int(vol_lots * 1000)])
+        return out
+
     def _start_relay_thread(self):
         """每 10 秒把 chain+indices+自選 watch 寫到 backend/data/relay.json（不含帳戶/持倉）。
         手機被防火牆擋連不上後端時，Muse 定期經 device 通道把這檔同步到網站 data/relay.json，
@@ -219,9 +251,19 @@ class Backend:
                                 watch = hm["watch"]
                         except Exception:  # noqa: BLE001
                             pass
+                    if not watch:
+                        try:
+                            watch = self._relay_watch_fallback()
+                        except Exception:  # noqa: BLE001
+                            watch = []
+                    chain, indices = self.chain(), self.indices()
+                    for obj in (chain, indices):
+                        if isinstance(obj, dict) and "backend_status" in obj:
+                            obj["backend_status"] = self._public_status(
+                                obj.get("backend_status"))
                     payload = {"relay_at": dt.datetime.now(TW).isoformat(timespec="seconds"),
                                "build": BACKEND_BUILD,
-                               "chain": self.chain(), "indices": self.indices(),
+                               "chain": chain, "indices": indices,
                                "watch": watch}
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     tmp = path + ".tmp"
@@ -286,26 +328,6 @@ class Backend:
                         json.dump(payload, f, ensure_ascii=False, indent=1,
                                   default=str)
                     os.replace(tmp, path)
-                    # 自選2330/2412分K另寫一檔（緊湊陣列）：中繼同步排程定期帶到網站，
-                    # 手機中繼模式也能看5/15/30/60/120/180分K，不塞進每10秒的relay.json
-                    if _time.time() - wm_at > 60:
-                        wm_at = _time.time()
-                        ks = self.store.kline_snapshot()
-                        items = {}
-                        for key in ("s2330", "s2412"):
-                            bars = ((ks.get(key) or {}).get("minute") or {}).get("bars") or []
-                            if bars:
-                                items[key] = [[b["d"], b["o"], b["h"], b["l"], b["c"], b.get("v") or 0]
-                                              for b in bars]
-                        sig = tuple((k, len(v), v[-1][0] if v else "") for k, v in sorted(items.items()))
-                        if items and sig != wm_sig:
-                            wm_sig = sig
-                            wm = {"updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
-                                  "source": "群益1分K（後端中繼同步）", "items": items}
-                            tmp2 = wm_path + ".tmp"
-                            with open(tmp2, "w", encoding="utf-8") as f:
-                                json.dump(wm, f, ensure_ascii=False, separators=(",", ":"))
-                            os.replace(tmp2, wm_path)
                 except Exception:  # noqa: BLE001
                     pass
                 _time.sleep(10)
@@ -367,7 +389,17 @@ class Backend:
                 if z > 0 and y > 0:
                     quotes[q.get("c")] = (z, (z / y - 1) * 100, v, q.get("t") or "")
         if len(quotes) < 50:
-            return {"error": f"證交所即時行情只抓到{len(quotes)}檔，退回盤後"}
+            # 樣本不足退回盤後熱力圖，但自選兩檔若有抓到仍回傳，
+            # 不讓 relay/自選因為熱力圖樣本不足一起空白。
+            partial = []
+            for c in WATCH_CODES:
+                if c in quotes and c in meta:
+                    z, pct, v, _t = quotes[c]
+                    r = meta[c]
+                    partial.append([r[0], r[1], r[2], r[3], z, round(pct, 2),
+                                    int(z * v * 1000), int(v * 1000)])
+            return {"error": f"證交所即時行情只抓到{len(quotes)}檔，退回盤後",
+                    "watch": partial}
         def row(r):
             z, pct, v, _t = quotes[r[0]]
             return [r[0], r[1], r[2], r[3], z, round(pct, 2), int(z * v * 1000), int(v * 1000)]
@@ -626,6 +658,9 @@ class Backend:
                 item["note"] = "Eurex 摩根台灣 NTR，與港交所摩台水準不同"
             elif price is None and diag.get("overseas_error") and code.startswith("OS:"):
                 item["note"] = "海外連線未就緒，顯示延遲"
+            elif price is None and key == "dxy":
+                item["note"] = ("群益海外美元指數未回即時價（訂閱已送、無報價事件），"
+                                "顯示 Yahoo 延遲日K並標日期，不假裝即時")
             items[key] = item
         items["tw_vix"] = self.tw_vix_item()
         return {"items": items, "demo": self.cfg.get("mode") == "mock",

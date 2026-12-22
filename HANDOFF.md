@@ -12,8 +12,8 @@
 6. 不要把帳密、API key 寫進 repo 或聊天。群益帳密只放在使用者電腦 backend/config.json。
 7. 指標準確度以「⑦ 準確度」頁與每日 08:35 回測為準；不準的指標要寫明為什麼不行。
 
-## 目前狀態（2026-12-20 更新，Muse）
-- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #49（鄭詩翰均線）＋BC/SC/BP/SP四象限施工（籌碼表白話判讀＋即時提醒）；紫線OP籌碼突破（自家版）施工中，見交接紀錄。
+## 目前狀態（2026-12-22 更新，Muse）
+- 正式站 https://jasonassss.github.io/options-bias/ ，main 最新 PR #182（詳情K線盤別切換日盤/夜盤/全盤，merge a94fd9c）；#181 詳情日K即時合成今日K棒。燈號邏輯未動。Claude 逐頁稽核（待接手 B）進行中，衝突以 main 最新為準。
 - 已上線：法人燈號+百分位、每日決策/市場溫度、K線（50/200、雲帶、KD、布林、通道含寬度上限試行、關鍵價位自動判斷、W底、K棒、亞當、艾略特ABC、劇本看板、量價、MACD、多週期、溫度分桶、盤整結構、月線死叉、外資未平倉檢驗）、個股分頁、富台/摩台/費半/VIX/夜盤、OP籌碼流估算、準確度頁。
 - 每日 08:35（Asia/Taipei）Muse 排程跑全指標回測+三週期判斷驗證+修正不準項；每週六 08:00 補更新週五夜盤/美股資料。
 - 群益 API 已真連上（2026-12-20 18:37 使用者電腦 health 實測）：state=subscribed、已訂閱 123 檔、login_rc=0 SK_SUCCESS、last_quote_at 18:37:23、build=2026-12-20-diag2。後端在使用者電腦 Documents\options-bias\backend\，啟動檔目前叫 run_backend_new.bat（ASCII 版），黑色視窗不要關；重開前先關掉舊後端，避免舊程序佔 8765 port 讓 health 由舊版回答（曾發生）。後端未開時網站退回盤後資料並誠實標示。盤中即時判斷（OP籌碼流、尾盤訊號）準度追蹤已開始，標 API即時，與盤後訊號分開驗證。
@@ -44,6 +44,9 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-22 Muse 全面修復（使用者同意執行風險檢查；本 PR 合併後補編號）：①index.html divergence.js 重複載入移除；②relay 停更>15分鐘前端整包不用並降級盤後標日期（停10:27不再假即時）、backend relay watch 在 heatmap 失敗時改用群益分K合成自選今日價、前端 relay watch 空時用 watch_minute 今日分K補價、無今日價明標上一交易日收盤；③relay 公開檔剝除 diag（主機名/IP等本機資訊，backend 同步新版並重開後才持續生效，repo 內 relay.json 已清）；④chain 日期一致：live 時 data_date=報價日、舊盤後日移 oi_date 明標未平倉日期；⑤美元指數 relay 無即時價明標延遲日K日期＋原因，盤別列不再宣稱美元即時；⑥build_global 夜盤日期修正（盤後列掛下一交易日、night_date=起始日，舊夜盤不再掛新日期算 gap；最新日只有夜盤列不再整包 None）、global.json tx 已重算（12/21日盤39873/夜盤39880 gap+7）、VIX 逾4天/沿用舊值標 stale 警告；⑦夜盤切換：live 標只給進行中夜盤、量只用該盤分K（自選張→股換算）、日盤歷史分K涵蓋期間日盤合成覆蓋、海外夜盤=非日盤時段不丟資料、分K以盤別起點切桶、十字線標今日即時合成；⑧本條＋#181/#182 補登。燈號邏輯未動。未驗證：真機 backend 重開後 relay watch/diag 剝除、盤中即時價、GitHub Pages 部署後手機實看。
+- 2026-12-22 Muse PR #182 詳情K線盤別切換日盤/夜盤/全盤（merge a94fd9c，feat/session-toggle）：有夜盤商品（台指期/富台/摩台/美元指數/美元台幣）詳情頁可切盤別，夜盤日K由夜盤分K獨立合成（15:00–隔日05:00一根、日期標起始日），分K/日/週/月跟著盤別。燈號未動、backend不用重開。已知問題（夜盤 live 標/量污染/日盤歷史未過濾/海外時段缺口）已在上方全面修復處理。
+- 2026-12-22 Muse PR #181 詳情日K即時合成今日K棒（merge 6bb0dae，fix/today-kbar-live）：8指數＋自選詳情日K用今日1分K聚合開高低收量＋即時價延伸，歷史日K只到昨日時圖上也有今天這根；無分K用即時價補根（開盤前不補）。燈號未動、backend不用重開。
 - 2026-12-22 Muse 檢查整合 PR #179（使用者同意執行檢查；Claude 額度已重置、本週0%）：獨立重跑 backtests/review_177_178.py 與 parity_check.mjs 數字一致（斐波去重5日 n=50 勝66% +0.64% p=0.19、去重20日 n=31 勝71% +1.19%；sweet回測守住2024起 n=21 勝62% +2.14% 低於基準+2.46%；235日期 parity 零不一致），複核結論成立、兩條維持◎複核中。
   - 回答 Claude 問題1：原 #177/#178 回測腳本未留存（當時臨時計算、未提交 repo，本地 clone 也無），無法對帳去重/觸及定義；今後回測腳本一律進 repo backtests/ 才算數。
   - 回答 Claude 問題2：屬實，txo.sweetlog/txo.vegaslog 只在 localStorage、08:35 讀不到。已修管線：新增 backtests/daily_settle.py 用 docs/data/kline_d.json 逐日重算 sweet 區間狀態與斐波雙方向狀態、結算後5/20日，寫 docs/data/verify_log.json（250筆、冪等）；GitHub Actions update.yml 每日跑，08:35 排程改讀此檔。localStorage 紀錄僅本機參考、文案已更正。

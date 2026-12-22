@@ -182,32 +182,45 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   // 日盤=台北08:45–13:45、夜盤=15:00–隔日05:00（海外商品以台灣日盤時段為界，夜盤=其餘時段）。
   const HAS_NIGHT = ['tx', 'ftse', 'msci', 'dxy', 'usdtwd'];
   const hmMins = b => (+b.d.slice(11, 13)) * 60 + (+b.d.slice(14, 16));
-  const inSess = (b, sess) => { if (!sess || sess === 'all') return true; const m = hmMins(b);
-    return sess === 'day' ? (m >= 525 && m < 825) : (m >= 900 || m < 300); };
-  const sessMins = (key, sess) => minuteOf(key).filter(b => inSess(b, sess));
-  // 夜盤日K：夜盤分K依夜盤起始日聚合（15:00起、隔日05:00止算同一根，日期標起始日）
-  function nightDaily(key) {
-    const out = []; let cur = null, k = null;
-    for (const b of sessMins(key, 'night')) {
+  const inSess = (b, sess, key) => { if (!sess || sess === 'all') return true; const m = hmMins(b);
+    if (sess === 'day') return m >= 525 && m < 825;
+    // 台指期夜盤 15:00–05:00；海外商品以台灣日盤時段為界，夜盤＝其餘時段，
+    // 不可把 05:00–08:45、13:45–15:00 的海外交易兩邊都丟掉。
+    return key === 'tx' ? (m >= 900 || m < 300) : !(m >= 525 && m < 825); };
+  const sessMins = (key, sess) => minuteOf(key).filter(b => inSess(b, sess, key));
+  const sessDaily = (key, sess) => { const out = []; let cur = null, k = null;
+    for (const b of sessMins(key, sess)) {
       const day = b.d.slice(0, 10), m = hmMins(b);
       let kd = day;
-      if (m < 300) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); kd = d.toISOString().slice(0, 10); }
+      if (sess === 'night' && m < 525) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); kd = d.toISOString().slice(0, 10); }
       if (kd !== k) { if (cur) out.push(cur); k = kd; cur = { d: kd, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
-      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; }
+      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
+    if (cur) out.push(cur); return out; };
+  // 夜盤日K：夜盤分K依夜盤起始日聚合（15:00起、隔日05:00止算同一根，日期標起始日）
+  function nightDaily(key) {
+    const out = sessDaily(key, 'night');
+    // live 標只給「正在進行的這一夜」：白天/週末看夜盤，最後一根是已收盤，
+    // 不可永遠標 live 假裝還在跳（2026-12-22 修）。
+    const last = out[out.length - 1], m = tpMins();
+    const inNight = key === 'tx' ? (m >= 900 || m < 300) : !(m >= 525 && m < 825);
+    if (last && inNight) {
+      const startDay = m < 525 ? (() => { const d = new Date(tpToday() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })() : tpToday();
+      if (last.d === startDay) last.live = true;
     }
-    if (cur) { cur.live = true; out.push(cur); }
     return out;
   }
   function todayBar(key, sess) {
     sess = sess || cfg(key).session || 'all';
     const today = tpToday();
-    let mins = minuteOf(key).filter(b => inSess(b, sess));
+    let mins = minuteOf(key).filter(b => inSess(b, sess, key));
     // 夜盤今日根：昨晚15:00到今早05:00屬昨日起始；今天15:00後屬今日。取最近一組夜盤
     if (sess === 'night') { const nd = nightDaily(key); const last = nd[nd.length - 1];
       if (last) { const q = liveQ?.items?.[key]; const price = q?.live ? q.price : null;
-        const m = tpMins(); if (price != null && (m >= 900 || m < 300)) {
+        const m = tpMins(); const inNight = key === 'tx' ? (m >= 900 || m < 300) : !(m >= 525 && m < 825);
+        if (price != null && inNight && last.live) {
           last.h = Math.max(last.h, price); last.l = Math.min(last.l, price); last.c = price;
-          if (q?.vol) last.v = Math.max(last.v || 0, q.vol); }
+          // 量只用夜盤分K加總：即時 q.vol 是全盤/當盤累計，拿來覆蓋夜盤量會污染
+        }
         return last; } return null; }
     mins = mins.filter(b => b.d.slice(0, 10) === today);
     const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key];
@@ -215,14 +228,17 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     let bar = null;
     if (mins.length) bar = { d: today, o: mins[0].o, h: Math.max(...mins.map(b => b.h)),
       l: Math.min(...mins.map(b => b.l)), c: mins[mins.length - 1].c,
-      v: mins.reduce((s, b) => s + (b.v || 0), 0), live: true };
+      // 自選分K量是張、日K量是股，換算成股才不會量比差 1000 倍
+      v: mins.reduce((s, b) => s + (b.v || 0), 0) * (isWatch(key) ? 1000 : 1), live: true };
     if (price != null && isFinite(price)) {
       const m = tpMins();
       const opened = isWatch(key) ? m >= 540 : key === 'tx' ? (m >= 525 || m < 300)
         : (key === 'taiex' || key === 'tpex' || key === 'twvix') ? m >= 535 : true;
       if (bar) { bar.h = Math.max(bar.h, price); bar.l = Math.min(bar.l, price); bar.c = price;
-        const vol = isWatch(key) ? watchLive?.[key]?.vol : q?.vol;
-        if (vol) bar.v = Math.max(bar.v, vol); }
+        // 有分K就只用分K量（盤別正確）；即時累計量只在全盤且無分K時補，
+        // 日盤模式拿全盤量、夜盤拿日盤量都是量污染（2026-12-22 修）
+        const vol = isWatch(key) ? watchLive?.[key]?.vol : (sess === 'all' ? q?.vol : null);
+        if (vol && sess === 'all') bar.v = Math.max(bar.v, vol); }
       else if (opened) bar = { d: today, o: price, h: price, l: price, c: price,
         v: (isWatch(key) ? watchLive?.[key]?.vol : q?.vol) || 0, live: true };
     }
@@ -230,7 +246,14 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   }
   const dailyOf = key => { const sess = cfg(key).session || 'all';
     if (sess === 'night' && HAS_NIGHT.includes(key)) return nightDaily(key);
-    const bars = mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
+    let bars = mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
+    if (sess === 'day' && HAS_NIGHT.includes(key)) {
+      // 日盤歷史過濾：分K涵蓋期間用日盤時段（08:45–13:45）合成覆蓋，
+      // 不可拿全盤日K冒充日盤（台指期公開日K本身即日盤、合成結果一致；
+      // 更早無分K期間保留公開日K，設定區文字有明示）。
+      const synth = sessDaily(key, 'day');
+      if (synth.length) bars = [...bars.filter(b => b.d < synth[0].d), ...synth];
+    }
     const tb = todayBar(key, sess); if (!tb) return bars;
     const last = bars[bars.length - 1];
     if (last?.d === tb.d) { // 已有今日官方/後端日K：與即時合成取聯集，不覆蓋開盤
@@ -248,7 +271,21 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (!r.ok) return; const j = await r.json(); const out = {};
       for (const [k, rows] of Object.entries(j.items || {}))
         out[k] = rows.map(a => ({ d: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0 }));
-      if (Object.keys(out).length) { const had = JSON.stringify(Object.keys(staticMinute || {}).map(k => [k, staticMinute[k].length]));
+      if (Object.keys(out).length) {
+        // relay watch 空時用今日分K最後一根補自選今日價（量張→股、漲跌對昨收）
+        const today = tpToday(), derived = {};
+        for (const [k, bars] of Object.entries(out)) {
+          const tb = bars.filter(b => b.d.slice(0, 10) === today);
+          const daily = data?.items[k]?.bars || [];
+          const prev = [...daily].reverse().find(b => b.d < today);
+          if (tb.length && prev?.c) derived[k] = { price: tb[tb.length - 1].c,
+            pct: +((tb[tb.length - 1].c / prev.c - 1) * 100).toFixed(2),
+            vol: tb.reduce((s, b) => s + (b.v || 0), 0) * 1000,
+            relay: true, relayAt: tb[tb.length - 1].d.slice(11, 16), date: today };
+        }
+        if (Object.keys(derived).length && !(watchLive && Object.values(watchLive).some(w => w.date === today && !w.relay)))
+          watchLive = { ...(watchLive || {}), ...derived };
+        const had = JSON.stringify(Object.keys(staticMinute || {}).map(k => [k, staticMinute[k].length]));
         staticMinute = out;
         const now = JSON.stringify(Object.keys(out).map(k => [k, out[k].length]));
         if (had !== now && detailKey && isWatch(detailKey) && data?.items[detailKey]) {
@@ -264,7 +301,24 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (kk !== k) { if (cur) out.push(cur); k = kk; cur = { d: kk, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
       else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
     if (cur) out.push(cur); return out; };
-  const barsForTf = (key, tf) => /^\d+$/.test(tf) ? groupMinute(sessMins(key, cfg(key).session || 'all'), tf) : groupBars(dailyOf(key), tf);
+  const groupMinuteSess = (key, tf) => { const sess = cfg(key).session || 'all';
+    if (sess === 'all') return groupMinute(sessMins(key, sess), tf);
+    // 盤別分K以盤別起點切桶（日盤08:45、夜盤15:00起算），
+    // 不用整點切桶把夜盤跨午夜切成兩段、標籤也不亂（2026-12-22 修）
+    const mins = +tf, out = []; let cur = null, k = null;
+    for (const b of sessMins(key, sess)) {
+      const m = hmMins(b);
+      const off = sess === 'day' ? m - 525 : (m - 900 + 1440) % 1440;
+      const bucket = Math.floor(off / mins) * mins;
+      const startM = sess === 'day' ? 525 + bucket : (900 + bucket) % 1440;
+      const day = b.d.slice(0, 10);
+      let kd = day;
+      if (sess === 'night' && m < 525) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); kd = d.toISOString().slice(0, 10); }
+      const kk = kd + ' ' + String(Math.floor(startM / 60)).padStart(2, '0') + ':' + String(startM % 60).padStart(2, '0');
+      if (kk !== k) { if (cur) out.push(cur); k = kk; cur = { d: kk, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
+      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
+    if (cur) out.push(cur); return out; };
+  const barsForTf = (key, tf) => /^\d+$/.test(tf) ? groupMinuteSess(key, tf) : groupBars(dailyOf(key), tf);
   const monthsOf = bars => new Set(bars.map(b => b.d.slice(0, 7))).size;
   const hasVol = bars => bars.filter(b => b.v > 0).length;
   // 每項可用性：{ok, need, have, unit, why}，逐項標需幾根目前幾根
@@ -674,7 +728,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       const v = seg[i]; if (!v) return '';
       return x.series.map(([f, col]) => v[f] == null ? '' : `<span style="color:${col}">${x.label} ${v[f].toFixed(1)}</span>`).join('　');
     }).filter(Boolean).join('　');
-    return `<b>${b.d}</b>　開 ${fmt(b.o, st.dec)}　高 ${fmt(b.h, st.dec)}　低 ${fmt(b.l, st.dec)}　收 <b class="${cls}">${fmt(b.c, st.dec)}（${chg >= 0 ? '+' : ''}${fmt(chg, st.dec)}／${pctv >= 0 ? '+' : ''}${pctv.toFixed(2)}%）</b>`
+    return `<b>${b.d}${b.live ? '（今日即時合成・未收盤）' : ''}</b>　開 ${fmt(b.o, st.dec)}　高 ${fmt(b.h, st.dec)}　低 ${fmt(b.l, st.dec)}　收 <b class="${cls}">${fmt(b.c, st.dec)}（${chg >= 0 ? '+' : ''}${fmt(chg, st.dec)}／${pctv >= 0 ? '+' : ''}${pctv.toFixed(2)}%）</b>`
       + (b.v ? `　量 ${fmt(b.v, 0)}` : '')
       + (lineTxt ? `<br>${lineTxt}` : '') + (subTxt ? `<br>${subTxt}` : '');
   }
@@ -876,7 +930,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
-${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：只顯示08:45–13:45的K棒':'全盤：日盤+夜盤合併'}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
+${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：分K涵蓋期間只用08:45–13:45合成、更早為公開日K（台指期公開日K本身即日盤）':'全盤：日盤+夜盤合併'}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
@@ -912,7 +966,7 @@ ${groups}
   }
   const sessionNote = () => {
     const tx = sessionOf('tx'), tw = sessionOf('taiex');
-    return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・富台/摩台/美元海外即時跳動中。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
+    return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・富台/摩台/美元台幣海外即時跳動中${liveOf('dxy') ? '' : '・美元指數目前無即時價，顯示延遲日K並標日期'}。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
   };
   // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
   const liveOf = key => { const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key]; return q?.live ? q : null; };
@@ -921,12 +975,14 @@ ${groups}
       const w = watchLive?.[key];
       if (w?.relay && sess.open) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${w.relayAt || ''}（延遲約${w.relayDelayMin || '?'}分鐘）</span>`;
       if (w && sess.open) return `<span class="r" style="font-weight:800">● 證交所即時 ${watchLiveAt ? new Date(watchLiveAt).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : ''}</span>`;
-      if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
-      return `<span style="color:#f5c518;font-weight:800">○ 即時價載入中（後端連上自動切即時）</span>`;
+      if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${data?.items[key]?.date ? '・日K ' + data.items[key].date : ''}</span>`;
+      return `<span style="color:#f5c518;font-weight:800">○ 今日即時價未取得，顯示 ${data?.items[key]?.date || '上一交易日'} 收盤（不是今日價）</span>`;
     }
     const q = liveOf(key);
-    if (!q) return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲</span>`
-      : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}</span>`;
+    if (!q) { const dd = data?.items[key]?.date;
+      const staleRelay = window.__relayStaleAt ? `・中繼停在 ${window.__relayStaleAt} 已過期不用` : '';
+      return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${dd ? '・日K ' + dd + ' 收盤' : ''}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
+        : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? '・日K ' + dd : ''}${staleRelay}</span>`; }
     if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
     const qtime = q.updated ? new Date(q.updated).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : '';
@@ -949,17 +1005,18 @@ ${groups}
     return `量 ${lots} 張${ratio != null ? `・量比 ${ratio.toFixed(2)} 倍（vs前${prior.length}日均量${w && sessionOf(key).open ? '，盤中累積量、收盤才定版' : ''}）` : '・量比累積中'}`;
   };
   const priceHtml = (key, it) => { const dec = decOf(key);
-    if (isWatch(key) && watchLive?.[key] && sessionOf(key).open) {
+    if (isWatch(key) && watchLive?.[key] && (sessionOf(key).open || watchLive[key].date === tpToday())) {
       const w = watchLive[key], cls = w.pct >= 0 ? 'r' : 'g';
       const chg = it.last != null && w.pct != null ? +(w.price - w.price / (1 + w.pct / 100)).toFixed(1) : null;
       return { cls, html: fmt(w.price, dec) + (w.pct == null ? '' : ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${w.pct >= 0 ? '+' : ''}${w.pct}%）</span>`) };
     }
     const q = liveOf(key);
     const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
+    const dateTag = !q && it.date && it.date !== tpToday() ? ` <small style="font-size:12px;color:#c9b8b8">${it.date.slice(5).replace('-', '/')}收</small>` : '';
     if (q && pct == null && it.last) { chg = +(q.price - it.last).toFixed(2); pct = +((q.price / it.last - 1) * 100).toFixed(2); }
     const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
     return { cls, html: fmt(last, dec) + (pct == null ? '' :
-      ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${pct >= 0 ? '+' : ''}${pct}%）</span>`) }; };
+      ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${pct >= 0 ? '+' : ''}${pct}%）</span>`) + dateTag }; };
 
   function card(key, it) {
     const p = priceHtml(key, it);
@@ -983,6 +1040,7 @@ ${groups}
       + taBar(key)
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
       + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
+      + ((cfg(key).session === 'night' && !nightDaily(key).length) ? '<p class="multik-sub">夜盤K需後端群益分K合成，目前分K未載入（後端未連上或中繼未同步），所以夜盤圖暫無K棒；切回全盤/日盤可看公開日K，不拿日盤冒充夜盤。</p>' : '')
       + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
   function openDetail(key, scroll = true) {
@@ -1279,6 +1337,14 @@ ${groups}
       // 後端連不上（防火牆擋）：改讀 core.js 抓到的中繼快照，標中繼+延遲，不假裝即時
       const relay = window.__relay;
       if (!relay?.indices?.items) return;
+      // 中繼停更（例如停在 10:27）不可繼續當即時/中繼價顯示：超過15分鐘
+      // 整包不用，退回日K並標日期（2026-12-22 修 relay 停更假即時）
+      if (!(Date.now() - Date.parse(relay.at) <= 15 * 60 * 1000)) {
+        window.__relayStaleAt = (relay.at || '').slice(11, 19);
+        if (liveQ?.relay) liveQ = null;
+        if (watchLive && Object.values(watchLive).some(w => w.relay)) watchLive = null;
+      } else {
+      window.__relayStaleAt = null;
       const delayMin = Math.max(1, Math.round((Date.now() - Date.parse(relay.at)) / 60000));
       const items = {};
       for (const [k, v] of Object.entries(relay.indices.items)) items[k] = { ...v, relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin };
@@ -1289,8 +1355,9 @@ ${groups}
           if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7], relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin }; }
         if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.parse(relay.at); }
       }
+      }
     }
-    if (detailKey && isWatch(detailKey)) loadStaticMinute();
+    loadStaticMinute(); // 自選今日價也要（不只詳情頁），5分鐘節流
     if (kPollN % 10 === 0) pollWatch(api);
     if (kPollN++ % 15 === 0) pollKlines(api);
     const sessEl = document.getElementById('multik-session');

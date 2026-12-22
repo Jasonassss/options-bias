@@ -78,13 +78,16 @@ def tx_sessions(cache="cache"):
                 "chg": num(row[H["漲跌價"]]), "mo": mo}
     if not rows:
         return None
-    date = max(rows)
-    day = [v for (s, _), v in rows[date].items() if s == "一般"]
-    if not day:
+    # 日盤日期＝有「一般」列的最新日（最新日可能只有夜盤列，
+    # 例如清晨已下載到隔日盤後列、當日日盤還沒開，不可因此整包回 None）。
+    day_dates = [d for d in sorted(rows)
+                 if any(s == "一般" for (s, _) in rows[d])]
+    if not day_dates:
         return None
+    date = day_dates[-1]
+    day = [v for (s, _), v in rows[date].items() if s == "一般"]
     near = max(day, key=lambda x: x["v"])
-    night = rows[date].get(("盤後", near["mo"]))
-    prev_dates = [d for d in sorted(rows) if d < date]
+    prev_dates = [d for d in day_dates if d < date]
     prev_close = None
     if prev_dates:
         pd_ = [v for (s, _), v in rows[prev_dates[-1]].items() if s == "一般"]
@@ -92,10 +95,21 @@ def tx_sessions(cache="cache"):
             prev_close = max(pd_, key=lambda x: x["v"])["c"]
     out = {"date": date, "contract": near["mo"], "day": near, "prev_close": prev_close,
            "source": "期交所每日行情（盤後）"}
-    if night:
-        out["night"] = night
-        out["gap"] = round(night["c"] - near["c"], 0)
-        out["gap_pct"] = round((night["c"] / near["c"] - 1) * 100, 2)
+    # 夜盤對應（2026-12-22 修）：每日行情「盤後」列掛在下一交易日日期下，
+    # 內容是前一交易日 15:00 起的夜盤。舊版拿 rows[date] 盤後當 date 夜盤，
+    # 等於把舊夜盤掛新日期、gap 跟錯的日盤比。正確：找 date 之後第一個
+    # 交易日的盤後列，night_date 標 date（夜盤起始日）。
+    for nd in sorted(rows):
+        if nd <= date:
+            continue
+        night = rows[nd].get(("盤後", near["mo"]))
+        if night:
+            out["night"] = night
+            out["night_date"] = date
+            out["night_source"] = "期交所每日行情（盤後列，夜盤起始日標示）"
+            out["gap"] = round(night["c"] - near["c"], 0)
+            out["gap_pct"] = round((night["c"] / near["c"] - 1) * 100, 2)
+        break
     # 每日行情的「盤後」列是前一晚夜盤（週五那列是週四夜盤）；
     # 週五夜盤要等下一交易日的列才出現，但每筆成交（5 分 K）週六就有了。
     # 若 5 分 K 最新夜盤段的開盤日 >= 日盤日期，代表是日盤之後的夜盤，用它覆蓋。
@@ -110,7 +124,7 @@ def tx_sessions(cache="cache"):
                 sessions.setdefault(start.isoformat(), []).append(b)
         if sessions:
             start = max(sessions)
-            if start >= date:
+            if start == date:
                 bars = sorted(sessions[start])
                 nc = bars[-1][4]
                 out["night"] = {"o": bars[0][1], "h": max(b[2] for b in bars),
@@ -406,11 +420,16 @@ def main():
     futures.append({"key": "sox_fut", "label": "費半期貨", "market": "美國", "price": None,
                     "note": "資料暫缺（公開延遲行情未提供費半期貨，先看費半指數）"})
 
+    tx_new = tx_sessions(a.cache)
+    # 舊資料不可掛新 updated 時間假裝新鮮：沿用舊值時標 stale 與原日期，
+    # 前端顯示「資料停在 X」警告（2026-12-22 修 global 舊夜盤/VIX 新日期）。
+    def _stale(v):
+        return {**v, "stale": True} if isinstance(v, dict) else v
     obj = {
         "updated": now.isoformat(timespec="seconds"),
-        "tx": tx_sessions(a.cache) or old.get("tx"),
-        "tw_vix": tw_sig if tw_sig.get("ok") else old.get("tw_vix", tw_sig),
-        "us_vix": us_sig if us_sig.get("ok") else old.get("us_vix", us_sig),
+        "tx": tx_new or _stale(old.get("tx")),
+        "tw_vix": tw_sig if tw_sig.get("ok") else _stale(old.get("tw_vix", tw_sig)),
+        "us_vix": us_sig if us_sig.get("ok") else _stale(old.get("us_vix", us_sig)),
         "vx_fut": {**(vx or {}), "signal": vx_sig,
                    "source": "TradingView 延遲行情 CBOE:VX1!（美國 VIX 期貨近月）"} if vx else old.get("vx_fut"),
         "ftse_tw": {**(ftse or {}), "source": "TradingView 延遲行情 SGX:TWN1!（新加坡富時台灣指數期貨）"} if ftse else old.get("ftse_tw"),

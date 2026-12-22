@@ -1,6 +1,6 @@
 /* ⑥ 個股：族群熱力圖、今日漲什麼族群、個股排行、強勢股（盤後資料 data/stocks.json） */
 const Stocks = (() => {
-  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set(), txDaily = null, txLoading = false, loadedAt = 0, liveErr = false, nextPollAt = 0;
+  let D = null, loading = false, selSector = null, rankKind = 'gainers', liveAt = null, polling = false, liveWatch = new Set(), relayWatchAt = null, txDaily = null, txLoading = false, loadedAt = 0, liveErr = false, nextPollAt = 0;
   const RANKN = { gainers: '漲幅榜', losers: '跌幅榜', value: '成交金額榜', volume: '成交量榜' };
   // 假歷史去重：相鄰兩天重疊代碼的收盤/漲跌/量/金額全部一模一樣＝同一份資料被標了兩個日期
   // （2026-12-18 與 12-21 四檔相同），只保留第一天，量比/三重底/E型不把假日當真樣本。
@@ -41,6 +41,18 @@ const Stocks = (() => {
   // 熱力圖即時：後端 /api/heatmap（證交所MIS樣本）每20秒更新；抓不到/資料過舊標即時中斷，不冒充即時。
   // 同源後端（apiBase='' 但已證實 /api 可用）也要能即時，舊版只認有設定網址。
   async function pollLive() {
+    // 中繼模式：後端直連被擋時用 relay watch 補自選今日價（15分鐘內才用，
+    // 停更就不用、顯示盤後並標日期，不拿舊中繼價冒充今日）
+    const relay = window.__relay;
+    if (relay?.watch?.length && D && !D.err && Date.now() - Date.parse(relay.at) <= 15 * 60 * 1000
+        && relayWatchAt !== relay.at) {
+      relayWatchAt = relay.at;
+      const merged = new Map((D.watch || []).map(r => [r[0], r]));
+      liveWatch = new Set();
+      relay.watch.forEach(r => { merged.set(r[0], r); liveWatch.add(r[0]); });
+      D = { ...D, watch: [...merged.values()] };
+      if (S.route === 'stocks') renderAll(true);
+    }
     if (polling || Date.now() < nextPollAt || !(apiBase() || S.beOk)) return;
     polling = true; nextPollAt = Date.now() + 20000;
     try {
@@ -247,8 +259,11 @@ const Stocks = (() => {
     }
     const rows = SELF_WATCH.map(cfg => {
       const r = watch[cfg.code];
-      const isLive = liveFresh() && liveWatch.has(cfg.code);
-      const src = isLive ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）` : D.live ? `最後即時 ${liveAt ? liveAt.slice(11, 19) : ''}（已中斷、非即時）` : `盤後 ${esc(D.date)}（證交所公開資料）`;
+      const relayFresh = relayWatchAt && Date.now() - Date.parse(relayWatchAt) <= 15 * 60 * 1000;
+      const isLive = (liveFresh() || relayFresh) && liveWatch.has(cfg.code);
+      const src = liveFresh() && liveWatch.has(cfg.code) ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）`
+        : relayFresh && liveWatch.has(cfg.code) ? `中繼資料 ${relayWatchAt.slice(11, 19)}（今日價、延遲約數分鐘）`
+        : D.live ? `最後即時 ${liveAt ? liveAt.slice(11, 19) : ''}（已中斷、非即時）` : `盤後 ${esc(D.date)}（證交所公開資料${D.date !== new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date()) ? '、不是今日價' : ''}）`;
       if (!r) return `<div class="sig"><div><b>${cfg.name} ${cfg.code}</b><span class="bd">資料累積中</span></div>
 <p>目前抓不到這檔價格（盤後清單與即時樣本都沒有），等每日盤後資料更新或後端連上後自動出現，不編造。</p></div>`;
       // 量比：今日量 vs watch_hist 前20日均量（不含今日）；歷史不足5日標累積中、不編造。

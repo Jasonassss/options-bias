@@ -299,7 +299,16 @@ function loop() {
           try { const c = await probeBackendChain(); S.beOk = true;
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; loadMarket(); }
           } catch (e) {
-            try { S.chain = await fetchRelay(); relayOk() } catch (e2) { pipeFail('中繼資料', e2) }
+            try { S.chain = await fetchRelay(); relayOk() } catch (e2) {
+              pipeFail('中繼資料', e2);
+              // 中繼停更超過15分鐘：不可一直顯示停在舊時刻的「中繼價」，
+              // 降級盤後並標日期，等中繼恢復再自動切回（2026-12-22 修停10:27）
+              if (Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000) {
+                window.__relayStaleAt = (S.relayDataAt || '').slice(11, 19);
+                try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); S.src = 'eod'; S.mode = backendWanted() ? 'err' : 'eod'; S.eodAt = Date.now(); }
+                catch (e3) { S.mode = 'err'; }
+              }
+            }
           }
         }
       }
@@ -568,7 +577,7 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
-  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
@@ -580,6 +589,7 @@ function renderBar() {
     + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
+    + (c.oi_date && c.oi_date !== c.data_date ? `・未平倉 ${c.oi_date} 盤後` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
 }
 /* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
