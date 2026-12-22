@@ -3,7 +3,7 @@
 // 待驗證、不進法人燈號、不是買賣訊號；只讀 data/market.json，backend 不用重開。
 (() => {
   const KEY = 'txo.hushifib', LOOK = 120, DROP = 0.10, RISE = 0.05, PULL = 0.382;
-  let rows = null, loading = false;
+  let rows = null, loading = false, fetchedAt = 0;
   const F = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('zh-TW');
   const md = d => d.slice(5).replace('-', '/');
   const cfg = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {} } catch (e) { return {} } };
@@ -35,7 +35,7 @@
 
   function buildCard(card) {
     card.innerHTML = `<h2>第一波菲波擴展（加密胡適畫法・待驗證・不進燈號）</h2>`
-      + `<div class="hf-row"><b>怎麼用：</b>大跌止跌的低點當 0，第一波反彈高點當 1。等指數拉回到一半左右站穩，再往上抓 1.272 和 1.5 當目標；跌破 0 就作廢。跟 Abby 斐波不同：那張抓近 20 日波段的回檔，這張抓大跌後的反彈目標。看約 1–6 個月。</div>`
+      + `<div class="hf-row"><b>怎麼用：</b>大跌止跌的低點當 0，第一波反彈高點當 1。等指數拉回到一半左右站穩，再往上抓 1.272 和 1.5 當目標；跌破 0 就作廢。跟 Abby 斐波不同：那張抓近 20 日波段的回檔，這張抓大跌後的反彈目標。這張只看日線（近 120 個交易日自動找錨點，不隨分K／週／月切換），看約 1–6 個月。</div>`
       + `<div class="hf-row" data-hf-now>資料載入中…</div><table><tbody data-hf-lv></tbody></table>`
       + `<div class="hf-row">自己填：<input type="text" inputmode="decimal" data-hf-lo placeholder="0＝低點" aria-label="止跌低點"><input type="text" inputmode="decimal" data-hf-hi placeholder="1＝第一波高點" aria-label="第一波高點"><button type="button" data-hf-save>套用</button><button type="button" data-hf-clear>回自動</button></div>`
       + `<div class="hf-row"><b>準不準：</b>加權 2007–2026 收盤回測，跌一成以上、反彈 5% 以上才算。拉回後 120 個交易日內，先到 1.272 的有 <b>51%</b>（平常 43%，35 次），先到 1.5 的有 <b>47%</b>（平常 35%，34 次）；有先突破下降趨勢線的是 64%、55%，但只有 11 次。<b>比平常好一點，次數太少還不能確定。</b></div>`
@@ -60,7 +60,7 @@
     const st = now < lo ? '已跌破 0，這組作廢' : r <= 0 ? '已高過第一波高點' : r < PULL ? '還沒拉回到觀察區' : r <= 0.618 ? '在 0.382–0.618 拉回觀察區' : '拉回超過 0.618，偏深';
     setHtml(card.querySelector('[data-hf-now]'), `<b>${md(rows[i].d)} 收 ${F(now)}：${st}</b>${r > 0 && r <= 1 ? `（第一波漲幅吐回 ${Math.round(r * 100)}%）` : ''}。${head}${tail}。盤中高低點可能跟收盤不同，要照盤中價畫請用下面自己填。`);
     const at = k => lo + k * (hi - lo), dist = v => { const p = (v / now - 1) * 100; return `${p >= 0 ? '+' : ''}${p.toFixed(1)}%`; };
-    setHtml(card.querySelector('[data-hf-lv]'), [[1.5, '目標二（作者 2008 年例子的高點）'], [1.272, '目標一'], [1, '第一波高點，站上才算續漲'], [0.618, '拉回觀察區上緣'], [0.5, '拉回一半'], [0.382, '拉回觀察區下緣'], [0, '失效價：收盤跌破就作廢']]
+    setHtml(card.querySelector('[data-hf-lv]'), [[1.5, '目標二（作者 2008 年例子的高點）'], [1.272, '目標一'], [1, '第一波高點，站上才算續漲'], [0.618, '拉回 0.382 的位置（觀察區上緣）'], [0.5, '拉回一半'], [0.382, '拉回 0.618 的位置（觀察區下緣）'], [0, '失效價：收盤跌破就作廢']]
       .map(([k, t]) => `<tr><td>${k}　${t}</td><td>${F(at(k))}<br><small>${dist(at(k))}</small></td></tr>`).join(''));
   }
   function mount(force) {
@@ -69,9 +69,9 @@
     if (route !== 'kline' || (detail && !detail.hidden && detail.innerHTML)) { card?.remove(); return; }
     const nav = document.getElementById('multik-nav'), settings = document.getElementById('k-settings');
     if (!nav && !settings) return;
-    if (!rows && !loading) { loading = true;
+    if ((!rows || Date.now() - fetchedAt > 3600000) && !loading) { loading = true; fetchedAt = Date.now();
       fetch('data/market.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' }).then(r => r.json())
-        .then(m => { rows = (m.taiex || []).filter(x => x.v); mount(true); }).catch(() => { setTimeout(() => { loading = false; }, 30000); }); }
+        .then(m => { rows = (m.taiex || []).filter(x => x.v); loading = false; mount(true); }).catch(() => { setTimeout(() => { loading = false; }, 30000); }); }
     if (!force && window.__userScrolling && window.__userScrolling()) return;
     if (window.getSelection && String(window.getSelection())) return;
     if (!card) { card = document.createElement('section'); card.id = 'hushifib-ind'; card.className = 'sec hf-card'; buildCard(card);
