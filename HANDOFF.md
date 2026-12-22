@@ -44,6 +44,7 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 推播加「接下來怎麼看」（使用者要求每則都要能幫助判斷後續；分支 claude/push-outlook，Claude 自行合併，待 Muse 事後檢查）：新增 push/push.py（Claude 雲端排程用，morning/intra/evening 三種訊息，直接讀 main 上這支檔案執行，**改壞會影響使用者手機推播，改前請先三種都跑一次**）、backtests/outlook.py。內含美股 P/C 極端預警（使用者明確要求）。判讀數字凍結，不要憑感覺改。網站與燈號未動、backend 不用重開。
 - 2026-12-23 Claude 盤中提醒改成不用 Telegram（使用者 03:45 指示「不要用tg推播」「windows也先不用跳」；分支 claude/wall-push-no-tg，Claude 自行合併）：wall_push 只顯示在網頁，Windows 通知也預設關（config wall_push_windows:true 才跳）（新端點 /api/wall-push，③未平倉牆卡片顯示即時看板與提醒），build=2026-12-23-wall-push-local。**部署只需 wall_push.py、server.py 兩檔**，不要部署 PR #198 的版本（會發 Telegram）。Telegram 仍只做後端控制。燈號未動。
 - 2026-12-23 Claude GEX 回測（使用者要求；分支 claude/gex-backtest，Claude 自行合併，待 Muse 事後檢查）：新增 backtests/gex.py、⑦準確度 2 條（淨GEX為負＝波動放大△、GEX集中價位當撐壓✗）。燈號未動。wall_push.py 只改說明文字。
 - 2026-12-23 Claude 盤中即時推播到 Telegram（使用者要求「盤中有更新都要即時跳」；分支 claude/wall-live-push，Claude 自行合併，待 Muse 事後檢查與部署）：
