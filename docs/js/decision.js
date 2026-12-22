@@ -456,7 +456,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
       bcspLog({ key:`bcsp-${day}-${hm}-${q.key}`, date:day, time:hm, type:'flip',
                 from:bcspPrev.key, to:q.key, strength:q.strength, px,
                 sc_walls:walls.SC, sp_walls:walls.SP, text });
-      if (on && !d.demo) IntradayAlerts.fire(`bcsp-flip-${day}-${q.key}-${hm.slice(0,2)}`, text, q.key==='bull');
+      if (on && !d.demo) Alerts.fire(`bcsp-flip-${day}-${q.key}-${hm.slice(0,2)}`, text, q.key==='bull');
     }
     if ((d.classified_contracts||0) >= 200) { bcspPrev = { day, key:q.key }; sv('txo.bcspPrev.v1', bcspPrev); }
     const wallHtml = (rows, kind, color) => rows?.length ? rows.map((w,i)=>{
@@ -464,7 +464,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
       const near = dist != null && Math.abs(dist) <= px*0.003;
       const broken = dist != null && ((kind==='SC' && dist < 0) || (kind==='SP' && dist > 0));
       if (near && on && !d.demo && (d.classified_contracts||0) >= 200)
-        IntradayAlerts.fire(`bcsp-wall-${day}-${kind}${w.strike}-${hm.slice(0,2)}`,
+        Alerts.fire(`bcsp-wall-${day}-${kind}${w.strike}-${hm.slice(0,2)}`,
           `🧱 現價 ${n(px)} 接近 ${n(w.strike)}${kind} ${kind==='SC'?'壓力':'支撐'}牆（賣方 ${n(w.contracts)} 口），小心被擋`, kind==='SP');
       return `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;${near?'background:rgba(255,176,32,.18);outline:1px solid #ffb020':''}">
 <span>${i===0?'👑':''} <b style="color:${color};font-size:19px">${n(w.strike)}${kind}</b> 賣方累積 <b class="num">${n(w.contracts)} 口</b>／${wan(w.premium)}元</span>
@@ -545,7 +545,7 @@ ${histHtml}${toggle}
       breakUp: ['突破上門檻・偏多觀察', '#ff4d4f', `紫線站上上門檻，趨勢盤才考慮順勢做多；目標看紫值 1000（還差 ${n(Math.max(0, 1000 - P.cur))} 紫點）、2000（還差 ${n(Math.max(0, 2000 - P.cur))} 紫點），跌回門檻內就失效`],
       breakDown: ['跌破下門檻・偏空觀察', '#35d07f', `紫線跌破下門檻，趨勢盤才考慮順勢做空；目標看紫值 −1000（還差 ${n(Math.max(0, P.cur + 1000))} 紫點）、−2000（還差 ${n(Math.max(0, P.cur + 2000))} 紫點），站回門檻內就失效`],
       fuzzy: ['模糊地帶・不動作', '#f5c518', `紫線在上下門檻之間，距上門檻 ${n(P.upper - P.cur)} 紫點、距下門檻 ${n(P.cur - P.lower)} 紫點；等突破再說，門檻內不猜方向`] }[P.state];
-    // 訊號紀錄＋即時提醒（突破/跌破/到±1000/±2000/背離；同條件30分鐘不重複，IntradayAlerts.fire 把關）
+    // 訊號紀錄＋即時提醒（突破/跌破/到±1000/±2000/背離；同條件30分鐘不重複，Alerts.fire 把關）
     const day = d.day || todayISO(), hm = P.pts[P.pts.length - 1].t;
     const events = [];
     if (P.ready && purplePrev && purplePrev.day === day) {
@@ -560,7 +560,7 @@ ${histHtml}${toggle}
       const key = `purple-${day}-${type}-${hm.slice(0, 2)}`;
       purpleLog({ key, date: day, time: hm, type, text, px, purple: Math.round(P.cur),
                   upper: Math.round(P.upper), lower: Math.round(P.lower), state: P.state });
-      if (!d.demo) IntradayAlerts.fire(key, text, up);
+      if (!d.demo) Alerts.fire(key, text, up);
     }
     purplePrev = { day, state: P.state, cur: P.cur };
     const W = 640, Hh = 150, vs = P.pts.map(x => x.v);
