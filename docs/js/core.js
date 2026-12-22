@@ -574,16 +574,44 @@ function route() {
     document.querySelector('#nav button.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
 }
 addEventListener('hashchange', route);
-// 重新整理（含自動更新重載）後回到原本捲動位置；換頁照舊從頂端開始
+// 重新整理（含自動更新重載）後回到原本區塊；換頁照舊從頂端開始。
+// 錨點還原（2026-12-23）：舊版只存絕對捲動位置 y，但②K線等頁內容非同步
+// 長高（清單/詳情/Abby/sweet 卡晚注入），同一 y 在高度不同時對到不同區塊，
+// 使用者看到「重新整理後畫面變了」。改存「畫面頂端是哪個區塊＋區塊內偏移」，
+// 重載後等內容長高再對準同一區塊；找不到錨點才退回絕對位置。燈號未動。
 {
   const KEY = 'txo.reloadScroll', box = () => $(S.route === 'tquote' ? 'tqscroll' : 'view');
-  addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, JSON.stringify({ r: S.route, y: box().scrollTop, at: Date.now() })) } catch (e) {} });
+  const cands = b => [...b.querySelectorAll('#pg > *, section, .hero, [data-collapse-key]')]
+    .filter(el => el.offsetHeight > 40 && el.getClientRects().length);
+  const keyOf = el => el.id ? 'id:' + el.id
+    : el.dataset?.collapseKey ? 'ck:' + el.dataset.collapseKey
+    : 'h:' + (el.querySelector('h1,h2,h3,b')?.textContent || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+  const anchorOf = b => {
+    const top = b.getBoundingClientRect().top;
+    let best = null, below = null;
+    for (const el of cands(b)) {
+      const r = el.getBoundingClientRect();
+      if (r.top <= top + 2 && r.bottom > top + 2) { if (!best || r.height < best.r.height) best = { el, r }; }
+      else if (r.top > top + 2 && (!below || r.top < below.r.top)) below = { el, r };
+    }
+    const hit = best || below;
+    return hit ? { ak: keyOf(hit.el), off: Math.max(0, Math.round(top - hit.r.top)) } : {};
+  };
+  const findAnchor = (b, ak) => cands(b).find(el => keyOf(el) === ak) || null;
+  addEventListener('pagehide', () => { try { const b = box(); sessionStorage.setItem(KEY, JSON.stringify({ r: S.route, y: b.scrollTop, ...anchorOf(b), at: Date.now() })) } catch (e) {} });
   let sv = null; try { sv = JSON.parse(sessionStorage.getItem(KEY)); sessionStorage.removeItem(KEY) } catch (e) {}
   if (sv && sv.y > 0 && Date.now() - sv.at < 60000 && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
     let stop = false; const off = () => { stop = true };
     ['wheel', 'touchstart', 'pointerdown', 'keydown', 'hashchange'].forEach(t => addEventListener(t, off, { once: true, passive: true, capture: true }));
-    // 內容非同步長高：分次還原，到位後高度再變也補一次；使用者一動就停
-    [300, 700, 1200, 2000, 3000, 4500, 6500].forEach(t => setTimeout(() => { if (!stop && S.route === sv.r && Math.abs(box().scrollTop - sv.y) > 2) box().scrollTop = sv.y }, t));
+    // 內容非同步長高：分次對準同一錨點區塊，高度再變也補；使用者一動就停
+    [300, 700, 1200, 2000, 3000, 4500, 6500].forEach((t, i, arr) => setTimeout(() => {
+      if (stop || S.route !== sv.r) return;
+      const b = box(), el = sv.ak && findAnchor(b, sv.ak);
+      if (el) {
+        const target = b.scrollTop + (el.getBoundingClientRect().top - b.getBoundingClientRect().top) + (sv.off || 0);
+        if (Math.abs(b.scrollTop - target) > 2) b.scrollTop = target;
+      } else if (i === arr.length - 1 && Math.abs(b.scrollTop - sv.y) > 2) b.scrollTop = sv.y;
+    }, t));
   }
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
