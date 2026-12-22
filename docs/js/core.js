@@ -230,7 +230,10 @@ async function probeBackendChain() {
 // 中繼資料：手機被防火牆擋連不上後端時，Muse 每約2分鐘把後端快照同步到網站 data/relay.json。
 // 只在 relay_at 夠新（<15分鐘）才用，誠實標更新時間與延遲，不假裝即時、不顯示示範舊值。
 async function fetchRelay() {
-  const r = await getJSON('data/relay.json?t=' + Date.now(), 8000);
+  // 改讀 raw 原始檔繞過 GitHub Pages 部署延遲（部署跟不上每2.5分鐘commit，正式站曾落後14分鐘+）；失敗退回網站 data/
+  let r;
+  try { r = await getJSON('https://raw.githubusercontent.com/Jasonassss/options-bias/main/docs/data/relay.json?t=' + Date.now(), 8000); }
+  catch (e) { r = await getJSON('data/relay.json?t=' + Date.now(), 8000); }
   const at = r?.relay_at ? Date.parse(r.relay_at) : NaN;
   if (!r?.chain?.rows?.length || isNaN(at) || Date.now() - at > 15 * 60 * 1000) throw new Error('中繼資料過舊或缺失');
   window.__relay = { indices: r.indices || null, watch: r.watch || [], at: r.relay_at };
