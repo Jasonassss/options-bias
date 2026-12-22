@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""盤中即時提醒（網頁；不用 Telegram，Windows 通知預設關）：壓力牆／支撐牆／GEX／SC-SP 賣方牆（2026-12-23 使用者要求）。
+"""盤中即時提醒（Telegram＋網頁；Windows 通知預設關）：壓力牆／支撐牆／GEX／SC-SP 賣方牆（2026-12-23 使用者要求）。
 
 兩種訊息：
 1. 即時看板：網頁上每分鐘更新，不響。
@@ -9,7 +9,8 @@
 未平倉一天只公布一次，盤中牆位不會變；盤中會變的是價格、GEX、SC/SP 牆。
 回測：未平倉牆不比同距離普通價位更擋得住（backtests/oi_wall.py），GEX 集中價位也沒有更擋得住、下方還更容易跌破；
 淨 GEX 為負時隔天振幅平均多約一成（backtests/gex.py）。都不進燈號。
-設定：config.json 的 "wall_push": false 可關。
+設定：config.json 的 "wall_push": false 全關、"wall_push_telegram": false 只關 Telegram。
+使用者 2026-12-23 04:19 確認要即時推播，Telegram 保留（取代 03:45 的「不要用tg」）。
 """
 import datetime as dt
 import json
@@ -21,6 +22,11 @@ NEAR, BREAK, AWAY = 0.003, 0.001, 0.006
 CONFIRM = 300        # GEX／SC-SP 牆要維持 5 分鐘才提醒，避免來回跳
 COOLDOWN = 1800      # 同一件事 30 分鐘內不重複
 MOVE = 0.004         # Gamma 價位移動小於 0.4% 不提醒（只更新看板）
+# 收盤穿過牆之後的隔天（backtests/oi_wall.py）：都沒有續走慣性。與 push/push.py 的 AFTER 同數字
+AFTER = {"最大支撐牆": "過去收盤跌破後，隔天平均反彈0.3%（162次），沒有續跌慣性。",
+         "第一支撐": "過去收盤跌破後，隔天沒有續跌慣性（474次），先看最大支撐牆。",
+         "最大壓力牆": "過去收盤站上後，隔天只比平常多漲0.06%（186次），續漲優勢很小。",
+         "第一壓力": "過去收盤站上後，隔天沒有續漲優勢（584次）。"}
 CHAIN_URL = "https://raw.githubusercontent.com/Jasonassss/options-bias/main/docs/data/chain.json"
 
 
@@ -136,8 +142,8 @@ class WallPush:
             h[name] = [value, ts]
         return ts - h[name][1] >= CONFIRM
 
-    def step(self, base, spot, now, live=None, flow=None):
-        """base=盤後 chain（未平倉）；spot=即時台指；live=即時權利金；flow=(SC第一,SP第一) 或 None。"""
+    def step(self, base, spot, now, live=None, flow=None, outlook=""):
+        """base=盤後 chain（未平倉）；spot=即時台指；live=即時權利金；flow=(SC第一,SP第一) 或 None；outlook=方向背景一句話。"""
         ts, sent = now.timestamp(), []
         if not base or not base.get("rows") or not spot:
             return sent
@@ -183,6 +189,10 @@ class WallPush:
                 "broke": f"🚨 台指 {fmt(spot)} {'站上' if l['up'] else '跌破'}{l['name']} {fmt(l['k'])}",
                 "back": f"↩️ 台指 {fmt(spot)} {'又跌回' if l['up'] else '又站回'}{l['name']} {fmt(l['k'])} {'下方' if l['up'] else '上方'}",
             }.get(z)
+            hint = {"near": "牆擋住的機率跟普通價位差不多，等收盤方向，不要先猜。", "broke": AFTER[l["name"]],
+                    "back": "剛才的穿過還不算數，看收盤在哪一邊。"}.get(z)
+            if text:
+                text += "\n接下來怎麼看：" + hint + ("\n" + outlook if outlook else "")
             # 後端剛啟動時已經穿過的不補響
             if text and not (old_z is None and z == "broke"):
                 sent.append(self._alert(f"z:{k}:{z}", text, ts))
@@ -220,6 +230,8 @@ class WallPush:
             body += f"\nGEX：上方 {fmt(g['up'])}｜下方 {fmt(g['dn'])}，淨值{'正，波動傾向收斂' if g['net'] >= 0 else '負，波動傾向放大'}"
         if flow and any(flow):
             body += "\n盤中賣方牆：SC " + (fmt(flow[0]) if flow[0] else "–") + "｜SP " + (fmt(flow[1]) if flow[1] else "–")
+        if outlook:
+            body += "\n" + outlook
         body += f"\n未平倉 {base['data_date'][5:].replace('-', '/')} 盤後，{base.get('expiry', base['code'])}。位置參考，不是買賣訊號。"
         self._card(sess, body, ts)
         self._save()
@@ -245,11 +257,12 @@ class WallPush:
         try:
             self.edit(c["id"], text)
         except Exception as e:  # noqa: BLE001
-            print(f"[牆提醒] 看板更新失敗 {type(e).__name__}", flush=True)
+            if "not modified" not in str(e) and "not found" in str(e):
+                c["id"] = None       # 使用者刪掉看板：下一分鐘重發
 
 
 class LocalOutlet:
-    """只送到網頁（/api/wall-push）；notify 有給才跳 Windows。使用者 2026-12-23 指示不用 Telegram、Windows 也先不跳。"""
+    """只送到網頁（/api/wall-push）；notify 有給才跳 Windows。Windows 預設不跳。"""
 
     def __init__(self, notify):
         self.notify, self.card, self.events, self.n = notify, None, [], 0
@@ -270,3 +283,48 @@ class LocalOutlet:
 
     def snapshot(self):
         return {"card": self.card, "events": self.events}
+
+
+class Outlet:
+    """網頁一定送；Telegram 有設定就一起送。Telegram 失敗會丟例外，讓 WallPush 下次再試。"""
+
+    def __init__(self, local, tg=None):
+        self.local, self.tg = local, tg
+
+    def send(self, text, silent):
+        mid = self.tg[0](text, silent) if self.tg else None      # 先送 Telegram，失敗就整則重來，網頁不會重複
+        n = self.local.send(text, silent)
+        return mid or n
+
+    def edit(self, mid, text):
+        self.local.edit(mid, text)
+        if self.tg:
+            self.tg[1](mid, text)
+
+
+def telegram_io(config_path):
+    """每次讀 config，手機之後才綁定也能用；沒設定回 None。"""
+    import urllib.error
+    from telegram_control import TelegramAPI
+
+    def conf():
+        with open(config_path, encoding="utf-8") as f:
+            c = json.load(f)
+        return (c.get("telegram_bot_token") or "").strip(), str(c.get("telegram_chat_id") or "")
+
+    def call(method, payload):
+        token, chat = conf()
+        if not token or not chat:
+            raise RuntimeError("telegram 尚未設定或綁定")
+        try:
+            return TelegramAPI(token).call(method, {"chat_id": chat, **payload}, timeout=10)
+        except urllib.error.HTTPError as e:      # 取出 Telegram 的說明，不把含 token 的網址寫進紀錄
+            raise RuntimeError(f"Telegram {method} {e.code} {e.read()[:150].decode(errors='ignore')}") from None
+    try:
+        token, chat = conf()
+    except Exception:  # noqa: BLE001
+        return None
+    if not token or not chat:
+        return None
+    return (lambda t, silent: (call("sendMessage", {"text": t, "disable_notification": bool(silent)}) or {}).get("message_id"),
+            lambda i, t: call("editMessageText", {"message_id": i, "text": t}))
