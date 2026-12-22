@@ -44,6 +44,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 未平倉牆提醒＋修 SC 牆提醒失效（使用者同意加入；分支 claude/oi-wall-alert，Claude 自行合併，待 Muse 事後檢查）：
+  - 做了什麼：①新增 docs/js/oiwall.js v1（③T字報價頁最上方卡片，靠近0.3%／穿過0.1%提醒，可關提醒、可靜音）②修 bug：decision.js 三處呼叫不存在的 IntradayAlerts，條件一成立就丟錯，SC/SP撞牆、翻象限、紫線提醒從未響過，四象限卡也會整張消失；改用 Alerts.fire ③新增 backtests/oi_wall.py、oi_wall_ui_test.py ④⑦準確度「最大未平倉壓力/支撐」由待驗證改✗ ⑤oicard.js 說明文字改成回測結論、guide.js 跳過本卡。**法人燈號未動**、backend 不用重開。
+  - 證據：1,907 個交易日，壓力牆守住 56.3% 對普通價位 55.8%、支撐牆 59.0% 對 57.3%，未達顯著；模擬即時價 390px／1280px 各只響一次、重新整理不重複、無 JS 錯誤；SC 牆修前丟 IntradayAlerts is not defined、修後正常。
+  - 限制：要開著網頁且接上群益即時報價才響；後端 Windows 通知未加這一類。未驗證：真機、真實群益後端、紫線提醒實際觸發。
+  - 下一步（Muse）：事後檢查；oicard.js judge() 與 build_market.py 圖卡仍用「貼近牆±1分」和「準度待驗證」文字，與新回測不一致，請決定是否拿掉；不要調牆的門檻。
 - 2026-12-23 Claude 第一波菲波擴展卡（使用者要求加入加密胡適的菲波用法；分支 claude/hushi-fib，Claude 自行合併，待 Muse 事後檢查）：
   - 做了什麼：新增 docs/js/hushifib.js v1（②K線頁觀察卡，接在 Abby 卡後）、backtests/hushi_fib.py（含 selftest）、⑦準確度「待驗證」1 條（accuracy.js v44）、STRATEGIES.md 一節。**燈號未動**、backend 不用重開。
   - 證據：1.272 先到 51% 對平常 43%（n=35）、1.5 47% 對 35%（n=34），未達顯著；JS 與 Python 逐日對照一致。
