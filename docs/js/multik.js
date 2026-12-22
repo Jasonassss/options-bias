@@ -27,7 +27,7 @@
     for (const [k, v] of Object.entries(old)) ta[k] = { tf: 'D', n: 120, ma: v.ma || [5, 13, 20, 34, 55, 60, 89], levels: '', on: { bb: !!v.bb, kd: !!v.kd, macd: !!v.macd } }; } catch (e) {} }
   const cfg = k => { const c = ta[k] || (ta[k] = { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} });
     if (!c.fibInit) { c.fibInit = 1; for (const p of [13, 34, 55, 89]) if (!c.ma.includes(p)) c.ma.push(p); c.ma.sort((a, b) => a - b); }
-    c.tf = c.tf || 'D'; c.n = c.n ?? 120; c.off = c.off || 0; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
+    c.tf = c.tf || 'D'; c.session = c.session || 'all'; c.n = c.n ?? 120; c.off = c.off || 0; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ta)) } catch (e) { } };
 
   const style = document.createElement('style');
@@ -178,8 +178,38 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   const tpToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   const tpMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
     return (+p.find(x => x.type === 'hour').value % 24) * 60 + (+p.find(x => x.type === 'minute').value); };
-  function todayBar(key) {
-    const today = tpToday(), mins = minuteOf(key).filter(b => b.d.slice(0, 10) === today);
+  // 盤別切換（2026-12-22 使用者要求台指期夜盤也要）：有夜盤商品可切日盤/夜盤/全盤。
+  // 日盤=台北08:45–13:45、夜盤=15:00–隔日05:00（海外商品以台灣日盤時段為界，夜盤=其餘時段）。
+  const HAS_NIGHT = ['tx', 'ftse', 'msci', 'dxy', 'usdtwd'];
+  const hmMins = b => (+b.d.slice(11, 13)) * 60 + (+b.d.slice(14, 16));
+  const inSess = (b, sess) => { if (!sess || sess === 'all') return true; const m = hmMins(b);
+    return sess === 'day' ? (m >= 525 && m < 825) : (m >= 900 || m < 300); };
+  const sessMins = (key, sess) => minuteOf(key).filter(b => inSess(b, sess));
+  // 夜盤日K：夜盤分K依夜盤起始日聚合（15:00起、隔日05:00止算同一根，日期標起始日）
+  function nightDaily(key) {
+    const out = []; let cur = null, k = null;
+    for (const b of sessMins(key, 'night')) {
+      const day = b.d.slice(0, 10), m = hmMins(b);
+      let kd = day;
+      if (m < 300) { const d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); kd = d.toISOString().slice(0, 10); }
+      if (kd !== k) { if (cur) out.push(cur); k = kd; cur = { d: kd, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
+      else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; }
+    }
+    if (cur) { cur.live = true; out.push(cur); }
+    return out;
+  }
+  function todayBar(key, sess) {
+    sess = sess || cfg(key).session || 'all';
+    const today = tpToday();
+    let mins = minuteOf(key).filter(b => inSess(b, sess));
+    // 夜盤今日根：昨晚15:00到今早05:00屬昨日起始；今天15:00後屬今日。取最近一組夜盤
+    if (sess === 'night') { const nd = nightDaily(key); const last = nd[nd.length - 1];
+      if (last) { const q = liveQ?.items?.[key]; const price = q?.live ? q.price : null;
+        const m = tpMins(); if (price != null && (m >= 900 || m < 300)) {
+          last.h = Math.max(last.h, price); last.l = Math.min(last.l, price); last.c = price;
+          if (q?.vol) last.v = Math.max(last.v || 0, q.vol); }
+        return last; } return null; }
+    mins = mins.filter(b => b.d.slice(0, 10) === today);
     const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key];
     const price = isWatch(key) ? watchLive?.[key]?.price : (q?.live ? q.price : null);
     let bar = null;
@@ -198,8 +228,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     }
     return bar;
   }
-  const dailyOf = key => { const bars = mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
-    const tb = todayBar(key); if (!tb) return bars;
+  const dailyOf = key => { const sess = cfg(key).session || 'all';
+    if (sess === 'night' && HAS_NIGHT.includes(key)) return nightDaily(key);
+    const bars = mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
+    const tb = todayBar(key, sess); if (!tb) return bars;
     const last = bars[bars.length - 1];
     if (last?.d === tb.d) { // 已有今日官方/後端日K：與即時合成取聯集，不覆蓋開盤
       bars[bars.length - 1] = { ...last, o: last.o ?? tb.o, h: Math.max(last.h, tb.h),
@@ -232,7 +264,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (kk !== k) { if (cur) out.push(cur); k = kk; cur = { d: kk, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }; }
       else { cur.h = Math.max(cur.h, b.h); cur.l = Math.min(cur.l, b.l); cur.c = b.c; cur.v += b.v || 0; } }
     if (cur) out.push(cur); return out; };
-  const barsForTf = (key, tf) => /^\d+$/.test(tf) ? groupMinute(minuteOf(key), tf) : groupBars(dailyOf(key), tf);
+  const barsForTf = (key, tf) => /^\d+$/.test(tf) ? groupMinute(sessMins(key, cfg(key).session || 'all'), tf) : groupBars(dailyOf(key), tf);
   const monthsOf = bars => new Set(bars.map(b => b.d.slice(0, 7))).size;
   const hasVol = bars => bars.filter(b => b.v > 0).length;
   // 每項可用性：{ok, need, have, unit, why}，逐項標需幾根目前幾根
@@ -844,6 +876,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
+${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：只顯示08:45–13:45的K棒':'全盤：日盤+夜盤合併'}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
@@ -1049,6 +1082,8 @@ ${groups}
     const vpClear = e.target.closest?.('[data-mk-vpclear]');
     if (vpClear && data) { const key = vpClear.dataset.mkVpclear, c = cfg(key);
       c.vpHi = ''; c.vpLo = ''; save(); refreshDetail(key); return; }
+    const sessB = e.target.closest?.('[data-mk-session]');
+    if (sessB && data) { const [key, v] = sessB.dataset.mkSession.split(':'); cfg(key).session = v; cfg(key).off = 0; save(); refreshDetail(key); return; }
     const tfB = e.target.closest?.('[data-mk-tf]');
     if (tfB && data) { const [key, v] = tfB.dataset.mkTf.split(':'); cfg(key).tf = v; cfg(key).off = 0; save(); refreshDetail(key); return; }
     const nB = e.target.closest?.('[data-mk-n]');
