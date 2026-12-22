@@ -140,3 +140,5 @@
 
 - 2026-12-22 Muse 自選分K中繼＋最後更新時間：後端 build 2026-12-22-watch-minute-relay 每60秒寫 backend/data/watch_minute.json（2330/2412群益1分K緊湊陣列，不含帳戶），中繼同步排程每15分鐘一併帶到網站 docs/data/watch_minute.json；前端 multik v28 中繼模式讀該檔合成5/15/30/60/120/180分K。頂欄更新行下方改顯示「最後更新 M/D HH:MM:SS・X前（模式）」每秒跳（core v38），不再只顯示版本。燈號未動。後端已同步PC重開驗證。
 - 2026-12-22 Muse 修日期標籤停12/18＋綠行改最後優化：stocks.json 資料停12/18因 workflow 未排 build_stocks，掛進 build_market.py 每日一起跑並重產12/21；櫃買相對強弱 Yahoo 12/21收盤null，改櫃買/證交所官方補值（006201=31.12、加權39520.69，雙弱第37天）；頂欄綠行改只顯示最後優化時間（data/optimization.json，08:35回測完成後由排程更新此檔），更新時間藍行已有不重複。燈號未動、backend不用重開。
+
+- 2026-12-22 Muse 頂欄三行統一台北時間（使用者同意）：藍行中繼/更新行/綠行最後優化皆固定 Asia/Taipei 並標（台北時間），core v40。燈號未動、backend無改不需重開。
