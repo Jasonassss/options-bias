@@ -16,6 +16,7 @@ const pipeFail = (name, e) => { const msg = name + '失敗：' + (e?.name === 'A
   S.pipe = [...S.pipe.filter(x => !x.startsWith(name)), msg].slice(-4); console.warn('[pipe]', msg); };
 const pipeOk = name => { S.pipe = S.pipe.filter(x => !x.startsWith(name)) };
 const relayOk = () => { pipeOk('中繼資料'); pipeOk('後端chain'); pipeOk('後端market'); }; // 中繼正常接手時，後端直連失敗是已知狀態（防火牆擋），不跳警告
+const directOk = () => { pipeOk('中繼資料'); pipeOk('後端chain'); }; // 手機直連後端成功時，中繼過舊是已知狀態（同步已停），不可還跳「管線：中繼資料失敗」（2026-12-22 17:23實測）
 
 /* ---------- 格式 ---------- */
 const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true });
@@ -257,11 +258,11 @@ async function connect() {
       const rc = await fetchRelay();
       if (!S.beOk && S.src !== 'live') { S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; relayOk(); renderFirst(); if (rendered) renderAll(); }
       return true;
-    } catch (e3) { pipeFail('中繼資料', e3); return false; }
+    } catch (e3) { if (!S.beOk && S.src !== 'live') pipeFail('中繼資料', e3); return false; }
   })();
   try {
     const c = await probeBackendChain();
-    S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; if (c.demo) seedTrends(S.chain);
+    S.chain = c; S.err = 0; S.beOk = true; S.noBackend = false; directOk(); if (c.demo) seedTrends(S.chain);
     if (c.live === false) { S.src = 'eod'; S.mode = 'eod' } else { S.src = S.mode = 'live' }
     renderFirst(); if (rendered) renderAll();
   } catch (e) {
@@ -297,7 +298,7 @@ function loop() {
         if (Date.now() - (S.relayAt || 0) > 60000) {
           S.relayAt = Date.now();
           try { const c = await probeBackendChain(); S.beOk = true;
-            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; loadMarket(); }
+            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; directOk(); loadMarket(); }
           } catch (e) {
             try { S.chain = await fetchRelay(); relayOk() } catch (e2) {
               pipeFail('中繼資料', e2);
@@ -318,14 +319,14 @@ function loop() {
           S.beAt = Date.now();
           try {
             const c = await probeBackendChain(); S.beOk = true;
-            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; if (c.demo) seedTrends(c); loadMarket() }
+            if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; directOk(); if (c.demo) seedTrends(c); loadMarket() }
             else S.chain = c;   // 後端在、群益未連上：用後端回的盤後（含狀態說明）
           } catch (e) {}
         }
         // 盤後模式也要每60秒重試中繼：首次抓取失敗不能永遠停在盤後舊值（2026-12-22 使用者實測bug）
         if (!S.beOk && Date.now() - (S.relayTryAt || 0) > 60000) {
           S.relayTryAt = Date.now();
-          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; relayOk() } catch (e) { pipeFail('中繼資料', e) }
+          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; relayOk() } catch (e) { if (!S.beOk && S.src !== 'live') pipeFail('中繼資料', e) }
         }
         // 長開頁面：盤後 chain 每 10 分鐘重抓（有後端時由上面 15 秒探測更新，不重複抓檔）
         if (!S.beOk && Date.now() - (S.eodAt || 0) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); pipeOk('盤後chain') } catch (e) { pipeFail('盤後chain', e) } }
@@ -336,7 +337,7 @@ function loop() {
       else {
         S.beAt = Date.now();
         try {
-          const c = norm(await getJSON(apiBase() + '/api/chain', 15000)); pipeOk('後端chain'); S.beOk = true;
+          const c = norm(await getJSON(apiBase() + '/api/chain', 15000)); directOk(); S.beOk = true;
           if (S.src === 'live') for (const r of c.rows) for (const sd of ['c', 'p']) {
             const old = S.chain.rows.find(x => x.k === r.k)?.[sd];
             // 本盤走勢只累積真的收到的即時價（不種隨機假線）；第一筆起累積，滿2筆才畫

@@ -787,3 +787,95 @@ class TestWatchTodayClose(unittest.TestCase):
         codes = be.live_codes()
         self.assertIn("2330", codes)
         self.assertIn("2412", codes)
+
+
+class TestMinuteLive(unittest.TestCase):
+    """2026-12-22 台指期分K停前一日13:45：即時延伸＋夜盤重抓＋按需觸發。"""
+
+    def test_overlay_appends_today_night_bar(self):
+        from capital_adapter import TW, QuoteStore
+        store = QuoteStore()
+        store.put("TX00", {"price": 39880, "ref": 39873, "vol": 1234})
+        items = {"tx": {"minute": {"bars": [
+            {"d": "2026-12-21 13:45", "o": 39870, "h": 39875,
+             "l": 39860, "c": 39873, "v": 10}], "error": ""}}}
+        now = dt.datetime(2026, 12, 22, 17, 23, tzinfo=TW)
+        store._q["TX00"]["updated"] = "2026-12-22T17:23:05+08:00"
+        out = srv.overlay_live_minute(items, store, "TX00", now=now)
+        bars = out["tx"]["minute"]["bars"]
+        self.assertEqual(bars[-1]["d"], "2026-12-22 17:23")  # 今天夜盤這根
+        self.assertEqual(bars[-1]["c"], 39880)
+        self.assertTrue(bars[-1]["live"])
+        self.assertEqual(out["tx"]["minute"]["last_bar"], "2026-12-22 17:23")
+        # 歷史停昨日＝過舊，需觸發重抓補完整今日日盤+夜盤
+        self.assertTrue(srv.klines_stale(out, now=now))
+
+    def test_overlay_extends_same_minute_and_fresh_not_stale(self):
+        from capital_adapter import TW, QuoteStore
+        store = QuoteStore()
+        store.put("TX00", {"price": 39900, "ref": 39873})
+        store._q["TX00"]["updated"] = "2026-12-22T17:23:40+08:00"
+        items = {"tx": {"minute": {"bars": [
+            {"d": "2026-12-22 17:22", "o": 39880, "h": 39890,
+             "l": 39875, "c": 39885, "v": 5},
+            {"d": "2026-12-22 17:23", "o": 39885, "h": 39895,
+             "l": 39880, "c": 39890, "v": 3}], "error": ""}},
+            "taiex": {"minute": {"bars": [
+                {"d": "2026-12-22 13:30", "o": 1, "h": 1, "l": 1, "c": 1,
+                 "v": 1}], "error": ""}},
+            "tpex": {"minute": {"bars": [
+                {"d": "2026-12-22 13:30", "o": 1, "h": 1, "l": 1, "c": 1,
+                 "v": 1}], "error": ""}},
+            "s2330": {"minute": {"bars": [
+                {"d": "2026-12-22 13:30", "o": 1, "h": 1, "l": 1, "c": 1,
+                 "v": 1}], "error": ""}},
+            "s2412": {"minute": {"bars": [
+                {"d": "2026-12-22 13:30", "o": 1, "h": 1, "l": 1, "c": 1,
+                 "v": 1}], "error": ""}}}
+        now = dt.datetime(2026, 12, 22, 17, 23, tzinfo=TW)
+        out = srv.overlay_live_minute(items, store, "TX00", now=now)
+        last = out["tx"]["minute"]["bars"][-1]
+        self.assertEqual((last["h"], last["c"]), (39900, 39900))
+        self.assertFalse(srv.klines_stale(out, now=now))
+
+    def test_overlay_skips_stale_quote_and_closed_session(self):
+        from capital_adapter import TW, QuoteStore
+        store = QuoteStore()
+        store.put("TX00", {"price": 39880, "ref": 39873})
+        store._q["TX00"]["updated"] = "2026-12-22T16:00:00+08:00"  # 停滯83分
+        items = {"tx": {"minute": {"bars": [], "error": ""}}}
+        now = dt.datetime(2026, 12, 22, 17, 23, tzinfo=TW)
+        out = srv.overlay_live_minute(items, store, "TX00", now=now)
+        self.assertEqual(out["tx"]["minute"]["bars"], [])  # 不拿停滯價假造K棒
+
+    def test_set_kline_empty_preserves_old_bars(self):
+        from capital_adapter import QuoteStore
+        store = QuoteStore()
+        bars = [{"d": "2026-12-22 09:01", "o": 1, "h": 2, "l": 1, "c": 2, "v": 3}]
+        store.set_kline("tx", "minute", bars, source="群益歷史K")
+        store.set_kline("tx", "minute", [], error="群益歷史K逾時未回（90秒）")
+        snap = store.kline_snapshot()["tx"]["minute"]
+        self.assertEqual(snap["bars"], bars)  # 重抓失敗不洗掉分K
+        self.assertIn("逾時", snap["error"])
+
+    def test_kline_refresh_request_throttled_and_consumed(self):
+        from capital_adapter import QuoteStore
+        store = QuoteStore()
+        self.assertTrue(store.request_kline_refresh())
+        self.assertFalse(store.request_kline_refresh())  # 2分鐘節流
+        self.assertTrue(store.consume_kline_refresh())
+        self.assertFalse(store.consume_kline_refresh())
+
+    def test_night_and_overseas_refresh_wired(self):
+        src = pathlib.Path(__file__).with_name(
+            "capital_adapter.py").read_text(encoding="utf-8")
+        # 夜盤在 in_domestic_session 內重抓、海外平日重抓、按需觸發消費
+        self.assertIn("in_domestic_session(_now_tw) and now >= "
+                      "kline_refresh[\"next_at\"]", src)
+        self.assertIn("overseas_kline_refresh_due(_now_tw)", src)
+        self.assertIn("store.consume_kline_refresh()", src)
+        from capital_adapter import TW, overseas_kline_refresh_due
+        self.assertTrue(overseas_kline_refresh_due(
+            dt.datetime(2026, 12, 22, 17, 23, tzinfo=TW)))   # 週二傍晚
+        self.assertFalse(overseas_kline_refresh_due(
+            dt.datetime(2026, 12, 27, 12, 0, tzinfo=TW)))    # 週日

@@ -170,8 +170,41 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   // 後端群益歷史K：日K與公開資料合併（同日以後端為準）、分K用1分鐘合成
   const mergeBars = (a, b) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { if (x?.d) m.set(x.d, x) });
     return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
-  const minuteOf = key => backendK?.items?.[key]?.minute?.bars?.length
-    ? backendK.items[key].minute.bars : (staticMinute?.[key] || []);
+  // 即時分K累積（2026-12-22 修台指期分K停前一日13:45）：後端歷史K落後時，
+  // 用每2秒直連即時價在前端累積1分K（存localStorage跨重開保留），與後端
+  // 歷史K合併——後端有的分鐘以後端為準（量正確），缺的今日日盤/夜盤分鐘
+  // 用即時累積補上、目前這一分鐘即時延伸跳動。中繼延遲價不累積（時間會錯位）。
+  let liveMinute = {};
+  try { liveMinute = JSON.parse(localStorage.getItem('txo.liveMinute.v1') || '{}') || {} } catch (e) { liveMinute = {} }
+  const liveMinuteCache = {}, liveMinuteVol = {};
+  let liveMinuteSavedAt = 0;
+  const saveLiveMinute = () => { if (Date.now() - liveMinuteSavedAt < 10000) return;
+    liveMinuteSavedAt = Date.now();
+    try { localStorage.setItem('txo.liveMinute.v1', JSON.stringify(liveMinute)) } catch (e) {} };
+  const minuteOf = key => {
+    const base = backendK?.items?.[key]?.minute?.bars?.length
+      ? backendK.items[key].minute.bars : (staticMinute?.[key] || []);
+    const live = liveMinute[key] || [];
+    if (!live.length) return base;
+    const sig = [base.length, base[base.length - 1]?.d, base[base.length - 1]?.c,
+      live.length, live[live.length - 1]?.d, live[live.length - 1]?.c].join('|');
+    const cached = liveMinuteCache[key];
+    if (cached?.sig === sig) return cached.bars;
+    const yd = new Date(tpToday() + 'T00:00:00Z'); yd.setUTCDate(yd.getUTCDate() - 1);
+    const cut = yd.toISOString().slice(0, 10); // 只保留昨日夜盤起的累積
+    const m = new Map(base.map(b => [b.d, b]));
+    const baseLast = base[base.length - 1]?.d || '';
+    for (const b of live) {
+      if (b.d.slice(0, 10) < cut) continue;
+      const old = m.get(b.d);
+      if (!old) m.set(b.d, b);
+      else if (b.d >= baseLast) m.set(b.d, { ...old, h: Math.max(old.h, b.h),
+        l: Math.min(old.l, b.l), c: b.c, live: true }); // 目前分鐘即時延伸
+    }
+    const bars = [...m.values()].sort((a, b) => a.d < b.d ? -1 : 1);
+    liveMinuteCache[key] = { sig, bars };
+    return bars;
+  };
   // 今日K棒即時合成（2026-12-22 修：歷史日K只到昨日、即時價只更新文字，圖上沒有今天這根）：
   // 用今天（台北日期）全部1分K聚合開高低收量（台指期含日盤+夜盤），再用即時價延伸高低收；
   // 無分K時用即時價補一根（開盤前不補，避免昨收假裝今日K）。8指數+自選同一套。
@@ -301,6 +334,15 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           if (box && !box.hidden && !mkDragging) box.innerHTML = detailHtml(detailKey); } }
     } catch (e) {}
   }
+  const minuteStatusTxt = key => { const bars = minuteOf(key), last = bars[bars.length - 1];
+    const err = minuteErr(key);
+    if (!last) return err ? `分K狀態：${err}` : '分K載入中（後端群益歷史K）';
+    const hist = backendK?.items?.[key]?.minute?.bars?.slice(-1)[0]
+      || staticMinute?.[key]?.slice(-1)[0];
+    const stale = hist && hist.d.slice(0, 10) < tpToday() && sessionOf(key).open;
+    return `分K最後一根 ${last.d}${last.live ? '（即時價延伸中、會跳）' : ''}`
+      + (stale ? `・⚠後端歷史K停在 ${hist.d}，今日完整分K等後端重抓（新版後端需同步到PC重開），目前先用即時價累積補上今天` : '')
+      + (err ? `・${err}` : ''); };
   const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K載入中（中繼同步檔）；日K/週K/月K現在就能看' : '');
   const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
     for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
@@ -1059,7 +1101,7 @@ ${groups}
       + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div><div data-mk-zoombar="${key}">${zoomBar(key)}</div>`
       + taBar(key)
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
-      + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
+      + `<p class="multik-sub" data-mk-minstatus="${key}">${minuteStatusTxt(key)}</p>`
       + ((cfg(key).session === 'night' && !nightDaily(key).length) ? '<p class="multik-sub">夜盤K需後端群益分K合成，目前分K未載入（後端未連上或中繼未同步），所以夜盤圖暫無K棒；切回全盤/日盤可看公開日K，不拿日盤冒充夜盤。</p>' : '')
       + `<p class="multik-sub">最新日K ${dailyOf(key).slice(-1)[0]?.d || it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
@@ -1337,23 +1379,75 @@ ${groups}
   async function pollKlines(api) {
     try { const r = await fetch(api + '/api/klines', { cache: 'no-store' });
       if (!r.ok) return; const j = await r.json();
-      const before = JSON.stringify(Object.fromEntries(Object.entries(backendK?.items || {}).map(([k, v]) => [k, [v.minute?.bars?.length, v.daily?.bars?.length, v.minute?.error]])));
+      const sigOf = items => JSON.stringify(Object.entries(items || {}).map(([k, v]) =>
+        [k, v.minute?.bars?.length, v.minute?.bars?.slice(-1)[0]?.d, v.minute?.bars?.slice(-1)[0]?.c,
+         v.daily?.bars?.length, v.daily?.bars?.slice(-1)[0]?.d, v.minute?.error]));
+      const before = sigOf(backendK?.items);
       backendK = j;
-      const after = JSON.stringify(Object.fromEntries(Object.entries(j.items || {}).map(([k, v]) => [k, [v.minute?.bars?.length, v.daily?.bars?.length, v.minute?.error]])));
+      const after = sigOf(j.items);
       if (before !== after && detailKey && data?.items[detailKey]) {
         if (mkDragging) mkPendingDetail = true; // 拖曳中不重建，拖完補上
         else { const box = document.getElementById('multik-detail');
           if (box && !box.hidden) box.innerHTML = detailHtml(detailKey); } }
     } catch (e) {}
   }
+  // 後端候選網址與 core.js 同邏輯：設定值遺失時自動探 Tailscale 備援，
+  // 不可只讀 localStorage 設定值就放棄直連、退回中繼/盤後分K。
+  let mkApi = null;
+  const apiCandidates = () => { let cfgApi = '';
+    try { cfgApi = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
+    const out = [], localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname);
+    if (cfgApi) out.push(cfgApi);
+    if (!localPage && !out.includes('http://100.68.142.113:8765')) out.push('http://100.68.142.113:8765');
+    if (localPage && !out.includes('')) out.push('');
+    return mkApi != null ? [mkApi, ...out.filter(a => a !== mkApi)] : out; };
+  // 把直連即時價累積成1分K（8指數+自選同一套）；中繼/停滯/近似價不累積
+  function recordLiveMinute() {
+    if (liveQ?.relay) return;
+    const now = tpNow(), stamp = tpToday() + ' '
+      + [now.getHours(), now.getMinutes()].map(x => String(x).padStart(2, '0')).join(':');
+    let changed = false;
+    const put = (key, price, vol) => {
+      if (price == null || !isFinite(price) || !sessionOf(key).open) return;
+      const bars = liveMinute[key] || (liveMinute[key] = []);
+      let dv = 0;
+      if (vol != null && (key === 'tx' || isWatch(key))) {
+        const prev = liveMinuteVol[key];
+        if (prev != null && vol >= prev) dv = (vol - prev) / (isWatch(key) ? 1000 : 1);
+        liveMinuteVol[key] = vol;
+      }
+      const last = bars[bars.length - 1];
+      if (last?.d === stamp) {
+        if (last.c !== price || price > last.h || price < last.l) changed = true;
+        last.h = Math.max(last.h, price); last.l = Math.min(last.l, price);
+        last.c = price; last.v = (last.v || 0) + dv; last.live = true;
+      } else if (!last || last.d < stamp) {
+        bars.push({ d: stamp, o: price, h: price, l: price, c: price, v: dv, live: true });
+        if (bars.length > 1600) liveMinute[key] = bars.slice(-1600);
+        changed = true;
+      }
+    };
+    for (const key of ['taiex', 'tx', 'ftse', 'msci', 'tpex', 'twvix', 'dxy', 'usdtwd']) {
+      const q = liveOf(key);
+      if (!q || q.relay || q.stale || (key === 'twvix' && q.approx)) continue;
+      if (q.updated && Date.now() - Date.parse(q.updated) > 180000) continue;
+      put(key, q.price, q.vol);
+    }
+    for (const [key] of WATCH) { const w = watchToday(key);
+      if (w && !w.relay) put(key, w.price, w.vol); }
+    if (changed) saveLiveMinute();
+  }
   async function pollLive() {
-    let api = '';
-    try { api = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
-    try {
-      const r = await fetch(api + '/api/indices', { cache: 'no-store' });
-      if (!r.ok) throw new Error('indices ' + r.status);
-      liveQ = await r.json();
-    } catch (e) {
+    const cands = apiCandidates();
+    let api = cands[0] || '', direct = false;
+    for (const cand of cands) {
+      try {
+        const r = await fetch(cand + '/api/indices', { cache: 'no-store' });
+        if (!r.ok) throw new Error('indices ' + r.status);
+        liveQ = await r.json(); api = cand; mkApi = cand; direct = true; break;
+      } catch (e) { /* 試下一個候選網址 */ }
+    }
+    if (!direct) {
       // 後端連不上（防火牆擋）：改讀 core.js 抓到的中繼快照，標中繼+延遲，不假裝即時
       const relay = window.__relay;
       if (!relay?.indices?.items) return;
@@ -1377,6 +1471,7 @@ ${groups}
       }
       }
     }
+    recordLiveMinute(); // 直連即時價累積1分K，分K最後一根即時跳
     loadStaticMinute(); // 自選今日價也要（不只詳情頁），5分鐘節流
     if (kPollN % 10 === 0) pollWatch(api);
     if (kPollN++ % 15 === 0) pollKlines(api);
@@ -1398,16 +1493,22 @@ ${groups}
           const txt = el.closest('#multik-detail-card') ? `${vh}（自選與⑥個股同步，點進來就是這檔的主圖）` : vh;
           if (el.textContent !== txt) el.textContent = txt; }); }
     }
-    // 今日K棒變了就重畫詳情圖（日/週/月由日K合成；拖曳/滑動/選字中不動，停手後下一輪補）
-    if (detailKey && data.items[detailKey] && !/^\d+$/.test(cfg(detailKey).tf)
+    // 最後一根K變了就重畫詳情圖：分K看目前分鐘即時延伸、日/週/月看今日K棒
+    // （舊版排除分K週期，分K詳情永遠不重畫、停在開頁那刻；拖曳/滑動中不動）
+    if (detailKey && data.items[detailKey]
         && !mkDragging && !(window.__userScrolling && window.__userScrolling())) {
-      const tb = todayBar(detailKey), sig = tb ? `${tb.d}|${tb.o}|${tb.h}|${tb.l}|${tb.c}` : '';
-      if (sig && sig !== pollLive._tbSig && Date.now() - (pollLive._tbAt || 0) > 4000) {
+      const c = cfg(detailKey), bars = barsForTf(detailKey, c.tf);
+      const tb = /^\d+$/.test(c.tf) ? bars[bars.length - 1] : todayBar(detailKey);
+      const sig = tb ? `${c.tf}|${c.session}|${bars.length}|${tb.d}|${tb.o}|${tb.h}|${tb.l}|${tb.c}` : '';
+      if (sig && sig !== pollLive._tbSig
+          && Date.now() - (pollLive._tbAt || 0) > (/^\d+$/.test(c.tf) ? 1900 : 4000)) {
         pollLive._tbSig = sig; pollLive._tbAt = Date.now();
         const detail = document.getElementById('multik-detail-card');
         if (detail) { setDetailChart(detail, detailKey, false);
           const rd = detail.querySelector('.multik-read');
-          if (rd) rd.innerHTML = reading(detailKey, data.items[detailKey].bars || [], true); } }
+          if (rd) rd.innerHTML = reading(detailKey, data.items[detailKey].bars || [], true);
+          const ms = detail.querySelector('[data-mk-minstatus]');
+          if (ms) ms.textContent = minuteStatusTxt(detailKey); } }
     }
   }
   async function pollWatch(api) {

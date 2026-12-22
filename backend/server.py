@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-watch-today-close-ssl"
+BACKEND_BUILD = "2026-12-22-minute-live-ssl"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -112,8 +112,9 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
-                             CapitalAdapter, MockAdapter,  # noqa: E402
-                             QuoteStore, chain_root, merge_live_chain, option_code, quote_age_sec)
+                             CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
+                             chain_root, in_domestic_session, merge_live_chain,
+                             option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
@@ -160,6 +161,80 @@ def read_json(path, default=None):
             return json.load(f)
     except Exception:  # noqa: BLE001
         return default
+
+
+# 分K即時延伸（2026-12-22 修台指期分K停前一日13:45）：歷史K重抓完成前，
+# /api/klines 先用群益即時價把「目前這一分鐘」補上/延伸，分K最後一根
+# 永遠是現在、會跳；完整今日分K由 adapter 每10分鐘+按需重抓補齊。
+MINUTE_CODES = {"taiex": "TSEA", "tpex": "OTCA", "s2330": "2330",
+                "s2412": "2412", "ftse": "OS:ftse", "msci": "OS:msci",
+                "dxy": "OS:dxy", "usdtwd": "OS:usdtwd"}  # tx 用 cfg tx_code
+
+
+def _minute_session_open(key, now):
+    mins = now.hour * 60 + now.minute
+    if key == "tx":
+        return in_domestic_session(now)
+    if key in ("taiex", "tpex", "s2330", "s2412"):
+        return now.weekday() < 5 and 9 * 60 <= mins <= 13 * 60 + 30
+    # 海外商品近全天交易；報價新鮮度閘門擋住休市舊價，不假造K棒
+    return now.weekday() < 5 or (now.weekday() == 5 and mins < 6 * 60)
+
+
+def overlay_live_minute(items, store, tx_code="TX00", now=None):
+    """把即時價併進各商品 minute 最後一根（同分鐘延伸、跨分鐘新增）。
+    只動 items 副本（kline_snapshot 深拷貝），不污染 store 歷史K。"""
+    now = now or dt.datetime.now(TW)
+    stamp = now.strftime("%Y-%m-%d %H:%M")
+    codes = dict(MINUTE_CODES, tx=tx_code)
+    for key, code in codes.items():
+        if not _minute_session_open(key, now):
+            continue
+        q = store.get(code) or {}
+        price = q.get("price")
+        age = quote_age_sec(q.get("updated"), now)
+        if price is None or age is None or age > 180:
+            continue
+        slot = items.setdefault(key, {})
+        minute = slot.setdefault("minute", {"bars": [], "error": ""})
+        bars = minute.setdefault("bars", [])
+        if bars and bars[-1].get("d") == stamp:
+            last = bars[-1]
+            last["h"] = max(last["h"], price)
+            last["l"] = min(last["l"], price)
+            last["c"] = price
+            last["live"] = True
+        elif not bars or bars[-1].get("d", "") < stamp:
+            bars.append({"d": stamp, "o": price, "h": price, "l": price,
+                         "c": price, "v": 0, "live": True})
+        minute["live_overlay"] = stamp
+    for slot in items.values():
+        minute = (slot or {}).get("minute") or {}
+        bars = minute.get("bars") or []
+        minute["last_bar"] = bars[-1]["d"] if bars else None
+    return items
+
+
+def klines_stale(items, now=None):
+    """交易時段內任一商品分K最後一根落後現在超過10分鐘＝需重抓歷史K。"""
+    now = now or dt.datetime.now(TW)
+    if not in_domestic_session(now):
+        return False
+    limit = (now - dt.timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M")
+    for key in ("tx", "taiex", "tpex", "s2330", "s2412"):
+        if not _minute_session_open(key, now):
+            continue  # 夜盤時加權/自選已收盤，停13:30是正常、不算過舊
+        last = ((items.get(key) or {}).get("minute") or {}).get("last_bar")
+        # live overlay 會把最後一根推到現在，故以 overlay 前的歷史為準：
+        # overlay 存在且歷史落後時 last_bar 是現在，改看 bars 倒數第二根
+        bars = ((items.get(key) or {}).get("minute") or {}).get("bars") or []
+        if bars and bars[-1].get("live") and bars[-1]["d"] == now.strftime("%Y-%m-%d %H:%M"):
+            hist = bars[-2]["d"] if len(bars) >= 2 else None
+        else:
+            hist = last
+        if not hist or hist < limit:
+            return True
+    return False
 
 
 class Backend:
@@ -732,6 +807,9 @@ class Backend:
                 item["pct"] = round((price - ref) / ref * 100, 2)
             if q.get("vol") is not None:
                 item["vol"] = q["vol"]
+            for f in ("open", "high", "low"):
+                if q.get(f) is not None:
+                    item[f] = q[f]
             if code in invalid:
                 item["note"] = "群益代碼驗證不過（證券行情可能未簽 API 同意書），顯示延遲"
             sym = (diag.get("overseas_symbols") or {}).get(key) or {}
@@ -934,14 +1012,22 @@ def make_handler(backend):
             if path == "/api/indices":
                 return self._json(backend.indices())
             if path == "/api/klines":
-                # 七項群益歷史K（分K1分鐘+日K）；抓不到的項目帶 error 原因
-                items = backend.store.kline_snapshot()
+                # 群益歷史K（分K1分鐘+日K）＋即時價延伸目前這一分鐘；
+                # 歷史落後>10分鐘就按需觸發 adapter 重抓（節流2分鐘）。
+                items = overlay_live_minute(backend.store.kline_snapshot(),
+                                            backend.store,
+                                            backend.cfg.get("tx_code", "TX00"))
                 items["twvix"] = {"daily": {"bars": [], "error": ""},
                     "minute": {"bars": backend.twvix_minute.get("bars", []),
                                "error": "" if backend.twvix_minute.get("bars") else
-                               "台股VIX分K盤中累積中（官方無分K歷史）"}}
+                               "台股VIX分K盤中累積中（官方無分K歷史）",
+                               "last_bar": (backend.twvix_minute.get("bars") or
+                                            [{}])[-1].get("d")}}
+                refresh = (backend.store.request_kline_refresh()
+                           if klines_stale(items) else False)
                 return self._json({"items": items,
                                    "demo": backend.cfg.get("mode") == "mock",
+                                   "refresh_requested": refresh,
                                    "backend_status": dict(backend.store.status),
                                    "updated": dt.datetime.now(TW).isoformat(
                                        timespec="seconds")})
