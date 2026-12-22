@@ -21,9 +21,12 @@
     live.set(b, l);
     if (a.nodeType !== 1 && a.nodeType !== 11) { if (a.nodeValue !== b.nodeValue) l.nodeValue = b.nodeValue; return; }
     if (a.nodeType === 1) {
-      for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== 'class') l.removeAttribute(name);
+      for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== 'class') { l.removeAttribute(name);
+        if (name === 'checked' && 'checked' in l) l.checked = false; if (name === 'selected' && 'selected' in l) l.selected = false; }
       for (const { name, value } of [...b.attributes]) { if (a.getAttribute(name) === value || name === 'class') continue;
-        l.setAttribute(name, value); if (name === 'value' && 'value' in l && document.activeElement !== l) l.value = value; }
+        l.setAttribute(name, value); if (name === 'value' && 'value' in l && document.activeElement !== l) l.value = value;
+        // 使用者點過的 checkbox 屬性改了 property 不會跟著變，要直接同步（模板沒變時不碰，保留使用者勾選）
+        if (name === 'checked' && 'checked' in l) l.checked = true; if (name === 'selected' && 'selected' in l) l.selected = true; }
       if (a.className !== b.className) { // 收合等外加 class 要留著
         const x = (a.getAttribute('class') || '').split(/\s+/).filter(Boolean), y = (b.getAttribute('class') || '').split(/\s+/).filter(Boolean);
         l.classList.remove(...x.filter(c => !y.includes(c))); l.classList.add(...y.filter(c => !x.includes(c))); }
@@ -44,14 +47,18 @@
     const mine = old && owner === el && [...old.childNodes].every(n => live.get(n)?.parentNode === el);
     if (mine) { try { patch(old, next); old = next; settle(); return false; } catch (e) { if (e !== NEED) console.warn('[steady]', e); } }
     const olds = old && owner === el ? new Map([...old.childNodes].map(n => [live.get(n), n])) : new Map();
-    const seq = mine ? [...el.childNodes].filter(n => n.nodeType === 1) : []; // 重建前的順序（含外掛卡片）
+    // 重建前的順序（含外掛卡片）。模板節點被外部移除時 mine=false，其餘外掛卡仍要留著，
+    // 只認已知外掛 id，避免把「載入中」之類的暫時內容也留下來
+    const EXT = /^(vegaspa|sweetzone|multik-nav|multik-detail|buare-ind|combo-bar|divergence-ind|oicard)/;
+    const seq = mine ? [...el.childNodes].filter(n => n.nodeType === 1)
+      : owner === el ? [...el.childNodes].filter(n => n.nodeType === 1 && (olds.has(n) || EXT.test(n.id || ''))) : [];
     live = new WeakMap();
     const frag = document.createDocumentFragment(); live.set(next, el);
     const fresh = [...next.childNodes].map(t => [t, make(t)]), used = new Set(), keyOf = new Map();
-    for (const [t, l] of fresh) if (!keyOf.has(name(t))) keyOf.set(name(t), l);
+    for (const [t, l] of fresh) { const k = name(t); if (!keyOf.has(k)) keyOf.set(k, []); keyOf.get(k).push(l); } // 同名卡片排隊配對，不掉卡、不移位
     for (const n of seq) {
       if (!olds.has(n)) { frag.appendChild(n); continue; }
-      const l = keyOf.get(name(olds.get(n)));
+      const l = (keyOf.get(name(olds.get(n))) || []).find(x => !used.has(x));
       if (l && !used.has(l)) { used.add(l);
         // 收合狀態與導引先帶過去，不等下一輪補，避免先展開再縮回
         if (n.dataset.collapseKey) l.dataset.collapseKey = n.dataset.collapseKey;
@@ -96,8 +103,8 @@
   const INNER = 'p,li,.ind-guide,.lv,.kpi,.vp-row,.dv-cell,.lvgrid,.kpis';
   const targets = () => { const out = [...document.querySelectorAll('.bar .updwrap,.bar .u,#badge,#multik-nav>button,#multik-session')];
     for (const c of page()?.children || []) { const r = c.getBoundingClientRect(); if (!r.height) continue; out.push(c);
-      if (c.id !== 'multik-detail' && r.bottom > -innerHeight && r.top < innerHeight * 2) for (const n of c.querySelectorAll(INNER)) { // 畫面附近的段落逐段固定
-        const q = n.getBoundingClientRect(); if (q.height && q.bottom > -innerHeight && q.top < innerHeight * 2) out.push(n); } }
+      if (c.id !== 'multik-detail' && r.bottom > -innerHeight * 3 && r.top < innerHeight * 3) for (const n of c.querySelectorAll(INNER)) { // 畫面附近的段落逐段固定（範圍放寬，上方段落變高變矮才不會推到畫面裡的內容）
+        const q = n.getBoundingClientRect(); if (q.height && q.bottom > -innerHeight * 3 && q.top < innerHeight * 3) out.push(n); } }
     return out; };
   const release = box => { held.forEach((h, n) => { if (!box || n === box || box.contains(n)) { n.style.minHeight = ''; held.delete(n); } }); };
   function hold() {
@@ -110,6 +117,25 @@
     }
     for (const [n, h] of grow) { held.set(n, h); n.style.minHeight = h + 'px'; }
     for (const n of held.keys()) if (!n.isConnected) held.delete(n);
+    shrink();
+  }
+  // 內容真的穩定變矮（不是來回抖）就把固定高度降下來，不留大片空白。
+  // 每秒輪流探測幾個：同一格畫面內拿掉 minHeight 量自然高再放回，不會閃；穩定20秒才降，降完補捲動位置。
+  const cand = new WeakMap(); let cursor = 0;
+  function shrink() {
+    const list = [...held.keys()].filter(n => n.isConnected && held.get(n) > 120);
+    if (!list.length) return;
+    let changed = false;
+    for (let i = 0; i < Math.min(6, list.length); i++) {
+      const n = list[cursor++ % list.length], h = held.get(n);
+      if (Math.abs(n.getBoundingClientRect().height - h) > 1) { cand.delete(n); continue; } // 沒被 minHeight 撐住，不用探
+      n.style.minHeight = ''; const nat = n.getBoundingClientRect().height; n.style.minHeight = h + 'px';
+      if (h - nat < 24) { cand.delete(n); continue; }
+      const c0 = cand.get(n); // 自然高要連續穩定 20 秒才降，報價來回換行造成的假變矮不算
+      if (c0 && Math.abs(c0[0] - nat) < 2) { if (Date.now() - c0[1] > 20000) { held.set(n, nat); n.style.minHeight = nat + 'px'; cand.delete(n); changed = true; } }
+      else cand.set(n, [nat, Date.now()]);
+    }
+    if (changed) settle();
   }
   const act = e => { if (e.isTrusted === false) return; actAt = Date.now(); };
   const acted = e => { actAt = Date.now(); // 只放開點到的那一塊，並先把位置補回，再讓按鈕自己的動作執行
@@ -122,7 +148,9 @@
 
   const start = () => {
     const v = view(), pg = page(); if (!v || !pg) return;
-    v.addEventListener('scroll', () => { if (Date.now() - selfAt > 150) capture(); }, { passive: true });
+    let capQueued = false; // 捲動時每格畫面最多量一次位置，不跟手指搶效能
+    v.addEventListener('scroll', () => { if (capQueued || Date.now() - selfAt <= 150) return; capQueued = true;
+      requestAnimationFrame(() => { capQueued = false; if (Date.now() - selfAt > 150) capture(); }); }, { passive: true });
     let on = false; // 自己改 minHeight 不觸發（只看節點與文字）
     const run = () => { if (on || !isK()) return; on = true; settle(); on = false; };
     new MutationObserver(run).observe(pg, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
