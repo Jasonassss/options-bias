@@ -29,6 +29,17 @@ AFTER = {"最大支撐牆": "過去收盤跌破後，隔天平均反彈0.3%（16
          "第一壓力": "過去收盤站上後，隔天沒有續漲優勢（584次）。"}
 CHAIN_URL = "https://raw.githubusercontent.com/Jasonassss/options-bias/main/docs/data/chain.json"
 
+# 穿過後追蹤（使用者 2026-12-23 04:53：跌破/突破後波動放大單邊、還是拉回守住，及下個支撐壓力都要即時推）
+FOLLOW_HOLD = 180                    # 回到另一側要連續維持 3 分鐘才推「守住／站回」（碰線就重算）
+FOLLOW_EXT = (0.003, 0.006, 0.010)   # 穿過後再往同方向延伸 0.3%／0.6%／1.0%（台指 38,500 約 115／230／385 點）各推一次
+FOLLOW_GAP = 180                     # 同一價位兩則延伸推播至少隔 3 分鐘
+FOLLOW_TTL = 3 * 3600                # 穿過後最多追 3 小時；換盤別就停
+HELD_TTL = 3600                      # 守住後再盯 1 小時，期間又穿過才推「守住後又跌破／站上」
+REBREAK_CD = 1800                    # 「守住」「又跌破／又站上」同一價位各 30 分鐘內只推一次（每 4 分鐘換邊也不洗版）
+VOL_WIN, VOL_BASE, VOL_X = 300, 3600, 1.5   # 近 5 分鐘振幅 ≥ 前 1 小時各 5 分鐘振幅平均的 1.5 倍＝波動放大
+LADDER_PCT, LADDER_MIN = 0.3, 500    # 下個支撐/壓力候選：未平倉 ≥ 該側最大量 30% 且 ≥ 500 口
+NEXT_MIN = 0.0003                    # 下個支撐/壓力至少離現價 0.03%（約 12 點），避免報到腳下那一檔
+
 
 def levels(rows, base):
     """規則同 docs/js/oiwall.js：昨收±1500點、最大牆＋第一個達50%的價位、偏薄回 None。"""
@@ -94,6 +105,46 @@ def gex(rows, F, expiry, now, live=None):
             "net": sum(x[1] - x[2] for x in G)}
 
 
+def ladder(rows, spot, lv=None, g=None, flow=None):
+    """下個支撐/壓力的候選價位 {k: [來源…]}：未平倉牆、明顯 Call/Put 未平倉、GEX 集中價位、盤中 SC/SP 賣方牆。"""
+    oi = lambda r, s: (r.get(s) or {}).get("oi") or 0  # noqa: E731
+    R = [r for r in rows if abs(r["k"] - spot) <= 1500]
+    out = {}
+
+    def add(k, lab):
+        if k:
+            out.setdefault(k, [])
+            if lab not in out[k]:
+                out[k].append(lab)
+    for l in lv or []:
+        add(l["k"], l["name"])
+    for s, lab in (("p", "Put"), ("c", "Call")):
+        top = max((oi(r, s) for r in R), default=0)
+        for r in R:
+            if oi(r, s) >= max(LADDER_MIN, top * LADDER_PCT):
+                add(r["k"], f"{lab} {fmt(oi(r, s))}口")
+    if g:
+        add(g.get("up"), "GEX上方集中")
+        add(g.get("dn"), "GEX下方集中")
+    if flow:
+        add(flow[0], "盤中SC賣方牆")
+        add(flow[1], "盤中SP賣方牆")
+    return out
+
+
+def next_levels(cands, spot):
+    """回傳一行「下個支撐 …｜下個壓力 …」。"""
+    dn = [k for k in cands if k <= spot * (1 - NEXT_MIN)]
+    up = [k for k in cands if k >= spot * (1 + NEXT_MIN)]
+
+    def one(lab, ks, pick):
+        if not ks:
+            return f"下個{lab} –（±1500點內沒有明顯價位）"
+        k = pick(ks)
+        return f"下個{lab} {fmt(k)}（差 {fmt(abs(k - spot))} 點，{'、'.join(cands[k][:3])}）"
+    return one("支撐", dn, max) + "\n" + one("壓力", up, min)
+
+
 def session_key(now):
     """日盤 D、夜盤 N（凌晨算前一天的夜盤）。"""
     if now.hour < 6:
@@ -110,6 +161,7 @@ class WallPush:
 
     def __init__(self, send, edit, state_path=None):
         self.send, self.edit, self.path = send, edit, state_path
+        self.hist = []               # [(ts, 台指)] 近 65 分鐘，算波動放大用（不存檔）
         self.s = {}
         if state_path and os.path.exists(state_path):
             try:
@@ -127,9 +179,9 @@ class WallPush:
             json.dump(self.s, f, ensure_ascii=False)
         os.replace(tmp, self.path)
 
-    def _alert(self, key, text, ts):
+    def _alert(self, key, text, ts, cd=COOLDOWN):
         fired = self.s.setdefault("fired", {})
-        if ts - fired.get(key, -1e18) < COOLDOWN:
+        if ts - fired.get(key, -1e18) < cd:
             return None
         self.send(text, False)       # 傳送失敗會丟例外：不記已送，下次再試
         fired[key] = ts
@@ -147,6 +199,9 @@ class WallPush:
         ts, sent = now.timestamp(), []
         if not base or not base.get("rows") or not spot:
             return sent
+        if self.hist and ts - self.hist[-1][0] > 900:
+            self.hist = []           # 中間斷線/休市超過 15 分鐘：波動重算
+        self.hist = [x for x in self.hist if ts - x[0] <= VOL_BASE + VOL_WIN] + [(ts, spot)]
         exp = base["expiry_date"]
         if now >= dt.datetime.fromisoformat(exp + "T13:30:00+08:00"):
             return sent              # 已結算，等期交所公布新合約
@@ -163,9 +218,11 @@ class WallPush:
             self._card(sess, f"台指 {fmt(spot)}\n新合約未平倉太少，牆還沒成形。", ts)
             self._save()
             return sent
+        nx = next_levels(ladder(base["rows"], spot, lv, self.s.get("gex"), flow), spot)
         if first and old:
             t = f"🧱 未平倉更新（{base['data_date'][5:].replace('-', '/')} 盤後，{base.get('expiry', base['code'])}）\n" + self._walls(lv, spot)
-            sent.append(self._alert("oi:" + oid, t, ts))
+            sent.append(self._alert("oi:" + oid, t + "\n" + nx, ts))
+        follow = self.s.setdefault("follow", {})
         # 1) 價格對牆
         for l in lv:
             past = (spot - l["k"]) * (1 if l["up"] else -1) / l["k"]
@@ -181,6 +238,8 @@ class WallPush:
             else:
                 z = "far"
             if z == old_z:
+                if z == "broke" and k not in follow:     # 重開後仍在穿過狀態：靜默接著追
+                    follow[k] = self._new_follow(l, spot, ts, sess)
                 continue
             side = "Call" if l["up"] else "Put"
             gap = fmt(abs(l["k"] - spot))
@@ -192,11 +251,21 @@ class WallPush:
             hint = {"near": "牆擋住的機率跟普通價位差不多，等收盤方向，不要先猜。", "broke": AFTER[l["name"]],
                     "back": "剛才的穿過還不算數，看收盤在哪一邊。"}.get(z)
             if text:
-                text += "\n接下來怎麼看：" + hint + ("\n" + outlook if outlook else "")
+                text += "\n" + nx + "\n接下來怎麼看：" + hint + ("\n" + outlook if outlook else "")
+            f = follow.get(k)
+            if z == "back":
+                text = None          # 退回另一側改由追蹤確認「守住 3 分鐘」才推，貼線來回不洗版
+            elif z == "broke" and f and f["state"] == "held":
+                text = None          # 守住後又穿過：由追蹤推「守住後又跌破／站上」
             # 後端剛啟動時已經穿過的不補響
             if text and not (old_z is None and z == "broke"):
                 sent.append(self._alert(f"z:{k}:{z}", text, ts))
+            if z == "broke" and not f:
+                follow[k] = self._new_follow(l, spot, ts, sess)
             self.s["zone"][k] = z
+        # 1b) 穿過之後：延伸（波動放大＝單邊）或退回並守住
+        for k, f in list(follow.items()):
+            sent.extend(self._follow(k, f, spot, ts, sess, nx))
         # 2) GEX（每分鐘重算）
         if ts - self.s.get("gex_at", 0) >= 60 or first:
             g = gex(base["rows"], spot, exp, now, live)
@@ -206,7 +275,7 @@ class WallPush:
                 for name, lab in (("up", "上方"), ("dn", "下方")):
                     if self._held("g" + name, g[name], ts) and abs(g[name] - ref[name]) / spot >= MOVE:
                         sent.append(self._alert(f"g:{name}:{g[name]}",
-                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）", ts))
+                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts))
                         ref[name] = g[name]
                 pos = g["net"] >= 0
                 if self._held("gpos", pos, ts) and pos != ref["pos"]:
@@ -222,10 +291,10 @@ class WallPush:
             for side, lab, k in (("SC", "壓力", flow[0]), ("SP", "支撐", flow[1])):
                 if k and self._held("f" + side + sess, k, ts):
                     if side in ref and ref[side] != k:
-                        sent.append(self._alert(f"f:{side}:{k}", f"🧭 盤中 {side} {lab}牆 {fmt(ref[side])} → {fmt(k)}（賣方成交最集中，快照估算）", ts))
+                        sent.append(self._alert(f"f:{side}:{k}", f"🧭 盤中 {side} {lab}牆 {fmt(ref[side])} → {fmt(k)}（賣方成交最集中，快照估算）\n" + nx, ts))
                     ref[side] = k
         # 4) 看板
-        g, body = self.s.get("gex"), f"台指 {fmt(spot)}　{now:%H:%M} 更新\n" + self._walls(lv, spot)
+        g, body = self.s.get("gex"), f"台指 {fmt(spot)}　{now:%H:%M} 更新\n" + self._walls(lv, spot) + "\n" + nx
         if g:
             body += f"\nGEX：上方 {fmt(g['up'])}｜下方 {fmt(g['dn'])}，淨值{'正，波動傾向收斂' if g['net'] >= 0 else '負，波動傾向放大'}"
         if flow and any(flow):
@@ -236,6 +305,70 @@ class WallPush:
         self._card(sess, body, ts)
         self._save()
         return [x for x in sent if x]
+
+    @staticmethod
+    def _new_follow(l, spot, ts, sess):
+        d = 1 if l["up"] else -1
+        past = (spot - l["k"]) * d
+        return {"k": l["k"], "up": l["up"], "name": l["name"], "sess": sess, "start": ts, "state": "broke",
+                "ext_n": sum(past >= e * l["k"] for e in FOLLOW_EXT), "peak": past, "back_at": None,
+                "held_at": None, "last": ts}
+
+    def _vol(self, ts):
+        """(近5分鐘振幅, 前1小時每5分鐘振幅平均)；資料不夠回 None。"""
+        def rng(a, b):
+            xs = [p for t, p in self.hist if a < t <= b]
+            return (max(xs) - min(xs)) if len(xs) >= 12 else None
+        now_r = rng(ts - VOL_WIN, ts)
+        prev = [r for i in range(1, VOL_BASE // VOL_WIN + 1)
+                if (r := rng(ts - VOL_WIN * (i + 1), ts - VOL_WIN * i)) is not None]
+        if now_r is None or len(prev) < 3:
+            return None
+        return now_r, sum(prev) / len(prev)
+
+    def _follow(self, k, f, spot, ts, sess, nx):
+        """穿過後追蹤：broke（延伸）→ back（退回計時）→ held（守住，再盯 1 小時）。"""
+        out, follow = [], self.s["follow"]
+        if f["sess"] != sess or ts - f["start"] > FOLLOW_TTL or (f["state"] == "held" and ts - f["held_at"] > HELD_TTL):
+            del follow[k]
+            return out
+        K, up, name = f["k"], f["up"], f["name"]
+        past = (spot - K) * (1 if up else -1)          # 正＝在穿過那一側多少點
+        brk = BREAK * K
+        if f["state"] == "broke":
+            f["peak"] = max(f["peak"], past)
+            n = sum(past >= e * K for e in FOLLOW_EXT)
+            if n > f["ext_n"] and ts - f["last"] >= FOLLOW_GAP:
+                v = self._vol(ts)
+                if v is None:
+                    vt = "近5分鐘波動：開盤或重開後資料還不到 1 小時，先不判斷是否放大。"
+                else:
+                    x = v[0] / v[1] if v[1] else 99
+                    vt = f"近5分鐘振幅 {fmt(v[0])} 點，是前1小時平均 {fmt(v[1])} 點的 {x:.1f} 倍 → " + (
+                        "波動放大，偏單邊走勢。" if x >= VOL_X else "波動沒有明顯放大，是慢慢走，還不算單邊加速。")
+                t = (f"{'📈 站上' if up else '📉 跌破'}{name} {fmt(K)} 後再延伸 {fmt(past)} 點（台指 {fmt(spot)}）\n"
+                     + vt + "\n" + nx)
+                out.append(self._alert(f"ext:{K}:{up}:{f['start']}:{n}", t, ts))
+                f["ext_n"], f["last"] = n, ts
+            if past <= -brk:
+                f["state"], f["back_at"] = "back", ts
+        elif f["state"] == "back":
+            if past >= brk:
+                f["state"] = "broke"                     # 沒守住 3 分鐘又穿過：不響，繼續追延伸
+            elif past >= 0:
+                f["back_at"] = ts                        # 碰線：守住計時重來
+            elif ts - f["back_at"] >= FOLLOW_HOLD:
+                mins = FOLLOW_HOLD // 60
+                t = (f"✅ 站回{name} {fmt(K)} 上方，守住 {mins} 分鐘（台指 {fmt(spot)}；跌破後最深 {fmt(f['peak'])} 點）→ 這次跌破沒延續，偏假跌破。"
+                     if not up else
+                     f"✅ 跌回{name} {fmt(K)} 下方，維持 {mins} 分鐘（台指 {fmt(spot)}；站上後最多 {fmt(f['peak'])} 點）→ 這次突破沒延續，偏假突破，壓力還在。")
+                out.append(self._alert(f"hold:{K}:{up}", t + "\n" + nx, ts, REBREAK_CD))
+                f["state"], f["held_at"], f["last"] = "held", ts, ts
+        elif f["state"] == "held" and past >= brk:
+            t = f"⚠️ {'跌回後又站上' if up else '守住後又跌破'}{name} {fmt(K)}（台指 {fmt(spot)}）\n" + nx
+            out.append(self._alert(f"rb:{K}:{up}", t, ts, REBREAK_CD))
+            follow[k] = dict(self._new_follow(f, spot, ts, sess), last=ts)
+        return [x for x in out if x]
 
     @staticmethod
     def _walls(lv, spot):
@@ -305,11 +438,10 @@ class Outlet:
 def telegram_io(config_path):
     """每次讀 config，手機之後才綁定也能用；沒設定回 None。"""
     import urllib.error
-    from telegram_control import TelegramAPI
+    from telegram_control import TelegramAPI, read_config_json
 
     def conf():
-        with open(config_path, encoding="utf-8") as f:
-            c = json.load(f)
+        c = read_config_json(config_path)  # 出錯只報檔名/行號，不帶 config 內容
         return (c.get("telegram_bot_token") or "").strip(), str(c.get("telegram_chat_id") or "")
 
     def call(method, payload):

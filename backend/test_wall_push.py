@@ -52,7 +52,7 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("靠近最大壓力牆 40,000", self.go(39900, 60)[0])
         self.assertEqual(self.go(39850, 65) + self.go(39890, 70), [])      # 區內晃動不重複
         self.assertIn("站上最大壓力牆", self.go(40050, 120)[0])
-        self.assertIn("又跌回", self.go(39950, 180)[0])
+        self.assertEqual(self.go(39950, 180), [])                           # 退回先不響，要守住 3 分鐘
         self.assertEqual(self.go(40050, 240), [])                           # 30分內不重複
         self.assertIn("站上", self.go(39940, 2000) and "" or self.go(40060, 2010)[0])
 
@@ -129,6 +129,108 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("方向：測試", tg[-1])
         self.assertEqual(ed, [77])                      # 看板用 Telegram 的訊息編號更新
         self.assertEqual(o.snapshot()["events"][-1]["text"], tg[-1])
+
+    # ---- 穿過後追蹤（2026-12-23）----
+    def play(self, path, b=None):
+        """path: [(秒, 價)]，回傳所有響的訊息。"""
+        out = []
+        for s, px in path:
+            out += self.go(px, s, b)
+        return out
+
+    @staticmethod
+    def wall(msgs):
+        """只留價格對牆／追蹤的訊息（去掉 GEX 提醒）。"""
+        return [x for x in msgs if not x.startswith("⚡")]
+
+    def calm(self, mid, t0, t1, amp=15):
+        """t0~t1 每 5 秒在 mid±amp 小幅晃。"""
+        return [(s, mid + (amp if (s // 5) % 2 else -amp)) for s in range(t0, t1, 5)]
+
+    def test_break_then_hold_support(self):
+        self.play(self.calm(38300, 0, 60))
+        self.assertIn("靠近最大支撐牆", self.go(38080, 60)[0])
+        brk = self.go(37950, 120)[0]
+        self.assertIn("跌破最大支撐牆 38,000", brk)
+        self.assertIn("下個壓力 38,000", brk)                              # 跌破的牆變上方壓力
+        self.assertIn("下個支撐", brk)
+        self.assertEqual(self.play([(180, 38100), (300, 38100)]), [])        # 站回未滿 3 分鐘不響
+        got = self.go(38100, 365)
+        self.assertEqual(len(got), 1)
+        self.assertIn("站回最大支撐牆 38,000 上方，守住 3 分鐘", got[0])
+        self.assertIn("跌破後最深 50 點", got[0])
+        self.assertIn("偏假跌破", got[0])
+        self.assertIn("下個支撐", got[0])
+        self.assertIn("下個壓力", got[0])
+        # 守住後又跌破：推一次，30 分鐘內不重推
+        self.assertIn("守住後又跌破最大支撐牆", self.go(37950, 420)[0])
+
+    def test_touch_line_resets_hold_timer(self):
+        self.play(self.calm(38300, 0, 60) + [(60, 38080), (120, 37950), (180, 38100)])
+        self.assertEqual(self.play([(250, 37990), (260, 38100), (365, 38100), (425, 38100)]), [])
+        self.assertIn("守住 3 分鐘", self.go(38100, 430)[0])               # 碰線那刻(250)起算，430 才滿 3 分鐘
+
+    def test_extension_with_vol_expansion_is_one_way(self):
+        self.play(self.calm(38300, 0, 3600))                                 # 1 小時小幅晃（5分鐘振幅 30 點）
+        self.assertIn("靠近", self.go(38100, 3600)[0])
+        self.assertIn("跌破最大支撐牆", self.go(37950, 3620)[0])
+        self.assertEqual(self.go(37870, 3640), [])                          # 已延伸 130 點，但離上一則不到 3 分鐘
+        got = self.play([(s, 37870) for s in range(3645, 3805, 5)])
+        self.assertEqual(len(got), 1)
+        self.assertIn("跌破最大支撐牆 38,000 後再延伸 130 點", got[0])
+        self.assertIn("波動放大，偏單邊走勢", got[0])
+        self.assertIn("下個壓力 38,000", got[0])
+        # 第二段 0.6%（228 點）才再推；第一段不重複
+        self.assertEqual(self.wall(self.play([(s, 37870) for s in range(3805, 4000, 5)])), [])
+        self.assertIn("再延伸 250 點", self.go(37750, 4000)[0])
+
+    def test_slow_extension_not_one_way(self):
+        # 前 1 小時每 5 分鐘就有 ~300 點來回，跌破後慢慢走，5 分鐘振幅沒放大
+        path = [(s, 38300 + (150 if (s // 150) % 2 else -150)) for s in range(0, 3600, 5)]
+        self.play(path)
+        out = self.play([(3600 + i * 5, 38140 - i * 4) for i in range(100)])  # 8 分鐘從 38,140 慢跌到 37,744
+        ext = [x for x in out if "再延伸" in x]
+        self.assertEqual(len(ext), 1)
+        self.assertIn("波動沒有明顯放大", ext[0])
+
+    def test_whipsaw_no_spam(self):
+        self.play(self.calm(38300, 0, 60) + [(60, 38080)])
+        # 30 分鐘內每 30 秒在 37,950/38,050 來回貼線
+        out = self.wall(self.play([(120 + i * 30, 37950 if i % 2 == 0 else 38050) for i in range(60)]))
+        self.assertEqual(len(out), 1)                                       # 只有第一次跌破
+        # 每 4 分鐘換邊（會守住）：30 分鐘內只有 跌破1＋守住1＋又跌破1
+        self.setUp()
+        self.play(self.calm(38300, 0, 60) + [(60, 38080)])
+        out = self.wall(self.play([(s, 37950 if (s - 120) // 240 % 2 == 0 else 38050) for s in range(120, 1920, 5)]))
+        self.assertEqual(len(out), 3, out)
+        self.assertEqual(sum("守住 3 分鐘" in x for x in out), 1)
+
+    def test_resistance_fake_breakout(self):
+        self.go(39000, 0)
+        self.go(39900, 60)
+        self.assertIn("站上最大壓力牆", self.go(40050, 120)[0])
+        self.go(39950, 180)
+        got = self.go(39950, 365)
+        self.assertIn("跌回最大壓力牆 40,000 下方，維持 3 分鐘", got[0])
+        self.assertIn("偏假突破", got[0])
+
+    def test_next_levels_from_ladder(self):
+        b = base()
+        for r in b["rows"]:
+            if r["k"] == 37500:
+                r["p"]["oi"] = 2000                                         # 下方另一個 Put 牆
+        self.go(39000, 0, b)
+        self.go(38080, 60, b)
+        brk = self.go(37950, 120, b)[0]
+        self.assertIn("下個支撐 37,500（差 450 點，Put 2,000口", brk)
+        self.assertIn("下個壓力 38,000（差 50 點，最大支撐牆", brk)
+        self.assertIn("下個支撐 37,500", self.f.edits[-1][1] if self.f.edits else self.f.sent[0][0])
+
+    def test_restart_while_broken_tracks_silently(self):
+        self.go(37700, 0)                                                   # 啟動時已在牆下 300 點
+        out = self.play([(s, 37700) for s in range(5, 400, 5)])
+        self.assertEqual(out, [])                                           # 不補響、不補報已走過的延伸
+        self.assertIn("再延伸", self.go(37600, 400)[0])                     # 再往下到 0.6% 才推
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""

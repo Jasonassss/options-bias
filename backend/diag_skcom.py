@@ -6,7 +6,8 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import create_skcom_objects, _get_events
 
-cfg = json.load(open(os.path.join(os.path.dirname(__file__), "config.json"), encoding="utf-8"))
+from telegram_control import read_config_json  # 出錯只報檔名/行號，不帶 config 內容
+cfg = read_config_json(os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json"))
 import pythoncom, comtypes.client
 pythoncom.CoInitialize(); print("[diag] CoInitialize STA ok")
 center, quote, reply, sk, _order = create_skcom_objects(comtypes.client, cfg)

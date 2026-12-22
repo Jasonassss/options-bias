@@ -90,12 +90,25 @@ TEXT_COMMANDS = {
 }
 
 
+def read_config_json(path):
+    """讀 config.json；出錯只報檔名＋錯誤類型＋行/欄，絕不帶出檔案內容、帳密或 token。"""
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{name} 讀取失敗：JSONDecodeError 第 {e.lineno} 行第 {e.colno} 欄") from None
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{name} 讀取失敗：UnicodeDecodeError 位元組位置 {e.start}（請存成 UTF-8）") from None
+    except OSError as e:
+        raise ValueError(f"{name} 讀取失敗：{type(e).__name__}") from None
+
+
 def load_config(path=CONFIG_PATH):
     cfg = {"host": "127.0.0.1", "port": 8765,
            "telegram_bot_token": "", "telegram_chat_id": ""}
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            cfg.update(json.load(f))
+        cfg.update(read_config_json(path))
     return cfg
 
 
@@ -103,8 +116,7 @@ def save_config_key(path, key, value):
     """只改一個 key，保留 config.json 其他內容（含群益帳密）。"""
     cfg = {}
     if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
+        cfg = read_config_json(path)  # 讀失敗就丟錯、不覆寫，避免帳密被清掉
     cfg[key] = value
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
