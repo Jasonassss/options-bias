@@ -20,7 +20,7 @@
 - 2026-12-18 基準：日盤收 38,757，夜盤收 39,571（+814），燈號強烈偏多，溫度 56.3 中性。
 
 ## 待接手事項
-- [ ] **【Muse 優先】部署 TG 即時推播新版到使用者電腦**（使用者 2026-12-23 04:22 指示由 Muse 部署；PR #202 已合併）
+- [x] **【Muse 優先】部署 TG 即時推播新版到使用者電腦**（使用者 2026-12-23 04:22 指示由 Muse 部署；PR #202 已合併）——2026-12-23 04:32 Claude 在使用者電腦完成：三檔從 main 同步、舊檔備份 *.bak-20261223-pre-tg2，config.json 未動；舊後端已停，8765 只剩新後端；health build＝2026-12-23-wall-push-tg2、群益 subscribed 130 檔、wall_push 運作中。之後同晚再部署 PR #204（見交接紀錄），build 字串未變。
   1. 先備份 `Documents\options-bias\backend\server.py`、`wall_push.py`。
   2. 從 main 同步三檔：`backend/server.py`（sha256 開頭 39348e0bb9eb）、`backend/wall_push.py`（098c4795a995）、`push/push.py`（b1861e82762d，放專案根目錄的 push 資料夾，沒有就新建）。**不要動 config.json**。
   3. 重開後端。時間選 05:00 夜盤收盤後、08:40 日盤前，避免盤中斷線；確認沒有舊後端佔住 8765。
@@ -50,6 +50,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 跌破/突破後追蹤＋下個支撐壓力推播（使用者 04:53「跌破支撐後有沒有波動放大成單邊走勢，或是拉回來守住；下個支撐下個壓力位在哪，都要即時推播」；PR #204，Claude 自行合併，**使用者電腦已部署並於 05:00 夜盤收盤後重開**，待 Muse 事後檢查）：
+  - 做了什麼：backend/wall_push.py 穿過牆後開始追蹤：①回到另一側連續 3 分鐘才推「✅ 站回…守住，偏假跌破」（壓力為「跌回…偏假突破」），碰線計時重來；原本一退回就推的「又站回／又跌回」拿掉 ②往同方向延伸 0.3%／0.6%／1.0%（約 115／230／385 點）各推一次，附近 5 分鐘振幅 vs 前 1 小時每 5 分鐘振幅平均，≥1.5 倍寫「波動放大，偏單邊走勢」，否則「沒有明顯放大」；資料不到 1 小時（重開後）寫先不判斷 ③守住後又穿過推「⚠️ 守住後又跌破／又站上」 ④所有牆相關推播與 📍 看板附「下個支撐／下個壓力」（差幾點＋來源：未平倉牆、±1500 點內 Call/Put 未平倉 ≥ 該側最大 30% 且 ≥500 口、GEX 集中價位、盤中 SC/SP 賣方牆；至少離現價 0.03%）。
+  - 防洗版：同價位兩則延伸至少隔 3 分鐘；「守住」「又跌破」同價位各 30 分鐘一次；追蹤最多 3 小時、換盤別停、守住後再盯 1 小時。門檻都是 wall_push.py 開頭常數（FOLLOW_HOLD、FOLLOW_EXT、FOLLOW_GAP、VOL_*、REBREAK_CD、FOLLOW_TTL、HELD_TTL、LADDER_*、NEXT_MIN），為預設值、尚未回測，**不要憑感覺改**，要改先跑 test_wall_push.py。
+  - 證據：test_wall_push.py 19 項中 18 過、1 跳過（需 12/22 盤後檔，已換日）；新增 9 個模擬報價情境（站回守住、碰線重算、延伸＋波動放大、慢跌沒放大、每 30 秒貼線 30 分鐘只 1 則、每 4 分鐘換邊 30 分鐘 3 則、假突破、下個支撐壓力來源、重開時已穿過不補報）。電腦重開後看板已顯示下個支撐/壓力。未驗證：真實盤中的跌破後追蹤推播。燈號未動。
+- 2026-12-23 Claude config 讀取出錯不帶出內容（使用者要求；PR #204，使用者電腦已部署）：server.py／telegram_control.py／wall_push.py／diag_skcom.py 讀 config.json 改走 read_config_json()，出錯只報檔名＋錯誤類型＋行/欄，不輸出檔案內容；save_config_key 讀失敗不覆寫。背景：先前一次外洩是部署時用 PowerShell 檢查 config 的錯誤訊息帶出內容，不是後端程式造成的；已建議使用者更換相關密碼與 token。TG 控制程式已重開成新版（只剩一份在跑）。
 - 2026-12-23 Claude 即時推播恢復 Telegram（使用者 04:19「要即時推播」，電腦上 PR #198 版已實際用真實群益報價推成功；分支 claude/tg-realtime，Claude 自行合併，待 Muse 部署）：Telegram＋網頁都送，提醒加「接下來怎麼看」與方向背景，Windows 仍預設不跳，build=2026-12-23-wall-push-tg2。**部署三檔：backend/wall_push.py、backend/server.py、push/push.py（放在專案根目錄的 push 資料夾）**，再重開後端；沒部署前現有版本照常推。上一則「不要部署會發 Telegram 的版本」作廢。燈號未動。
 - 2026-12-23 Claude 推播加「接下來怎麼看」（使用者要求每則都要能幫助判斷後續；分支 claude/push-outlook，Claude 自行合併，待 Muse 事後檢查）：新增 push/push.py（Claude 雲端排程用，morning/intra/evening 三種訊息，直接讀 main 上這支檔案執行，**改壞會影響使用者手機推播，改前請先三種都跑一次**）、backtests/outlook.py。內含美股 P/C 極端預警（使用者明確要求）。判讀數字凍結，不要憑感覺改。網站與燈號未動、backend 不用重開。
 - 2026-12-23 Claude 盤中提醒改成不用 Telegram（使用者 03:45 指示「不要用tg推播」「windows也先不用跳」；分支 claude/wall-push-no-tg，Claude 自行合併）：wall_push 只顯示在網頁，Windows 通知也預設關（config wall_push_windows:true 才跳）（新端點 /api/wall-push，③未平倉牆卡片顯示即時看板與提醒），build=2026-12-23-wall-push-local。**部署只需 wall_push.py、server.py 兩檔**，不要部署 PR #198 的版本（會發 Telegram）。Telegram 仍只做後端控制。燈號未動。
