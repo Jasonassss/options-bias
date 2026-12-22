@@ -109,7 +109,7 @@
     const html = `<div><b style="font-size:18px">推薦組合一鍵開關</b></div>`
       + `<button type="button" id="combo1-btn" class="${active ? 'combo-on' : 'combo-off'}">組合測試1${active ? '（開啟中，再按回復）' : ''}</button>`
       + `<span>按下去只開這 7 個、其他關閉：布林中軌/20MA（短線趨勢）・KD＋趨勢（動能）・SNR（漲得乾不乾淨）・關鍵價＋量能（突破真假）・HTF（週線大方向）・43MA（中線壓力）・End Young D＋廣度（主力與中小型有沒有跟，⑧/⑥頁看）。`
-      + `${active ? '<b>目前組合測試1開啟中</b>，其他指標卡已隱藏；再按一次回復你原本的開關。' : '目前未開啟，照你原本的開關顯示。'}</span>`;
+      + `${active ? '<b>目前組合測試1開啟中</b>，②K線/⑧/⑥頁非組合卡已隱藏（其他分頁不受影響）；再按一次回復你原本的開關。' : '目前未開啟，照你原本的開關顯示。'}</span>`;
     if (bar.innerHTML !== html) {
       bar.innerHTML = html;
       bar.querySelector('#combo1-btn').onclick = () => active ? restore() : applyCombo1();

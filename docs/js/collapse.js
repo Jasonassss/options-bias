@@ -27,7 +27,7 @@
 
   const apply = (el, btn, collapsed) => {
     if (el.classList.contains('is-collapsed') !== collapsed) el.classList.toggle('is-collapsed', collapsed);
-    const txt = collapsed ? '打開 ▸' : '隱藏 ▾';
+    const txt = collapsed ? '打開 ›' : '隱藏 ⌄'; // ▾/▸ 在部分字型缺字變方框，改用常見字元
     if (btn.textContent !== txt) btn.textContent = txt;   // 值沒變不寫，避免 MutationObserver 自我觸發無限重跑
     const ex = String(!collapsed);
     if (btn.getAttribute('aria-expanded') !== ex) btn.setAttribute('aria-expanded', ex);

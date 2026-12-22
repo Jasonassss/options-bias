@@ -811,7 +811,8 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
     const today = todayISO(), expired = today > VCUP.date, isDay = today === VCUP.date;
     const bar = bars.find(b => b.t === VCUP.date);
     const open = bar?.o ?? null;
-    const [name, col, note] = vcupScenario(px, open);
+    const judgePx = expired ? (bar?.c ?? null) : px; // 過期劇本用當天收盤結算對照，不用今日價判定
+    const [name, col, note] = vcupScenario(judgePx, open);
     // 記錄週一實際開盤與走勢（後端 Store 或 localStorage），供每日08:35驗證劇本
     if (isDay || bar) {
       Store.load('vcup').then(recs => {
@@ -834,8 +835,8 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
     return `<section class="sec" id="vcup-card" style="border-color:#c77dff${expired ? ';opacity:.45' : ''}"><h2>週一劇本價位（2026-12-21 專用${expired ? '・已過期' : ''}）</h2>
 <p>來源：Threads <b>@ven50353</b> 2026-12-20 貼文——台指反彈 <b class="r">5,296 點</b>趨勢多、富台指換倉成本約 <b class="num">40,000</b> 整數；週五夜盤收 <b class="num">39,571</b>。
 ${open ? `週一實際開盤 <b class="num" style="font-size:18px">${n(open)}</b>${bar ? `、高 <b class="r">${n(bar.h)}</b>、低 <b class="g">${n(bar.l)}</b>` : ''}。` : '週一開盤價待開盤後自動記錄。'}
-現價 <b class="num" style="font-size:20px">${n(px)}</b>${live ? '（群益即時）' : '（盤後/夜盤參考）'}。</p>
-<p><b style="color:${col};font-size:22px">目前落入：${name}</b><br>${note}。</p>
+${expired ? `當天收盤 <b class="num" style="font-size:20px">${n(bar?.c)}</b>（已結算對照，不用今日價判定）` : `現價 <b class="num" style="font-size:20px">${n(px)}</b>${live ? '（群益即時）' : '（盤後/夜盤參考）'}`}。</p>
+<p><b style="color:${col};font-size:22px">${expired ? '當天落入' : '目前落入'}：${name}</b><br>${note}。</p>
 <div class="sigs">${rows}</div>
 <p><b>劇本總表（白話）：</b>①開 <b class="num">39,659</b> 附近 → 拉回 <b class="g">39,361</b> 不破找多；
 ②開 <b class="num">39,361</b> 附近 → 突破 <b class="r">39,880</b> 找多；
@@ -850,7 +851,7 @@ ${expired ? '日期已過，本卡自動淡化，只留紀錄對照。' : '過 2
     if (S.route !== 'decision') return;
     if (bars.length < 200) { el.innerHTML = '<p class="empty">台指期日 K 不足 200 根，算不出每日決策。</p>'; return }
     // 群益即時報價連上時，用即時價取代最後一根收盤估算溫度/通道（法人與 PCR 仍是盤後）
-    const livePx = S.src === 'live' && !S.chain.demo ? S.chain.underlying.price : null;
+    const livePx = S.src === 'live' && !S.chain.demo && txSession() === '早盤' ? S.chain.underlying.price : null; // 盤前夜盤價不可當今日收盤判讀
     const useBars = livePx ? bars.map((b, i) => i === bars.length - 1
       ? { ...b, c: livePx, h: Math.max(b.h, livePx), l: Math.min(b.l, livePx) } : b) : bars;
     const { L, comps, temp } = temperature(useBars);

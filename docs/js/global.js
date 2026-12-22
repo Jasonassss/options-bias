@@ -195,7 +195,7 @@ ${vixBanner(label, v, lv)}
     const vx = D.vx_fut;
     el.innerHTML = `<section class="hero"><h1>富台・摩台・費半・VIX・夜盤</h1>
 <p>外資在海外交易的台股期貨（富台、摩台）、市場恐慌程度（台股 VIX、美國 VIX 與 VIX 期貨），加上台指期日盤/夜盤價差。這些是「隔夜情緒」指標：台股休市時海外先動，隔天開盤常往那個方向跳。</p></section>
-${ovBanner()}
+<!-- VIX橫幅在下方台股/美國VIX卡內各有一份，這裡不再重複放 ovBanner（2026-12-22檢測：富台VIX兩張重複） -->
 
 <section class="sec"><h2>台指期日盤 / 夜盤 <small class="muted">${tx ? esc(tx.date) + '・' + esc(tx.contract) + ' 合約' : ''}</small></h2>
 ${tx ? `<div class="lvgrid">

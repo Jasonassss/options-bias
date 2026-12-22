@@ -131,10 +131,12 @@ ${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${c
     // ---- CB賣回/到期180天風險清單 ----
     let riskHtml = '';
     if (cb?.risk180?.length) {
-      riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180_n}件）</h3>
+      const seenRisk = new Set();
+      cb.risk180 = cb.risk180.filter(e => { const k = [e.d, e.kind, e.code].join('|'); if (seenRisk.has(k)) return false; seenRisk.add(k); return true; });
+      riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180.length}件）</h3>
 <p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。價格為逐檔最近收盤（日期見表）。</p>
 <div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>剩天</th><th>種類</th><th>代碼</th><th>名稱</th><th>最近價</th><th>賣回價</th><th>餘額億</th></tr></thead><tbody>
-${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${esc(e.kind)}</td><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td class="num">${e.price ?? '–'}${e.price_d ? '<br><small>' + e.price_d + '</small>' : ''}</td><td class="num">${e.put_price ?? '–'}</td><td class="num">${e.outstanding_yi}</td></tr>`).join('')}
+${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${esc(e.kind)}</td><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td class="num">${e.price ?? '–'}${e.price_d ? '<br><small>' + e.price_d + '</small>' : ''}</td><td class="num">${e.put_price ?? '–'}</td><td class="num">${e.outstanding_yi > 0 ? e.outstanding_yi : '–'}</td></tr>`).join('')}
 </tbody></table></div>`;
     }
 

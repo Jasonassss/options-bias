@@ -327,7 +327,7 @@ ${tripleCard()}
 <div class="heat" role="list" aria-label="族群熱力圖">${boxes.map(x => {
       const s2 = x.item.s, area = x.w * x.h;
       // 字級依方塊寬高縮放（cqw＝熱力圖寬的百分比），小方塊縮字但名稱＋漲跌幅永遠顯示
-      const fs = Math.max(1.0, Math.min(2.4, x.w * 0.9 / Math.max(s2.name.length, 4.5), x.h * 0.40));
+      const fs = Math.max(0.85, Math.min(2.4, x.w * 0.82 / Math.max(s2.name.length, 4.5), x.h * 0.36)); // 小方塊縮字避免截斷
       const big = area > 260, mid = area > 70;
       return `<button class="heatbox${s2.name === selSector ? ' sel' : ''}" data-sec="${esc(s2.name)}" role="listitem"
         style="left:${x.x}%;top:${x.y}%;width:${x.w}%;height:${x.h}%;background:${heat(s2.pct)};font-size:${fs}cqw"

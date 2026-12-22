@@ -126,8 +126,12 @@ function simTick() {
 function liveBar() {
   const k = S.market?.kline, U = S.chain?.underlying?.price; if (!k?.length || U == null) return;
   if (S.chain.demo || (S.src !== 'live' && S.src !== 'relay')) return;   // 示範／盤後報價不要畫進 K 線（中繼是真報價只是延遲，可畫）
+  // 只有早盤（08:45–13:45 台北）才把即時價寫進今日日K。盤前夜盤收盤價不是今日日K收盤，
+  // 寫進去會污染三關/SNR/型態/判斷紀錄（2026-12-22 盤前檢測 bug）；夜盤/已收盤只顯示在頂欄。
+  if (txSession() !== '早盤') return;
   let b = k[k.length - 1];
   if (S.market?.flags?.kline === 'taifex' && b.d < todayISO()) { b = { d: todayISO(), o: U, h: U, l: U, c: U, v: 0, live: true }; k.push(b) }
+  if (b.d !== todayISO()) return; // 最後一根不是今天（假日/資料未更新）不改寫歷史K
   b.c = U; b.h = Math.max(b.h, U); b.l = Math.min(b.l, U);
 }
 
@@ -556,34 +560,12 @@ function route() {
 addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
 
-
-/* 資料年齡（2026-12-22 使用者要求：每頁頂欄更新行下方顯示多久前更新，每秒跳動、過舊變色） */
-function fmtAge(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  if (sec < 60) return sec + ' 秒前';
-  if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒前';
-  if (sec < 86400) return Math.floor(sec / 3600) + ' 小時 ' + Math.floor(sec % 3600 / 60) + ' 分前';
-  return Math.floor(sec / 86400) + ' 天 ' + Math.floor(sec % 86400 / 3600) + ' 小時前';
-}
-function renderAge() {
-  const el = $('age'); if (!el || !S.chain) return;
-  const c = S.chain; let ts = NaN, label = '資料', warn = 300, bad = 900;
-  if (S.mode === 'relay' && S.relayDataAt) { ts = Date.parse(S.relayDataAt); label = '中繼資料'; warn = 300; bad = 900; }
-  else if (S.mode === 'live') { ts = c.updated ? Date.parse(c.updated) : NaN; label = '即時報價'; warn = 60; bad = 300; }
-  else if (c.data_date) { ts = Date.parse(c.data_date + 'T13:45:00+08:00'); label = '盤後資料（' + c.data_date.slice(5).replace('-', '/') + '）'; warn = 86400; bad = 4 * 86400; }
-  else if (c.updated) { ts = Date.parse(c.updated); label = '資料'; }
-  if (isNaN(ts)) { el.textContent = label + '更新時間未知'; el.style.color = 'var(--org)'; return; }
-  const sec = (Date.now() - ts) / 1000;
-  el.textContent = label + ' ' + fmtAge(sec) + '更新' + (sec > bad ? ' ⚠️太舊，請檢查連線' : sec > warn ? '（偏舊）' : '');
-  el.style.color = sec > bad ? 'var(--red)' : sec > warn ? 'var(--yel)' : 'var(--grn)';
-}
-setInterval(renderAge, 1000);
-
 function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
   b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(S.relayDataAt || '').slice(11, 19)}・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  const db = $('demoBanner'); if (db) db.hidden = !(S.src === 'demo' || c.demo);
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
@@ -596,7 +578,6 @@ function renderBar() {
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
-  renderAge();
 }
 /* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
    舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，

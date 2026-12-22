@@ -639,6 +639,9 @@ ${kpi('k-bb', '%B', v.pctB.toFixed(2), state, v.pctB > 1 ? 'r' : v.pctB < 0 ? 'g
     }
     for (const x of levels) {
       x.type = x.p > L.c ? '壓力' : '支撐';
+      // 標籤講清楚翻轉：低點群在現價上方＝已跌破轉壓力；高點群在現價下方＝已突破轉支撐（不是標反）
+      if (x.type === '壓力' && /低點/.test(x.label)) x.label += '（已跌破，轉壓力）';
+      if (x.type === '支撐' && /高點/.test(x.label)) x.label += '（已突破，轉支撐）';
       x.dist = x.p - L.c; x.distPct = x.dist / L.c * 100;
     }
     levels.sort((a, b) => b.p - a.p);
