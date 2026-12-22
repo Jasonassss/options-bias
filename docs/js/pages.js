@@ -150,7 +150,7 @@ ${kpi('k-ma', '20 日線', n(ma2[ma2.length - 1]), ma1[ma1.length - 1] > ma2[ma2
     const L = k[k.length - 1];
     g += `<rect x="${W - padR + 1}" y="${y(L.c) - 9}" width="${padR - 2}" height="18" rx="3" fill="#f5c518"/><text x="${W - padR + 4}" y="${y(L.c) + 4}" class="ax" fill="#1a1300">${n(L.c)}</text>`;
     g += `<text x="0" y="${H + VH + 14}" class="ax">${k[0].d}</text><text x="${W - padR}" y="${H + VH + 14}" class="ax" text-anchor="end">${L.d}</text>`;
-    g += `<line id="kx" x1="0" x2="0" y1="0" y2="${H + VH}" stroke="#ffffff55" visibility="hidden"/><rect width="${W - padR}" height="${H + VH}" fill="transparent" id="khit"/></svg>`;
+    g += `<line id="kx" x1="0" x2="0" y1="0" y2="${H + VH}" stroke="#ffffff55" visibility="hidden"/><rect width="${W - padR}" height="${H + VH}" fill="transparent" id="khit" style="touch-action:none"/></svg>`;
     box.innerHTML = g;
     const hit = box.querySelector('#khit'), cx = box.querySelector('#kx');
     const show = e => {
@@ -159,7 +159,30 @@ ${kpi('k-ma', '20 日線', n(ma2[ma2.length - 1]), ma1[ma1.length - 1] > ma2[ma2
       const pc = i ? k[i - 1].c : b.o;
       $('kinfo').innerHTML = `<b>${b.d}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}`;
     };
-    hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show);
+    let kt = null; // 觸控方向鎖（同 multik）：直滑手動捲 main、橫拖十字線、鎖讀值框高度防推圖
+    hit.addEventListener('pointermove', e => {
+      if (e.pointerType === 'mouse') { show(e); return; }
+      if (!kt || e.pointerId !== kt.id) return;
+      const dx = e.clientX - kt.x, dy = e.clientY - kt.y;
+      if (!kt.mode) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        kt.mode = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'scroll' : 'cross';
+      }
+      e.preventDefault();
+      if (kt.mode === 'scroll') { const v = document.getElementById('view'); if (v) v.scrollTop = kt.sy - dy; return; }
+      show(e);
+    }, { passive: false });
+    hit.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'mouse') {
+        const info = $('kinfo'); if (info) info.style.minHeight = info.offsetHeight + 'px';
+        kt = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: null, sy: document.getElementById('view')?.scrollTop || 0 };
+        try { hit.setPointerCapture(e.pointerId) } catch (err) {}
+      }
+      show(e);
+    });
+    const kend = e => { if (kt && e.pointerId === kt.id) { kt = null; const info = $('kinfo'); if (info) info.style.minHeight = ''; } };
+    hit.addEventListener('pointerup', kend);
+    hit.addEventListener('pointercancel', kend);
   }
   P.kline = { render: kline, tick(el) { const keep = $('kinfo')?.innerHTML; kline(el); if (keep && $('kinfo')) $('kinfo').innerHTML = keep } };
   Object.assign(X, {

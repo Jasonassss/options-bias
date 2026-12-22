@@ -82,7 +82,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
 .multik-zoom .mz-val{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:560px){body .multik-ta{grid-template-columns:repeat(2,minmax(0,1fr))}.multik-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 .mk-cross-info{min-height:46px;font-size:13.5px;line-height:1.6;background:#241a1c;border:1px solid var(--line,#4a3a3a);border-radius:8px;padding:6px 10px;margin:6px 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.multik-chart svg.mk-main-svg{touch-action:pan-y;cursor:crosshair}`;
+.multik-chart svg.mk-main-svg{touch-action:none;overscroll-behavior:contain;cursor:crosshair}`;
   document.head.appendChild(style);
 
   const fmt = (v, dec) => v == null || !isFinite(v) ? '—'
@@ -768,8 +768,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     return { bars, lines, hlines, zones, markers, vlines, notes, subs, fut: Math.min(fut, 40) };
   }
 
-  // 十字線（2026-12-22 使用者要求）：8指數詳情圖滑鼠移動/手指橫拖吸附單根K棒讀值；
-  // touch-action:pan-y＝縱移捲頁、橫移看K，不跟拉條/捲動打架；放開/移開恢復最新一根。
+  // 十字線（2026-12-22 使用者要求）：8指數+自選詳情圖滑鼠移動/手指橫拖吸附單根K棒讀值。
+  // 2026-12-23 修「點K棒畫面往上移」：touch-action:none 不讓瀏覽器接管手勢（pan-y 時斜拖會被捲頁），
+  // 改方向鎖：直滑手動捲 main、橫拖十字線；點按先鎖讀值框高度（少一行提示會縮高推圖），放開恢復。
   const crossState = {};
   function crossInfo(st, i) {
     const b = st.k[i], gi = st.off + i, prev = st.all[gi - 1];
@@ -826,23 +827,33 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (e.pointerType === 'mouse') { show(e); return; }
       if (!touch || e.pointerId !== touch.id) return;
       const dx = e.clientX - touch.x, dy = e.clientY - touch.y;
-      if (!touch.active) {
-        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { touch = null; return; } // 縱移＝捲頁，不啟動十字線
-        if (Math.abs(dx) < 6) return;
-        touch.active = true;
-        try { touch.svg.setPointerCapture(e.pointerId) } catch (err) {}
+      if (!touch.mode) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return; // 未定方向前不捲不換，避免抖動
+        touch.mode = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'scroll' : 'cross';
+        if (touch.mode === 'scroll') hide(touch.svg); // 直滑＝捲頁，十字線收起、讀值回最新
       }
-      e.preventDefault(); show(e);
+      e.preventDefault();
+      if (touch.mode === 'scroll') { const v = document.getElementById('view'); if (v) v.scrollTop = touch.sy - dy; return; }
+      show(e);
     }, { passive: false });
     document.addEventListener('pointerdown', e => {
       const svg = e.target.closest?.('svg.mk-main-svg'); if (!svg) return;
       if (e.pointerType === 'mouse') { show(e); return; }
-      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, active: false };
+      const info = svg.closest('.multik-chart')?.querySelector('[data-mk-cross-info]');
+      if (info) info.style.minHeight = info.offsetHeight + 'px'; // 鎖高：換讀值少一行提示也不推圖
+      touch = { id: e.pointerId, x: e.clientX, y: e.clientY, svg, mode: null,
+        sy: document.getElementById('view')?.scrollTop || 0 };
+      try { svg.setPointerCapture(e.pointerId) } catch (err) {}
       show(e); // 點按先顯示該根，橫拖跟著換，放開恢復最新
     });
     const end = e => {
       if (e.pointerType === 'mouse') return;
-      if (touch && e.pointerId === touch.id) { hide(touch.svg); touch = null; }
+      if (touch && e.pointerId === touch.id) {
+        hide(touch.svg);
+        const info = touch.svg.closest('.multik-chart')?.querySelector('[data-mk-cross-info]');
+        if (info) info.style.minHeight = '';
+        touch = null;
+      }
     };
     document.addEventListener('pointerup', end);
     document.addEventListener('pointercancel', end);
