@@ -60,7 +60,18 @@
     }
     if (dirty) wr(KEY, st);
   }
-  let html = '';
+  let html = '', LV = null, lvAt = 0;
+  // 上線後每日結算（backtests/oi_wall.py live，盤後自動更新）
+  async function loadLive() {
+    if (Date.now() - lvAt < 6e5) return; lvAt = Date.now();
+    try { LV = await getJSON('data/oiwall_live.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 讀不到就不顯示這段 */ }
+  }
+  function liveHTML() {
+    const m = LV?.stats?.max; if (!m) return '';
+    const last = LV.events.filter(e => e.w.endsWith('max')).slice(-5).reverse();
+    return `<p><b>上線後每日驗證（${esc(LV.freeze)} 之後的新資料）：</b>${esc(LV.text)}${m.n ? `。兩道最大牆守住 ${m.hold}%，普通價位 ${m.base}%` : ''}。</p>`
+      + (last.length ? `<p class="muted">最近：${last.map(e => `${esc(e.d.slice(5))} ${esc(LV.names[e.w])} ${n(e.k)} ${e.hold ? '守住' : '沒守住'}`).join('；')}</p>` : '');
+  }
   function render() {
     const host = $('tqscroll'); if (!host) return;
     let el = $('oiwall');
@@ -80,10 +91,10 @@
 ${c.expiry_date === today ? '<p class="warn">這個合約今天結算，收盤後這幾道牆就作廢，會換成下一個合約重算。</p>' : ''}
 <p><label><input type="checkbox" data-w="on" ${g.on ? 'checked' : ''}> 靠近或穿過時提醒</label>　<label><input type="checkbox" data-w="sound" ${g.sound ? 'checked' : ''}> 聲音</label></p>
 <p class="muted">做什麼用：台指期走到大量未平倉的價位時叫你看一眼。小週期用，看當天到結算前。未平倉為 ${esc(oiDate)} 盤後。差 0.3% 內算靠近，每道牆靠近、穿過各提醒一次；要開著網頁且接上群益即時報價才會響。</p>
-<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>`;
+<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}`;
     if (h !== html) { html = h; el.innerHTML = h }
   }
-  const tick = () => { try { check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };
+  const tick = () => { try { loadLive(); check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };
   setInterval(tick, 3000); setTimeout(tick, 800);
   window.__oiWall = { levels, stateOf, check, current };
 })();
