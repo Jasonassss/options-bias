@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-watch-today-close"
+BACKEND_BUILD = "2026-12-22-watch-today-close-ssl"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -84,6 +84,25 @@ def _firewall_diag_thread(port):
 # 固定觀察/自選代碼（與 build_stocks.py WATCH_CODES 同步）：三重底四檔＋自選中華電信2412。
 # heatmap() 強制併入這些代碼抓即時價，掉出族群 top20 也不消失。
 WATCH_CODES = ("2330", "2317", "2454", "2308", "2412")
+
+
+def _urlopen_public(req, timeout=10):
+    """公開行情抓取：先正常驗證憑證；PC 上 Python 驗證 MIS 憑證失敗
+    （Missing Subject Key Identifier，2026-12-22 實測 heatmap 全滅根因）時
+    改不驗證重試一次。只用於無帳密的公開報價，不傳任何使用者資料。"""
+    import ssl
+    import urllib.request
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except Exception as e:  # noqa: BLE001
+        if "CERTIFICATE_VERIFY_FAILED" not in str(e):
+            raise
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        return urllib.request.urlopen(req, timeout=timeout, context=ctx)
+
+
 import json
 import os
 import re
@@ -352,7 +371,7 @@ class Backend:
             req = urllib.request.Request(url, headers={
                 "User-Agent": "Mozilla/5.0",
                 "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
-            with urllib.request.urlopen(req, timeout=10) as r:
+            with _urlopen_public(req, timeout=10) as r:
                 arr = json.loads(r.read().decode("utf-8", "ignore")).get("msgArray", [])
             for q in arr:
                 try:
@@ -404,7 +423,7 @@ class Backend:
                 req = urllib.request.Request(
                     "https://jasonassss.github.io/options-bias/data/stocks.json",
                     headers={"User-Agent": "Mozilla/5.0"})
-                with urllib.request.urlopen(req, timeout=10) as r:
+                with _urlopen_public(req, timeout=10) as r:
                     base = json.loads(r.read().decode("utf-8"))
             except Exception as e:  # noqa: BLE001
                 out = {"error": f"族群清單抓不到：{e}", "watch": self._watch_fallback(),
@@ -435,7 +454,7 @@ class Backend:
                 req = urllib.request.Request(url, headers={
                     "User-Agent": "Mozilla/5.0",
                     "Referer": "https://mis.twse.com.tw/stock/index.jsp"})
-                with urllib.request.urlopen(req, timeout=12) as r:
+                with _urlopen_public(req, timeout=12) as r:
                     arr = json.loads(r.read().decode("utf-8", "ignore")).get("msgArray", [])
             except Exception as e:  # noqa: BLE001
                 mis_errors.append(f"{i // 100}: {e}")
@@ -595,7 +614,7 @@ class Backend:
                         data=json.dumps(body).encode(),
                         headers={"Content-Type": "application/json", "User-Agent": "Mozilla/5.0",
                                  "Referer": "https://mis.taifex.com.tw/futures/"})
-                    with urllib.request.urlopen(req, timeout=8) as r:
+                    with _urlopen_public(req, timeout=8) as r:
                         txt = r.read().decode("utf-8", "ignore")
                     m = re.search(r'"(?:LastPrice|CLastPrice|Price|last)"\s*:\s*"?([0-9]+\.[0-9]+)', txt)
                     if m and 5 <= float(m.group(1)) <= 150 and ("VIX" in txt or "波動率" in txt):
