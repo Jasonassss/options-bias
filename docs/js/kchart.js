@@ -3126,7 +3126,7 @@ ${x.kdExtreme ? `<div class="banner">⚠️ ${x.label} KD 極端值警示：K ${
     const bull = order.length > 1 && order.every((v, i) => !i || order[i - 1] >= v), bear = order.length > 1 && order.every((v, i) => !i || order[i - 1] <= v);
 
     // 排版（2026-12-21 使用者要求）：台指期主圖已移除（與指數清單台指期詳情重複，拉條縮放/往前看已加進全部清單標的詳情）；下方保留判讀卡與設定
-    el.innerHTML = `
+    const page = `
 <section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
 <p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
 <section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2>
@@ -3168,7 +3168,8 @@ ${consolidationSection(ind)}
 <li>均線由短到長、由上往下排（5 &gt; 10 &gt; 20 &gt; 60…）叫<b>多頭排列</b>，趨勢向上；反過來是<b>空頭排列</b>。</li>
 <li><b>20 成本線</b>：最近 20 根 K 棒「每根的平均價 × 成交量」加總再除以總量，也就是用成交量加權的平均價（VWAP），可以想成<b>這段期間進場的人平均買在哪</b>。和 20 均線的差別是：均線每根一樣重，成本線<b>量大的那幾根算比較重</b>，所以更接近真實的平均持有成本。現價在成本上面，賣壓通常較小；跌破成本，反彈到成本附近常有解套賣壓。</li>
 </ul></section>${srcNote()}`;
-    bind(el);
+    // 報價更新只改有變的文字，不整頁重建（停著不動時區塊不可自己移動，見 steady.js）；真的重建才重新綁按鈕
+    if (window.Steady ? Steady.paint(el, page) : (el.innerHTML = page, true)) bind(el);
     Store.load('plans').then(plans => draw($('kc2'), k, s0, mas, cost, plans.filter(p => p.show), ind)).catch(() => draw($('kc2'), k, s0, mas, cost, [], ind));
   }
   function head(ind) {
