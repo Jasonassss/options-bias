@@ -248,7 +248,7 @@ const Stocks = (() => {
     const rows = SELF_WATCH.map(cfg => {
       const r = watch[cfg.code];
       const isLive = liveFresh() && liveWatch.has(cfg.code);
-      const src = isLive ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）` : D.live ? `最後即時 ${liveAt ? liveAt.slice(11, 19) : ''}（已中斷、非即時）` : `盤後 ${esc(D.date)}`;
+      const src = isLive ? `即時 ${liveAt ? liveAt.slice(11, 19) : ''}（每20秒更新）` : D.live ? `最後即時 ${liveAt ? liveAt.slice(11, 19) : ''}（已中斷、非即時）` : `盤後 ${esc(D.date)}（證交所公開資料）`;
       if (!r) return `<div class="sig"><div><b>${cfg.name} ${cfg.code}</b><span class="bd">資料累積中</span></div>
 <p>目前抓不到這檔價格（盤後清單與即時樣本都沒有），等每日盤後資料更新或後端連上後自動出現，不編造。</p></div>`;
       // 量比：今日量 vs watch_hist 前20日均量（不含今日）；歷史不足5日標累積中、不編造。

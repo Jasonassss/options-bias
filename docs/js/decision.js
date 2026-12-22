@@ -766,7 +766,7 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
     };
     const recRows = records.slice(-10).reverse().map(r => {
       const v5 = verify(r, 5, 'mid');
-      return `<tr><td>${r.date}</td><td>${n(r.px)}</td><td style="color:${col(r.short)}">${r.short}</td>
+      return `<tr><td>${r.date}${r.backfill ? '（回補）' : ''}</td><td>${n(r.px)}</td><td style="color:${col(r.short)}">${r.short}</td>
 <td style="color:${col(r.mid)}">${r.mid}</td><td style="color:${col(r.long)}">${r.long}</td>
 <td>${v5 ? `5日 ${s(v5.r, 1)}% ${v5.hit ? '✅命中' : '❌未中'}` : '待驗證'}</td></tr>`;
     }).join('');
@@ -866,6 +866,17 @@ ${expired ? '日期已過，本卡自動淡化，只留紀錄對照。' : '過 2
         + (k > 0 ? (fl[nn - 1] - fl[nn - 1 - k] > 0 ? 1 : fl[nn - 1] - fl[nn - 1 - k] < 0 ? -1 : 0) : 0);
       light = sc >= 4 ? '強烈偏多' : sc >= 2 ? '偏多' : sc <= -4 ? '強烈偏空' : sc <= -2 ? '偏空' : '分歧／震盪';
     }
+    // 判斷紀錄缺日回補：沒開頁就沒紀錄（如12/21），用當日以前K棒同規則重算並標回補，不冒充當日即時紀錄
+    for (const b of bars.slice(-7, -1)) {
+      if (tfRecords.some(r => r.date === b.t)) continue;
+      const cut = bars.filter(x => x.t <= b.t);
+      const m5 = (raw5m || []).filter(x => x[0] * 60000 <= Date.parse(b.t + 'T23:59:59+08:00'));
+      const j = tfJudge(cut, m5, b.c);
+      if (j) tfRecords.push({ date: b.t, px: b.c, short: j.rows[0]?.bias || '中性',
+        mid: j.rows[1]?.bias || '中性', long: j.rows[2]?.bias || '中性', scen: j.scen,
+        light: null, temp: null, backfill: true });
+    }
+    tfRecords.sort((a, b) => a.date < b.date ? -1 : 1);
     if (tfNow) {
       const rec = { date: tfNow.date, px: tfNow.px,
         short: tfNow.rows[0]?.bias || '中性', mid: tfNow.rows[1]?.bias || '中性',
