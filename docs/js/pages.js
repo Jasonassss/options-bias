@@ -399,7 +399,7 @@ ${srcNote('inst_opt')}`;
     const list = await Store.load('paper'), op = list.filter(t => t.exit == null), dn = list.filter(t => t.exit != null);
     const pnl = (t, px) => px == null ? null : (px - t.entry) * t.dir * t.qty * t.mult;
     const unreal = op.reduce((a, t) => a + (pnl(t, curPx(t)) || 0), 0), real = dn.reduce((a, t) => a + pnl(t, t.exit), 0), wins = dn.filter(t => pnl(t, t.exit) > 0).length;
-    const h = $('pph'); if (h) h.innerHTML = `<h1>已實現 <span class="${cls(real)}">${s(real)} 元</span>，未實現 <span class="${cls(unreal)}">${s(unreal)} 元</span></h1><p>已平倉 ${dn.length} 筆，勝率 ${dn.length ? n(wins / dn.length * 100, 0) : 0}%；持有中 ${op.length} 筆。用模擬單先驗證訊號，再決定要不要真的下單。</p>`;
+    const h = $('pph'); if (h) h.innerHTML = `<h1>已實現 <span class="${cls(real)}">${s(real)} 元</span>，未實現 <span class="${cls(unreal)}">${s(unreal)} 元</span></h1><p>已平倉 ${dn.length} 筆，勝率 ${dn.length ? n(wins / dn.length * 100, 0) + '%' : '–（尚無平倉）'}；持有中 ${op.length} 筆。用模擬單先驗證訊號，再決定要不要真的下單。</p>`;
     const row = (t, px, done) => { const v = pnl(t, px); return `<div class="item"><div class="ih"><b>${t.dir > 0 ? '買進' : '賣出'} ${esc(t.name)} × ${t.qty}</b><b class="${cls(v)}">${v == null ? '無報價' : s(v) + ' 元'}</b></div>
 <p>${n(t.entry, 1)} → ${n(px, 1)}（${s(px == null ? null : (px - t.entry) * t.dir, 1)} 點）${t.exp ? '・' + esc(t.exp) : ''}</p><p class="muted">${new Date(t.t).toLocaleString('zh-TW', { hour12: false })}${done ? ' → ' + new Date(t.tExit).toLocaleString('zh-TW', { hour12: false }) : ''}${t.note ? '・' + esc(t.note) : ''}</p>
 <div class="acts">${done ? '' : `<button class="pri" data-close="${t.id}">用現價平倉</button>`}<button data-del="${t.id}">刪除</button></div></div>` };
@@ -433,6 +433,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
 
   /* ================= ⑤ 我的帳戶 ================= */
   async function account(el) {
+    el.innerHTML = '<p class="empty">載入帳戶中…</p>'; // 先顯示載入，不要停在上一頁畫面
     await loadAccount(); if (S.route !== 'account') return;
     const a = S.account; if (!a) { el.innerHTML = '<section class="hero"><h1>我的帳戶</h1><p>尚未連上本機後端，讀不到真實帳戶。電腦後端開好、群益連上後，這頁自動顯示權益數、保證金與未平倉部位（只讀，不下單）。</p></section>'; return }
     if (!a.demo && (a.available || a.state)) {  // 群益真實帳戶（只讀）

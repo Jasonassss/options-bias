@@ -235,7 +235,8 @@
       const render = () => {
         const d = oiData(); if (!d) return;
         const dateTxt = d.c.data_date || (d.c.updated || '').slice(0, 10) || '–';
-        sec.innerHTML = '<h2>每日 OI 籌碼圖卡（最新 ' + esc(dateTxt) + '）</h2>' +
+        const updD = (d.c.updated || '').slice(0, 10);
+        sec.innerHTML = '<h2>每日 OI 籌碼圖卡（未平倉資料日 ' + esc(dateTxt) + (updD && updD !== dateTxt ? '・報價更新 ' + esc(updD) : '') + '）</h2>' +
           '<p>做什麼用：看 Call／Put 未平倉堆在哪，判斷支撐壓力區；看多久：結算前這幾天。' +
           (d.thin ? '<b class="warn">目前籌碼偏薄、牆未成形，不硬湊支撐壓力。</b>'
             : '第一壓力 <b class="num">' + fmt(d.firstC?.k) + '</b>（' + fmt(d.firstC?.c.oi) + '口）、最大Call牆 <b class="num">' + fmt(d.wallC?.k) + '</b>（' + fmt(d.wallC?.c.oi) + '口）；第一支撐 <b class="num">' + fmt(d.firstP?.k) + '</b>（' + fmt(d.firstP?.p.oi) + '口）、最大Put牆 <b class="num">' + fmt(d.wallP?.k) + '</b>（' + fmt(d.wallP?.p.oi) + '口），現價 ' + fmt(d.spot) + '。第一道＝由現價往外第一個 OI 達最大牆一半的價位，先碰到它、再看最大牆。') +

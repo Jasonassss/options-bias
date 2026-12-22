@@ -105,7 +105,7 @@ ${marginJudge(rs)}
 <p class="muted">資料：證交所 MI_MARGN（上市 ALL 口徑含 ETF，ETF 算在融資統計內，排行冠軍常是反1／正2）＋櫃買中心融資融券餘額；增減以同表前日餘額定案值計算。每日 21:57 更新。觀察卡，不進燈號。</p></section>
 <section class="sec"><h2>八大行庫買賣超（公股調節／承接・${L.d}）</h2>
 <p><b>做什麼用：</b>看公股行庫券商通路進出，市場拿來猜政府基金穩盤或逢高調節。<b>看多久：</b>日頻，判斷約 1～5 日。大漲日大賣超多是逢高回收銀彈、不必然看空；大跌日大買超是承接穩盤訊號。</p>
-<p style="font-size:20px"><b class="${cls(L.eight_banks_total_yi)}">合計 ${arrow(L.eight_banks_total_yi)}${f2(L.eight_banks_total_yi)} 億</b>　上市 ${f2(b.twse_yi)} 億　上櫃 ${f2(b.tpex_yi)} 億</p>
+<p style="font-size:20px"><b class="${cls(L.eight_banks_total_yi)}">合計 ${arrow(L.eight_banks_total_yi)}${f2(L.eight_banks_total_yi)} 億</b>　上市 ${f2(b.twse_yi)} 億　上櫃 ${f2(b.tpex_yi)} 億${b.twse_yi != null && b.tpex_yi != null && Math.abs(L.eight_banks_total_yi - b.twse_yi - b.tpex_yi) > 0.005 ? '<small class="muted">（合計與上市＋上櫃差 ' + Math.abs(L.eight_banks_total_yi - b.twse_yi - b.tpex_yi).toFixed(2) + ' 億，是各項四捨五入差）</small>' : ''}</p>
 ${byBank ? `<p><b>各行庫（億）：</b>${byBank}</p>` : ''}
 ${(b.top_buy || []).length ? `<p><b>買超最多：</b>${b.top_buy.map(esc).join('；')}　<b>賣超最多：</b>${(b.top_sell || []).map(esc).join('；')}</p>` : ''}
 <p><b>近 ${last5.length} 日合計（億）：</b>${b5}</p>

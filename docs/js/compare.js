@@ -54,7 +54,9 @@
   function chg(R, k, i) { const a = R[i]?.[k], b = R[i - 1]?.[k]; return a == null || b == null ? null : a - b }
 
   function render(el) {
-    const all = rows().filter(r => r.px != null);
+    let all = rows().filter(r => r.px != null);
+    // 最後一列若外資/選擇權/價差全無（盤前假今日K或盤後未公布），不要標「最新」卻整列–
+    while (all.length > 1 && all.at(-1).fut == null && all.at(-1).call == null && all.at(-1).basis == null) all.pop();
     if (!all.length) { el.innerHTML = '<p class="empty">沒有資料</p>'; return }
     const R = span ? all.slice(-span) : all;
     if (pick != null && pick >= R.length) pick = null;
