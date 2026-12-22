@@ -621,7 +621,8 @@ def margin_snapshot(dates, cache="cache"):
 def cb_snapshot(cache):
     """CB市場溫度自動計算（2026-12-21 使用者問無法算嗎→可以）：
     櫃買 OpenAPI bond_ISSBD5_data 轉(交)換債發行清單（ListingStatus=2 上櫃中）
-    × Yahoo Finance spark 批次逐檔最近收盤（3個月內最後一筆，.TWO）。
+    × 櫃買中心每日行情表（build_cb.latest_day；沒成交用參考價，2026-12-23 起優先），
+    抓不到才退回 Yahoo Finance spark 逐檔最近收盤（3個月內最後一筆，.TWO）。
     回 {d, avg, median, below_pct, p25/p75/p90, below110_pct, dist[], stale30,
     risk180[], n, total, source}；覆蓋率<50% 視為失敗回 None 不編造。
     CB溫度2.0分布（鄭詩翰判底核心：<110%占比與PR75）；risk180=賣回/到期
@@ -641,8 +642,19 @@ def cb_snapshot(cache):
     if not rows:
         return None
     codes = [x["BondCode"] for x in rows]
-    vals = {}
-    for i in range(0, len(codes), 20):
+    vals, traded, vol, official = {}, None, None, False
+    tz = dt.timezone(dt.timedelta(hours=8))
+    try:
+        import build_cb
+        got = build_cb.latest_day()
+        if got:
+            ts0 = dt.datetime(got[0].year, got[0].month, got[0].day, 13, 30, tzinfo=tz).timestamp()
+            vals = {c: (ts0, x[0]) for c, x in got[1].items()}
+            traded = sum(x[1] for x in got[1].values()); vol = int(sum(x[2] for x in got[1].values()))
+            official = True
+    except Exception as ex:  # noqa: BLE001
+        print(f"  櫃買每日行情表失敗，改用Yahoo：{ex}")
+    for i in range(0, 0 if official else len(codes), 20):
         syms = ",".join(c + ".TWO" for c in codes[i:i + 20])
         rr = requests.get("https://query1.finance.yahoo.com/v7/finance/spark",
                           params={"symbols": syms, "range": "3mo", "interval": "1d"},
@@ -660,7 +672,6 @@ def cb_snapshot(cache):
     if len(vals) < len(codes) * 0.5:
         print(f"  CB均價覆蓋率太低 {len(vals)}/{len(codes)}，不採用")
         return None
-    tz = dt.timezone(dt.timedelta(hours=8))
     dates = collections.Counter(dt.datetime.fromtimestamp(t, tz).date().isoformat() for t, c in vals.values())
     v = sorted(c for t, c in vals.values())
     modal_d = dates.most_common(1)[0][0]
@@ -702,10 +713,10 @@ def cb_snapshot(cache):
            "below_pct": round(sum(x < 100 for x in v) / len(v) * 100, 1),
            "p25": pctile(25), "p75": pctile(75), "p90": pctile(90),
            "below110_pct": round(sum(x < 110 for x in v) / len(v) * 100, 1),
-           "dist": dist, "stale30": stale30, "risk180": risk[:60],
+           "dist": dist, "stale30": None if official else stale30, "traded": traded, "vol": vol, "risk180": risk[:60],
            "risk180_n": len(risk),
-           "n": len(v), "total": len(codes),
-           "source": "櫃買發行清單×Yahoo逐檔最近收盤(3個月內)"}
+           "n": len(v), "total": len(v) if official else len(codes),
+           "source": "櫃買中心每日行情表（沒成交用參考價）" if official else "櫃買發行清單×Yahoo逐檔最近收盤(3個月內)"}
     try:
         os.makedirs(cache, exist_ok=True)
         fn2 = os.path.join(cache, "cb_history.json")
@@ -1032,7 +1043,7 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  融資餘額失敗：{ex}")
         MG = None
-    print("CB市場溫度（櫃買清單×Yahoo逐檔收盤）")
+    print("CB市場溫度（櫃買每日行情表；備援Yahoo）")
     try:
         CB = cb_snapshot(a.cache)
     except Exception as ex:  # noqa: BLE001
