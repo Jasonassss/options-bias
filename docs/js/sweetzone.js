@@ -61,11 +61,12 @@
     let state = '區間外整理', stateZone = null;
     for (let i = Math.max(1, N - 10); i < N; i++) {
       for (const z of zones) {
-        if (bars[i - 1].c <= z.hi && bars[i].c > z.hi && last > z.mid) {
+        // 只認最近的下方支撐區突破/上方壓力區跌破，避免舊的遠區間中點蓋掉目前區間（2026-12-22修：37,694誤報）
+        if (z === dn && bars[i - 1].c <= z.hi && bars[i].c > z.hi && last > z.mid) {
           const retest = bars.slice(i + 1).some(b => b.l <= z.hi * 1.003 && b.c >= z.mid);
           state = retest ? '回測守住・撐壓互換確認' : '突破區間上緣・待回測';
           stateZone = z;
-        } else if (bars[i - 1].c >= z.lo && bars[i].c < z.lo && last < z.mid) {
+        } else if (z === up && bars[i - 1].c >= z.lo && bars[i].c < z.lo && last < z.mid) {
           state = '收破區間下緣・失效警示'; stateZone = z;
         }
       }
@@ -147,9 +148,9 @@
       + (dz.state.includes('回測守住')
         ? `突破後回測守住中點，撐壓互換確認，順勢優先；守住支撐區中點 ${F(dz.dn?.mid)} 不收破，往上方壓力區 ${F(dz.up?.lo)}~${F(dz.up?.hi)} 看${r.tgt ? `，等幅推估目標約 ${F(r.tgt)}` : ''}${r.ma250 ? `、年線 ${F(r.ma250)}` : ''}、整數關 ${F(r.round)} 都是要過的關，收破支撐區下緣 ${F(invalid)} 失效。`
         : dz.state.includes('突破')
-        ? `剛站上區間上緣還沒回測，不要追價（回測✗）；等回測中點 ${F(dz.stateZone?.mid)} 守住才算確認，收回區間內就是假突破。`
+        ? `剛站上區間上緣還沒回測，不要追價（回測✗）；等回測支撐區中點 ${F(dz.dn?.mid)} 守住才算確認，收回區間內就是假突破。`
         : dz.state.includes('失效')
-        ? `收破區間下緣，舊支撐失效、反彈先當壓力；但跌破做空回測✗不行（多反彈），等站回區間中點 ${F(dz.stateZone?.mid)} 才解除警示。`
+        ? `收破區間下緣，舊支撐失效、反彈先當壓力；但跌破做空回測✗不行（多反彈），等站回壓力區中點 ${F(dz.up?.mid)} 才解除警示。`
         : `價格在區間${dz.state.includes('內') ? '裡面' : '之間'}整理，站上上方區上緣 ${F(dz.up?.hi)} 並回測守住才轉強，收破下方區下緣 ${F(invalid)} 轉弱，沒出去之前不預設立場。`)
       + `區間是位置參考不是買賣訊號，配燈號與量價一起看。`);
   }

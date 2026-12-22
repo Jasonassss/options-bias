@@ -502,22 +502,25 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     if (c.on.fibo || c.on.fibozone === true) { if (!avail(key, 'fibo').ok) notes.push(`斐波${c.on.fibo ? '回撤' : '空間色帶'}：${lackTxt(avail(key, 'fibo'))}。`); // 色帶單獨開也要算，不能用 on('fibo')（線關閉時恆 false）
       else { let hiP, loP, upSeg, segTxt;
         if (+c.vpHi > 0 && +c.vpLo > 0 && +c.vpHi > +c.vpLo) { hiP = +c.vpHi; loP = +c.vpLo; upSeg = true; segTxt = '手動波段'; }
-        else { // 自動近波段（與回測腳本同法）：近60根（不含最近4根）高點、其前180根低點；下跌鏡像
-          let hiI = Math.max(0, N - 61);
-          for (let i = hiI; i < N - 4; i++) if (bars[i].h > bars[hiI].h) hiI = i;
-          let loI = Math.max(0, hiI - 180);
+        else { // 自動錨點依週期動態調整（2026-12-22使用者要求，不可共用大波段）：每週期用該週期近段swing
+          const fibW = { '5': 60, '15': 40, '30': 40, '60': 60, '120': 40, '180': 40, D: 20, W: 20, M: 12 }[c.tf] || 20;
+          let hiI = Math.max(0, N - fibW - 1);
+          for (let i = hiI; i < N - 1; i++) if (bars[i].h > bars[hiI].h) hiI = i;
+          let loI = Math.max(0, hiI - fibW);
           for (let i = loI; i <= hiI; i++) if (bars[i].l < bars[loI].l) loI = i;
-          let loI2 = Math.max(0, N - 61);
-          for (let i = loI2; i < N - 4; i++) if (bars[i].l < bars[loI2].l) loI2 = i;
-          let hiI2 = Math.max(0, loI2 - 180);
+          let loI2 = Math.max(0, N - fibW - 1);
+          for (let i = loI2; i < N - 1; i++) if (bars[i].l < bars[loI2].l) loI2 = i;
+          let hiI2 = Math.max(0, loI2 - fibW);
           for (let i = hiI2; i <= loI2; i++) if (bars[i].h > bars[hiI2].h) hiI2 = i;
           const upMove = bars[hiI].h / bars[loI].l - 1, dnMove = bars[hiI2].h / bars[loI2].l - 1;
-          if (upMove >= dnMove) { hiP = bars[hiI].h; loP = bars[loI].l; upSeg = true; segTxt = `自動波段 ${bars[loI].d}低${F(loP)}→${bars[hiI].d}高${F(hiP)}`; }
-          else { hiP = bars[hiI2].h; loP = bars[loI2].l; upSeg = false; segTxt = `自動波段 ${bars[hiI2].d}高${F(hiP)}→${bars[loI2].d}低${F(loP)}`; } }
+          if (upMove >= dnMove) { hiP = bars[hiI].h; loP = bars[loI].l; upSeg = true; segTxt = `${tfName}自動波段${fibW}根 ${bars[loI].d}低${F(loP)}→${bars[hiI].d}高${F(hiP)}`; }
+          else { hiP = bars[hiI2].h; loP = bars[loI2].l; upSeg = false; segTxt = `${tfName}自動波段${fibW}根 ${bars[hiI2].d}高${F(hiP)}→${bars[loI2].d}低${F(loP)}`; } }
         const rg = hiP - loP, lv = [];
         for (const r of [0.236, 0.382, 0.5, 0.618, 0.786]) lv.push([r, upSeg ? hiP - r * rg : loP + r * rg]);
         for (const r of [1.272, 1.618]) lv.push([r, upSeg ? loP + r * rg : hiP - r * rg]);
-        if (c.on.fibo) lv.forEach(([r, p]) => hlines.push({ p, col: r > 1 ? '#ff4081' : '#ffd740', label: '斐波' + r }));
+        if (c.on.fibo) lv.forEach(([r, p]) => hlines.push({ p,
+          col: r === 0.786 ? '#ff5252' : r === 1.272 ? '#ff4081' : r === 1.618 ? '#b388ff' : [0.382, 0.5, 0.618].includes(r) ? '#ffd740' : '#a1887f',
+          label: '斐波' + r + (r === 0.786 ? '警戒' : r === 1.272 ? '主目標' : r === 1.618 ? '遠目標' : [0.382, 0.5, 0.618].includes(r) ? '黃金區' : '') }));
         // 斐波「空間」色帶（使用者2026-12-22要求：不能只有線，要畫出各比例之間的空間；與斐波均線13/34/55/89不同）
         // 回撤1與擴展1不同價（上漲段：回撤1=波段低、擴展1=波段高；下跌段鏡像），分開算才不重疊
         const retr = r => upSeg ? hiP - r * rg : loP + r * rg;
@@ -538,7 +541,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           : '現價在斐波空間之外（波段外）';
         const above = lv.filter(([, p]) => p > last).sort((a, b) => a[1] - b[1])[0];
         const below = lv.filter(([, p]) => p < last).sort((a, b) => b[1] - a[1])[0];
-        notes.push(`${c.on.fibo ? '斐波回撤/擴展空間' : '斐波空間色帶（單獨開、未畫斐波線）'}（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：${tfName}波段、約數週到數月；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級？待驗證：台指觸及守住事件太少且分段翻號，證明不了支撐力；✗不行用法：單獨拿斐波位當買點/停損，選段不同價位全不同，可在設定區手動覆寫波段高低）。`); } }
+        notes.push(`${c.on.fibo ? '斐波回撤/擴展空間' : '斐波空間色帶（單獨開、未畫斐波線）'}（做什麼用：把一波漲跌切成0–0.236/0.236–0.382/0.382–0.5/0.5–0.618/0.618–0.786/0.786–1回撤空間與1–1.272/1.272–1.618擴展空間，半透明色帶填滿、不是斐波均線13/34/55/89；看多久：錨點依週期自動調整（5分60根約1日、15/30分40根約2–3日、60分60根約6日、日K20日約1–4週、週K20週約5月、月K12月約1年），切週期線與色帶同步重算；分K/60分回測僅約6週下跌段樣本且多為負、只當位置觀察不當訊號，週K觸及後4週均+1.01% n=17、月K樣本≤3不足明示；目前${segTxt}，${lv.map(([r, p]) => r + '=' + F(p)).join('、')}，價格 ${F(last)}，${spaceTxt}${above ? `，上方最近斐波${above[0]} ${F(above[1])}（${pct((above[1] / last - 1) * 100)}）` : ''}${below ? `，下方最近斐波${below[0]} ${F(below[1])}（${pct((below[1] / last - 1) * 100)}）` : ''}；對後續影響：回撤位與隧道/均線/前高低重疊時才是觀察區，守住才有意義、跌破就往下一檔看。回測分級△短線觀察（2026-12-22改短波段20日錨定，台指日K2019–2026扣0.10%成本：黃金區0.382–0.618觸及＋收紅＋放量5日勝79%均+1.23% n=28、20日68%均+1.54%，分段方向一致；未確認觸及20日不贏站上50日線基準，證明不了單獨支撐力。擴展突破後先到1.272共171次、先跌3%停損52次，1.618為114比84，故1.272主目標、1.618遠目標低信心。確認＝黃金區觸及＋收紅＋量>20日均＋站上50日線，失效＝收破0.618往0.786警戒、收破波段低作廢）；✗不行用法：未確認搶買、0.786接刀、單獨拿斐波位當買點/停損，可在設定區手動覆寫波段高低）。`); } }
     if (c.on.pa) { if (!on('pa')) notes.push(`PA結構：${lackTxt(avail(key, 'pa'))}。`);
       else { const psw = swing(bars, 3), lastH = {}, labs = [];
         for (const s of psw) { const prev = lastH[s.type];
@@ -815,7 +818,7 @@ ${groups}
 <input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>
-<p class="multik-sub">三項預設關閉、每個指數各自保存；切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用自動近波段，填高低價按儲存就覆寫。</p></div>
+<p class="multik-sub">三項預設關閉、每個指數各自保存；切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用依週期自動錨點（5分60根/15・30分40根/60分60根/日20日/週20週/月12月，2026-12-22優化），填高低價按儲存就覆寫。</p></div>
 <div class="multik-group"><span class="multik-gname">手動關鍵價位（逗號分隔，存本機；留空用自動支撐壓力）</span>
 <div class="multik-ta"><input type="text" inputmode="decimal" data-mk-levels="${key}" value="${String(c.levels || '').replace(/"/g, '')}" placeholder="例如 39300, 38500" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)"><button type="button" data-mk-levels-save="${key}">儲存關鍵價位</button></div></div>
 <p class="multik-sub">每個商品的開關各自存這台裝置。按鈕下方小字＝資料不足（需幾根／目前幾根），累積夠了會自動能算，不硬算。燈號邏輯不變、不用重開後端。</p></div>`;
