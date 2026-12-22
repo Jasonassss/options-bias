@@ -565,14 +565,16 @@ function fmtAge(sec) {
   if (sec < 86400) return Math.floor(sec / 3600) + ' 小時 ' + Math.floor(sec % 3600 / 60) + ' 分前';
   return Math.floor(sec / 86400) + ' 天 ' + Math.floor(sec % 86400 / 3600) + ' 小時前';
 }
+/* 頂欄三行統一台北時間（2026-12-22 使用者同意）：藍行中繼/更新行/綠行優化皆固定 Asia/Taipei，出國不差小時 */
+function tpeParts(ts){const d=new Date(ts);const o={};new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(d).forEach(x=>o[x.type]=x.value);return o;}
+function parseTpe(v){if(!v)return Date.now();const t=String(v);return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(t)?t:t.replace(' ','T')+'+08:00');}
 let optAt = null;
 fetch('data/optimization.json').then(r => r.ok ? r.json() : null).then(j => { optAt = j?.optimized_at || null; renderAge(); }).catch(() => {});
 function renderAge() {
   const el = $('age'); if (!el) return;
   if (!optAt) { el.textContent = '最後優化時間載入中…'; el.style.color = 'var(--mut)'; return; }
-  const ts = Date.parse(optAt), sec = (Date.now() - ts) / 1000, d = new Date(ts);
-  el.textContent = '最後優化 ' + (d.getMonth() + 1) + '/' + d.getDate() + ' '
-    + d.toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit' }) + '・' + fmtAge(sec);
+  const ts = parseTpe(optAt), sec = (Date.now() - ts) / 1000, q = tpeParts(ts);
+  el.textContent = '最後優化 ' + q.month + '/' + q.day + ' ' + q.hour + ':' + q.minute + '（台北時間）・' + fmtAge(sec);
   el.style.color = sec > 2 * 86400 ? 'var(--red)' : sec > 86400 ? 'var(--yel)' : 'var(--grn)';
 }
 setInterval(renderAge, 1000);
@@ -581,15 +583,15 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
-  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(S.relayDataAt || '').slice(11, 19)}・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
   uc.textContent = c.underlying.change != null ? s(c.underlying.change) + (upct != null ? ` (${s(upct, 2)}%)` : '') + (c.underlying.vol > 0 ? `・量 ${n(c.underlying.vol)} 口` : '') : ''; uc.className = cls(c.underlying.change);
   $('exp').textContent = c.expiry ? '合約 ' + c.expiry : '';
-  const d = c.updated ? new Date(c.updated) : new Date();
-  // 更新時間要帶日期：只顯示時刻，週末/假日會誤以為是今天剛更新
-  $('upd').textContent = '更新 ' + `${d.getMonth() + 1}/${d.getDate()} ` + d.toLocaleTimeString('zh-TW', { hour12: false })
+  const q = tpeParts(c.updated ? parseTpe(c.updated) : Date.now());
+  // 更新時間要帶日期且固定台北時間：只顯示時刻，週末/假日會誤以為是今天剛更新
+  $('upd').textContent = '更新 ' + `${q.month}/${q.day} ${q.hour}:${q.minute}:${q.second}（台北時間）`
     + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
