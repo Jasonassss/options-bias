@@ -1,0 +1,874 @@
+{
+ "updated": "2026-12-22T18:17:24+08:00",
+ "data_date": "2026-12-21",
+ "train": [
+  "2020-03-12",
+  "2023-12-27"
+ ],
+ "valid": [
+  "2024-01-02",
+  "2026-12-17"
+ ],
+ "signals": 22,
+ "votes": 10,
+ "combos": 1901,
+ "groups": [
+  {
+   "rep": "斐波均線55/89濾網",
+   "id": "fib",
+   "members": [
+    "20/60 均線",
+    "站上87日線",
+    "一目均衡雲帶",
+    "MACD 零軸",
+    "60日區間位置"
+   ]
+  },
+  {
+   "rep": "寶塔線10日",
+   "id": "pagoda",
+   "members": [
+    "5/20 均線",
+    "站上布林中線(20日)",
+    "20日區間突破",
+    "RSI14 強弱"
+   ]
+  },
+  {
+   "rep": "50/200 均線",
+   "id": "ma50_200",
+   "members": [
+    "87/284 均線",
+    "站上200日線",
+    "維加斯隧道"
+   ]
+  },
+  {
+   "rep": "KD 多空",
+   "id": "kd",
+   "members": []
+  },
+  {
+   "rep": "RSI14 超買超賣反向",
+   "id": "rsi_rev",
+   "members": []
+  },
+  {
+   "rep": "5日漲跌反向",
+   "id": "rev5",
+   "members": []
+  },
+  {
+   "rep": "放量方向",
+   "id": "volpx",
+   "members": []
+  },
+  {
+   "rep": "低波動環境",
+   "id": "lowvol",
+   "members": []
+  },
+  {
+   "rep": "布林上下軌反向",
+   "id": "bb_rev",
+   "members": []
+  },
+  {
+   "rep": "MACD 柱",
+   "id": "macdh",
+   "members": []
+  }
+ ],
+ "luck": {
+  "best_train_ir": 1.15,
+  "p": 0.341,
+  "random_best_median": 1.03,
+  "random_best_p95": 1.69
+ },
+ "rank_corr_train_valid": -0.16,
+ "positive_valid_pct": 24.5,
+ "candidates": [
+  {
+   "combo": [
+    "fib",
+    "kd",
+    "rsi_rev",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "斐波均線55/89濾網＋KD 多空＋RSI14 超買超賣反向＋MACD 柱（過半做多、過半做空）",
+   "train": {
+    "days": 930,
+    "exposure": 94.9,
+    "trades": 129,
+    "win": 43.4,
+    "win_base": 48.6,
+    "avg": 0.68,
+    "avg_base": -0.02,
+    "ann_net": 24.3,
+    "mdd": -17.7,
+    "excess_ann": 20.62,
+    "excess_ci": [
+     4.32,
+     38.13
+    ],
+    "p": 0.0105,
+    "ir": 1.15
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 91.1,
+    "trades": 107,
+    "win": 39.3,
+    "win_base": 50.1,
+    "avg": -0.15,
+    "avg_base": 0.06,
+    "ann_net": -7.4,
+    "mdd": -35.5,
+    "excess_ann": -9.78,
+    "excess_ci": [
+     -35.43,
+     17.47
+    ],
+    "p": 0.7466,
+    "ir": -0.32
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "lowvol",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "KD 多空＋RSI14 超買超賣反向＋低波動環境＋MACD 柱（過半做多、過半做空）",
+   "train": {
+    "days": 930,
+    "exposure": 96.5,
+    "trades": 131,
+    "win": 43.5,
+    "win_base": 47.9,
+    "avg": 0.56,
+    "avg_base": -0.11,
+    "ann_net": 19.5,
+    "mdd": -25.4,
+    "excess_ann": 19.58,
+    "excess_ci": [
+     1.21,
+     38.68
+    ],
+    "p": 0.018,
+    "ir": 1.12
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 91.4,
+    "trades": 98,
+    "win": 42.9,
+    "win_base": 47.7,
+    "avg": -0.36,
+    "avg_base": -0.24,
+    "ann_net": -13.3,
+    "mdd": -38.4,
+    "excess_ann": -5.54,
+    "excess_ci": [
+     -31.71,
+     18.38
+    ],
+    "p": 0.6592,
+    "ir": -0.21
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "volpx",
+    "bb_rev",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "KD 多空＋RSI14 超買超賣反向＋放量方向＋布林上下軌反向＋MACD 柱（過半做多，否則空手）",
+   "train": {
+    "days": 930,
+    "exposure": 37.3,
+    "trades": 104,
+    "win": 52.9,
+    "win_base": 54.8,
+    "avg": 0.67,
+    "avg_base": 0.23,
+    "ann_net": 19.6,
+    "mdd": -6.9,
+    "excess_ann": 9.35,
+    "excess_ci": [
+     -0.53,
+     21.14
+    ],
+    "p": 0.0345,
+    "ir": 1.11
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 39.1,
+    "trades": 77,
+    "win": 53.2,
+    "win_base": 57.8,
+    "avg": 0.02,
+    "avg_base": 0.34,
+    "ann_net": -0.3,
+    "mdd": -25.1,
+    "excess_ann": -11.8,
+    "excess_ci": [
+     -27.35,
+     1.61
+    ],
+    "p": 0.951,
+    "ir": -0.89
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "rev5",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "KD 多空＋RSI14 超買超賣反向＋5日漲跌反向＋MACD 柱（過半做多，否則空手）",
+   "train": {
+    "days": 930,
+    "exposure": 38.0,
+    "trades": 103,
+    "win": 52.4,
+    "win_base": 54.8,
+    "avg": 0.69,
+    "avg_base": 0.24,
+    "ann_net": 19.9,
+    "mdd": -14.0,
+    "excess_ann": 9.45,
+    "excess_ci": [
+     -1.27,
+     22.63
+    ],
+    "p": 0.05,
+    "ir": 1.11
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 36.3,
+    "trades": 77,
+    "win": 59.7,
+    "win_base": 57.1,
+    "avg": 0.25,
+    "avg_base": 0.31,
+    "ann_net": 5.8,
+    "mdd": -27.1,
+    "excess_ann": -5.0,
+    "excess_ci": [
+     -18.78,
+     8.15
+    ],
+    "p": 0.7636,
+    "ir": -0.39
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "fib",
+    "kd",
+    "rsi_rev",
+    "bb_rev",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "斐波均線55/89濾網＋KD 多空＋RSI14 超買超賣反向＋布林上下軌反向＋MACD 柱（過半做多、過半做空）",
+   "train": {
+    "days": 930,
+    "exposure": 93.7,
+    "trades": 138,
+    "win": 44.9,
+    "win_base": 48.7,
+    "avg": 0.6,
+    "avg_base": -0.03,
+    "ann_net": 22.8,
+    "mdd": -18.1,
+    "excess_ann": 19.44,
+    "excess_ci": [
+     3.57,
+     36.64
+    ],
+    "p": 0.011,
+    "ir": 1.09
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 90.8,
+    "trades": 112,
+    "win": 39.3,
+    "win_base": 49.8,
+    "avg": -0.14,
+    "avg_base": 0.06,
+    "ann_net": -7.2,
+    "mdd": -35.5,
+    "excess_ann": -9.68,
+    "excess_ci": [
+     -35.3,
+     17.83
+    ],
+    "p": 0.7546,
+    "ir": -0.31
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "ma50_200",
+    "kd",
+    "rsi_rev",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "50/200 均線＋KD 多空＋RSI14 超買超賣反向＋MACD 柱（過半做多，否則空手）",
+   "train": {
+    "days": 930,
+    "exposure": 55.3,
+    "trades": 63,
+    "win": 54.0,
+    "win_base": 58.3,
+    "avg": 1.42,
+    "avg_base": 0.71,
+    "ann_net": 25.4,
+    "mdd": -12.9,
+    "excess_ann": 9.91,
+    "excess_ci": [
+     0.58,
+     20.7
+    ],
+    "p": 0.017,
+    "ir": 1.08
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 60.8,
+    "trades": 59,
+    "win": 50.8,
+    "win_base": 60.9,
+    "avg": 0.48,
+    "avg_base": 0.81,
+    "ann_net": 8.8,
+    "mdd": -25.2,
+    "excess_ann": -9.2,
+    "excess_ci": [
+     -21.77,
+     3.16
+    ],
+    "p": 0.92,
+    "ir": -0.59
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "lowvol",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "KD 多空＋RSI14 超買超賣反向＋低波動環境＋MACD 柱（過半做多，否則空手）",
+   "train": {
+    "days": 930,
+    "exposure": 47.7,
+    "trades": 67,
+    "win": 55.2,
+    "win_base": 57.4,
+    "avg": 1.19,
+    "avg_base": 0.56,
+    "ann_net": 22.6,
+    "mdd": -8.2,
+    "excess_ann": 9.31,
+    "excess_ci": [
+     0.73,
+     17.98
+    ],
+    "p": 0.015,
+    "ir": 1.04
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 38.4,
+    "trades": 48,
+    "win": 58.3,
+    "win_base": 60.0,
+    "avg": 0.66,
+    "avg_base": 0.59,
+    "ann_net": 10.8,
+    "mdd": -22.8,
+    "excess_ann": -1.22,
+    "excess_ci": [
+     -13.39,
+     10.16
+    ],
+    "p": 0.5682,
+    "ir": -0.1
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "rev5",
+    "lowvol",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "KD 多空＋RSI14 超買超賣反向＋5日漲跌反向＋低波動環境＋MACD 柱（過半做多、過半做空）",
+   "train": {
+    "days": 930,
+    "exposure": 56.5,
+    "trades": 156,
+    "win": 49.4,
+    "win_base": 46.4,
+    "avg": 0.31,
+    "avg_base": -0.13,
+    "ann_net": 13.0,
+    "mdd": -17.2,
+    "excess_ann": 14.47,
+    "excess_ci": [
+     -0.06,
+     32.33
+    ],
+    "p": 0.026,
+    "ir": 1.01
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 62.1,
+    "trades": 103,
+    "win": 47.6,
+    "win_base": 44.8,
+    "avg": -0.29,
+    "avg_base": -0.33,
+    "ann_net": -11.7,
+    "mdd": -36.2,
+    "excess_ann": -0.51,
+    "excess_ci": [
+     -19.63,
+     17.9
+    ],
+    "p": 0.5252,
+    "ir": -0.02
+   },
+   "q": 0.951,
+   "loose": true,
+   "strict": false
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "lowvol",
+    "bb_rev",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "KD 多空＋RSI14 超買超賣反向＋低波動環境＋布林上下軌反向＋MACD 柱（過半做多、過半做空）",
+   "train": {
+    "days": 930,
+    "exposure": 94.0,
+    "trades": 147,
+    "win": 44.2,
+    "win_base": 47.4,
+    "avg": 0.44,
+    "avg_base": -0.1,
+    "ann_net": 17.0,
+    "mdd": -27.2,
+    "excess_ann": 17.45,
+    "excess_ci": [
+     -0.48,
+     35.8
+    ],
+    "p": 0.0285,
+    "ir": 1.01
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 91.6,
+    "trades": 108,
+    "win": 41.7,
+    "win_base": 47.3,
+    "avg": -0.36,
+    "avg_base": -0.25,
+    "ann_net": -14.3,
+    "mdd": -39.5,
+    "excess_ann": -5.65,
+    "excess_ci": [
+     -30.38,
+     17.16
+    ],
+    "p": 0.6647,
+    "ir": -0.22
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  },
+  {
+   "combo": [
+    "fib",
+    "kd",
+    "rsi_rev",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "斐波均線55/89濾網＋KD 多空＋RSI14 超買超賣反向＋MACD 柱（過半做多，否則空手）",
+   "train": {
+    "days": 930,
+    "exposure": 53.0,
+    "trades": 69,
+    "win": 53.6,
+    "win_base": 57.8,
+    "avg": 1.22,
+    "avg_base": 0.61,
+    "ann_net": 24.0,
+    "mdd": -8.8,
+    "excess_ann": 9.24,
+    "excess_ci": [
+     1.3,
+     17.62
+    ],
+    "p": 0.0125,
+    "ir": 1.0
+   },
+   "valid": {
+    "days": 717,
+    "exposure": 55.4,
+    "trades": 59,
+    "win": 52.5,
+    "win_base": 60.6,
+    "avg": 0.68,
+    "avg_base": 0.72,
+    "ann_net": 13.6,
+    "mdd": -22.2,
+    "excess_ann": -3.5,
+    "excess_ci": [
+     -15.75,
+     10.14
+    ],
+    "p": 0.6852,
+    "ir": -0.23
+   },
+   "q": 0.951,
+   "loose": false,
+   "strict": false
+  }
+ ],
+ "gates": {
+  "loose": {
+   "pass": 251,
+   "pass_pct": 13.2,
+   "false_accept_pct": 59.8,
+   "false_reject_pct": 78.3,
+   "placebo_pct": 20.8
+  },
+  "strict": {
+   "pass": 0,
+   "pass_pct": 0.0,
+   "false_accept_pct": null,
+   "false_reject_pct": 100.0,
+   "placebo_pct": 0.0
+  }
+ },
+ "walk_forward": {
+  "from": "2022",
+  "folds": [
+   {
+    "year": "2022",
+    "votes": 14,
+    "combos": 10402,
+    "pick": "87/284 均線＋MACD 柱＋KD 多空＋5日漲跌反向＋放量方向（過半做多，否則空手）",
+    "train_ir": 1.97,
+    "test_ir": -1.24
+   },
+   {
+    "year": "2023",
+    "votes": 10,
+    "combos": 1901,
+    "pick": "MACD 柱＋KD 多空＋布林上下軌反向＋RSI14 超買超賣反向（過半做多，否則空手）",
+    "train_ir": 1.79,
+    "test_ir": -2.24
+   },
+   {
+    "year": "2024",
+    "votes": 10,
+    "combos": 1901,
+    "pick": "斐波均線55/89濾網＋KD 多空＋RSI14 超買超賣反向＋MACD 柱（過半做多、過半做空）",
+    "train_ir": 1.15,
+    "test_ir": -1.27
+   },
+   {
+    "year": "2025",
+    "votes": 10,
+    "combos": 1901,
+    "pick": "KD 多空＋RSI14 超買超賣反向＋低波動環境＋MACD 柱（過半做多、過半做空）",
+    "train_ir": 0.85,
+    "test_ir": 0.17
+   },
+   {
+    "year": "2026",
+    "votes": 11,
+    "combos": 3058,
+    "pick": "MACD 柱＋KD 多空＋RSI14 超買超賣反向＋低波動環境（過半做多、過半做空）",
+    "train_ir": 0.67,
+    "test_ir": -0.65
+   }
+  ],
+  "results": {
+   "第1名組合": {
+    "days": 1202,
+    "exposure": 66.5,
+    "trades": 145,
+    "win": 40.0,
+    "win_base": 50.1,
+    "avg": -0.41,
+    "avg_base": -0.01,
+    "ann_net": -12.9,
+    "mdd": -49.8,
+    "excess_ann": -14.05,
+    "excess_ci": [
+     -30.68,
+     2.53
+    ],
+    "p": 0.9475,
+    "ir": -0.59
+   },
+   "前20名合議": {
+    "days": 1202,
+    "exposure": 44.2,
+    "trades": null,
+    "win": null,
+    "win_base": null,
+    "avg": null,
+    "avg_base": null,
+    "ann_net": -4.6,
+    "mdd": -24.5,
+    "excess_ann": -8.28,
+    "excess_ci": [
+     -16.45,
+     -0.04
+    ],
+    "p": 0.9755,
+    "ir": -0.67
+   },
+   "去重後全部等權": {
+    "days": 1202,
+    "exposure": 56.4,
+    "trades": 112,
+    "win": 42.9,
+    "win_base": 54.8,
+    "avg": 0.14,
+    "avg_base": 0.39,
+    "ann_net": 2.0,
+    "mdd": -27.1,
+    "excess_ann": -8.63,
+    "excess_ci": [
+     -18.98,
+     1.93
+    ],
+    "p": 0.941,
+    "ir": -0.66
+   },
+   "未去重全部等權": {
+    "days": 1202,
+    "exposure": 69.7,
+    "trades": 34,
+    "win": 23.5,
+    "win_base": 59.3,
+    "avg": 2.01,
+    "avg_base": 2.4,
+    "ann_net": 12.3,
+    "mdd": -29.0,
+    "excess_ann": -1.42,
+    "excess_ci": [
+     -12.05,
+     9.38
+    ],
+    "p": 0.6002,
+    "ir": -0.1
+   },
+   "一直做多": {
+    "days": 1202,
+    "exposure": 100.0,
+    "trades": 1,
+    "win": 100.0,
+    "win_base": 100.0,
+    "avg": 131.5,
+    "avg_base": 131.5,
+    "ann_net": 19.2,
+    "mdd": -30.7,
+    "excess_ann": -0.01,
+    "excess_ci": [
+     -0.03,
+     0.0
+    ],
+    "p": 1.0,
+    "ir": -0.46
+   }
+  }
+ },
+ "singles": [
+  {
+   "id": "ma5_20",
+   "name": "5/20 均線",
+   "train_ir": -0.03,
+   "valid_ir": 0.26
+  },
+  {
+   "id": "ma20_60",
+   "name": "20/60 均線",
+   "train_ir": 0.23,
+   "valid_ir": 0.13
+  },
+  {
+   "id": "ma50_200",
+   "name": "50/200 均線",
+   "train_ir": -0.13,
+   "valid_ir": -0.74
+  },
+  {
+   "id": "ma87_284",
+   "name": "87/284 均線",
+   "train_ir": 0.14,
+   "valid_ir": -0.47
+  },
+  {
+   "id": "px20",
+   "name": "站上布林中線(20日)",
+   "train_ir": 0.14,
+   "valid_ir": -0.32
+  },
+  {
+   "id": "px87",
+   "name": "站上87日線",
+   "train_ir": 0.11,
+   "valid_ir": 0.01
+  },
+  {
+   "id": "px200",
+   "name": "站上200日線",
+   "train_ir": 0.08,
+   "valid_ir": -0.0
+  },
+  {
+   "id": "fib",
+   "name": "斐波均線55/89濾網",
+   "train_ir": 0.35,
+   "valid_ir": -0.2
+  },
+  {
+   "id": "vegas",
+   "name": "維加斯隧道",
+   "train_ir": -0.07,
+   "valid_ir": 0.0
+  },
+  {
+   "id": "cloud",
+   "name": "一目均衡雲帶",
+   "train_ir": 0.19,
+   "valid_ir": -0.33
+  },
+  {
+   "id": "brk",
+   "name": "20日區間突破",
+   "train_ir": 0.39,
+   "valid_ir": 0.26
+  },
+  {
+   "id": "pagoda",
+   "name": "寶塔線10日",
+   "train_ir": 0.1,
+   "valid_ir": 0.25
+  },
+  {
+   "id": "dif0",
+   "name": "MACD 零軸",
+   "train_ir": -0.26,
+   "valid_ir": 0.01
+  },
+  {
+   "id": "macdh",
+   "name": "MACD 柱",
+   "train_ir": 0.63,
+   "valid_ir": -0.38
+  },
+  {
+   "id": "kd",
+   "name": "KD 多空",
+   "train_ir": 0.56,
+   "valid_ir": -0.55
+  },
+  {
+   "id": "rng60",
+   "name": "60日區間位置",
+   "train_ir": 0.2,
+   "valid_ir": 0.02
+  },
+  {
+   "id": "rsi50",
+   "name": "RSI14 強弱",
+   "train_ir": 0.15,
+   "valid_ir": -0.29
+  },
+  {
+   "id": "rsi_rev",
+   "name": "RSI14 超買超賣反向",
+   "train_ir": 0.04,
+   "valid_ir": 0.31
+  },
+  {
+   "id": "bb_rev",
+   "name": "布林上下軌反向",
+   "train_ir": -0.39,
+   "valid_ir": 0.44
+  },
+  {
+   "id": "rev5",
+   "name": "5日漲跌反向",
+   "train_ir": -0.54,
+   "valid_ir": 0.33
+  },
+  {
+   "id": "volpx",
+   "name": "放量方向",
+   "train_ir": 0.02,
+   "valid_ir": -1.89
+  },
+  {
+   "id": "lowvol",
+   "name": "低波動環境",
+   "train_ir": 0.07,
+   "valid_ir": 0.45
+  }
+ ],
+ "adopted": []
+}

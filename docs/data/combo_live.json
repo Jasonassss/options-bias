@@ -1,0 +1,71 @@
+{
+ "note": "各組合凍結日之後的資料才算真正沒看過；觀察用，不進燈號",
+ "watch": [
+  {
+   "combo": [
+    "fib",
+    "kd",
+    "rsi_rev",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "斐波均線55/89濾網＋KD 多空＋RSI14 超買超賣反向＋MACD 柱（過半做多、過半做空）",
+   "frozen_on": "2026-12-21",
+   "history": "歷史驗證未過嚴格門檻，只當對照",
+   "now": "做多",
+   "votes": {
+    "fib": -1.0,
+    "kd": 1.0,
+    "rsi_rev": 0.0,
+    "macdh": 1.0
+   },
+   "settled_days": 0,
+   "status": "累積中（不到30筆交易，不下結論）"
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "lowvol",
+    "macdh"
+   ],
+   "mode": "ls",
+   "label": "KD 多空＋RSI14 超買超賣反向＋低波動環境＋MACD 柱（過半做多、過半做空）",
+   "frozen_on": "2026-12-21",
+   "history": "歷史驗證未過嚴格門檻，只當對照",
+   "now": "做多",
+   "votes": {
+    "kd": 1.0,
+    "rsi_rev": 0.0,
+    "lowvol": -1.0,
+    "macdh": 1.0
+   },
+   "settled_days": 0,
+   "status": "累積中（不到30筆交易，不下結論）"
+  },
+  {
+   "combo": [
+    "kd",
+    "rsi_rev",
+    "volpx",
+    "bb_rev",
+    "macdh"
+   ],
+   "mode": "maj",
+   "label": "KD 多空＋RSI14 超買超賣反向＋放量方向＋布林上下軌反向＋MACD 柱（過半做多，否則空手）",
+   "frozen_on": "2026-12-21",
+   "history": "歷史驗證未過嚴格門檻，只當對照",
+   "now": "做多",
+   "votes": {
+    "kd": 1.0,
+    "rsi_rev": 0.0,
+    "volpx": 0.0,
+    "bb_rev": 0.0,
+    "macdh": 1.0
+   },
+   "settled_days": 0,
+   "status": "累積中（不到30筆交易，不下結論）"
+  }
+ ],
+ "data_date": "2026-12-21"
+}
