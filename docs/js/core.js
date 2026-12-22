@@ -38,6 +38,13 @@ const txSession = (when) => {
   if (mins >= 900 || mins < 300) return '夜盤';
   return mins < 525 ? '夜盤已收盤' : '早盤已收盤';
 };
+// 報價屬於哪一盤：盤後檔用的是日盤結算價，不可拿「現在幾點」去標成夜盤
+const quoteSession = c => S.src === 'eod' ? `${(c.data_date || '').slice(5).replace('-', '/')} 日盤收盤`.trim()
+  : txSession(S.src === 'live' || S.src === 'relay' ? c.updated : null);
+// 平日 15:30 後盤後檔還是舊日期：明講今天的還沒進來
+const eodLate = c => { if (S.src !== 'eod' || !c.data_date) return false;
+  const d = new Date(Date.now() + 8 * 36e5), day = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return day > 0 && day < 6 && m >= 930 && c.data_date < d.toISOString().slice(0, 10); };
 const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
@@ -567,6 +574,18 @@ function route() {
     document.querySelector('#nav button.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); });
 }
 addEventListener('hashchange', route);
+// 重新整理（含自動更新重載）後回到原本捲動位置；換頁照舊從頂端開始
+{
+  const KEY = 'txo.reloadScroll', box = () => $(S.route === 'tquote' ? 'tqscroll' : 'view');
+  addEventListener('pagehide', () => { try { sessionStorage.setItem(KEY, JSON.stringify({ r: S.route, y: box().scrollTop, at: Date.now() })) } catch (e) {} });
+  let sv = null; try { sv = JSON.parse(sessionStorage.getItem(KEY)); sessionStorage.removeItem(KEY) } catch (e) {}
+  if (sv && sv.y > 0 && Date.now() - sv.at < 60000 && performance.getEntriesByType('navigation')[0]?.type === 'reload') {
+    let stop = false; const off = () => { stop = true };
+    ['wheel', 'touchstart', 'pointerdown', 'keydown', 'hashchange'].forEach(t => addEventListener(t, off, { once: true, passive: true, capture: true }));
+    // 內容非同步長高：分次還原，到位後高度再變也補一次；使用者一動就停
+    [300, 700, 1200, 2000, 3000, 4500, 6500].forEach(t => setTimeout(() => { if (!stop && S.route === sv.r && Math.abs(box().scrollTop - sv.y) > 2) box().scrollTop = sv.y }, t));
+  }
+}
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
 
 
@@ -579,7 +598,7 @@ function renderBar() {
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
   b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
-  $('uname').textContent = (c.underlying.name || '台指期') + '・' + txSession(S.mode === 'live' ? c.updated : null);
+  $('uname').textContent = (c.underlying.name || '台指期') + '・' + quoteSession(c);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
   uc.textContent = c.underlying.change != null ? s(c.underlying.change) + (upct != null ? ` (${s(upct, 2)}%)` : '') + (c.underlying.vol > 0 ? `・量 ${n(c.underlying.vol)} 口` : '') : ''; uc.className = cls(c.underlying.change);
@@ -590,6 +609,7 @@ function renderBar() {
     + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
+    + (eodLate(c) ? '・今天的盤後資料還沒更新（休市日除外）' : '')
     + (c.oi_date && c.oi_date !== c.data_date ? `・未平倉 ${c.oi_date} 盤後` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
 }
