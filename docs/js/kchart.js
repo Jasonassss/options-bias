@@ -3735,7 +3735,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     const Lb = k[k.length - 1];
     g += `<rect x="${W - padR + 1}" y="${y(Lb.c) - 9}" width="${padR - 2}" height="18" rx="3" fill="#f5c518"/><text x="${W - padR + 4}" y="${y(Lb.c) + 4}" class="ax" fill="#1a1300">${n(Lb.c)}</text>`;
     g += `<text x="0" y="${H + VH + 14}" class="ax">${lab(k[0])}</text><text x="${W - padR}" y="${H + VH + 14}" class="ax" text-anchor="end">${lab(Lb)}</text>`;
-    g += `<line id="kx2" x1="0" x2="0" y1="0" y2="${H + VH}" stroke="#ffffff55" visibility="hidden"/><rect width="${W - padR}" height="${H + VH}" fill="transparent" id="khit2"/></svg>`;
+    g += `<line id="kx2" x1="0" x2="0" y1="0" y2="${H + VH}" stroke="#ffffff55" visibility="hidden"/><rect width="${W - padR}" height="${H + VH}" fill="transparent" id="khit2" style="touch-action:none"/></svg>`;
     box.innerHTML = g;
     const hit = box.querySelector('#khit2'), cx = box.querySelector('#kx2');
     const show = e => {
@@ -3754,15 +3754,37 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       $('kinfo2').innerHTML = `<b>${lab(b)}${b.night ? '（夜盤）' : ''}</b>　開 ${n(b.o)}　高 ${n(b.h)}　低 ${n(b.l)}　收 <b class="${cls(b.c - pc)}">${n(b.c)}（${s(b.c - pc)}）</b>　量 ${n(b.v)} 口${b.live ? '（今天，即時）' : ''}<br>${maTxt}${st.cost && cost[gi] != null ? `　<span style="color:${COL.cost}">20 成本 ${n(cost[gi])}</span>` : ''}${patTxt}`;
     };
     drawCtx = { box, k, s0, mas, cost, plans, ind, bw, lo, hi, H, padT, handles };
-    hit.addEventListener('pointermove', e => { if (!dragHandle) show(e) });
+    // 觸控方向鎖（同 multik）：touch-action:none 防瀏覽器捲頁接管；直滑手動捲 main、橫拖十字線；鎖讀值框高度防推圖
+    let kt = null;
+    hit.addEventListener('pointermove', e => {
+      if (dragHandle) return;
+      if (e.pointerType === 'mouse') { show(e); return; }
+      if (!kt || e.pointerId !== kt.id) return;
+      const dx = e.clientX - kt.x, dy = e.clientY - kt.y;
+      if (!kt.mode) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        kt.mode = Math.abs(dy) > Math.abs(dx) * 1.2 ? 'scroll' : 'cross';
+      }
+      e.preventDefault();
+      if (kt.mode === 'scroll') { const v = document.getElementById('view'); if (v) v.scrollTop = kt.sy - dy; return; }
+      show(e);
+    }, { passive: false });
     hit.addEventListener('pointerdown', e => {
       if ((chan.edit || qqqCfg.edit) && handles.length) {
         const r = hit.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
         const hd = handles.find(h => Math.hypot(h.x - px, h.y - py) < 26);
         if (hd) { dragHandle = hd.type; try { hit.setPointerCapture(e.pointerId) } catch (err) {} e.preventDefault(); return }
       }
+      if (e.pointerType !== 'mouse') {
+        const info = $('kinfo2'); if (info) info.style.minHeight = info.offsetHeight + 'px';
+        kt = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: null, sy: document.getElementById('view')?.scrollTop || 0 };
+        try { hit.setPointerCapture(e.pointerId) } catch (err) {}
+      }
       show(e);
     });
+    const kend = e => { if (kt && e.pointerId === kt.id) { kt = null; const info = $('kinfo2'); if (info) info.style.minHeight = ''; } };
+    hit.addEventListener('pointerup', kend);
+    hit.addEventListener('pointercancel', kend);
   }
   // 通道拖曳：掛在 window 上，圖重繪換掉 SVG 也不會斷；放開才存檔並更新狀態區
   let drawCtx = null, dragHandle = null;
