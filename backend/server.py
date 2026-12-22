@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-minute-live-ssl"
+BACKEND_BUILD = "2026-12-23-wall-push"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -118,6 +118,7 @@ from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
+import wall_push  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -136,6 +137,7 @@ def load_config(path):
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             cfg.update(json.load(f))
+        cfg["_config_path"] = path
     cfg["token"] = os.environ.get("TXO_TOKEN", cfg["token"])
     if cfg.get("token_required") is False:
         cfg["token"] = ""  # 明確免密碼：只應搭配 hosts 只綁本機/Tailscale
@@ -272,9 +274,14 @@ class Backend:
             mt = None
         cache = getattr(self, "_eod_cache", None)
         if cache and cache[0] == mt:
-            return cache[1]
-        data = read_json(path, {"rows": []})
-        self._eod_cache = (mt, data)
+            data = cache[1]
+        else:
+            data = read_json(path, {"rows": []})
+            self._eod_cache = (mt, data)
+        # 電腦上的檔案沒同步時（2026-12-22 盤中仍是 12/18 未平倉），改用 GitHub 上較新的盤後檔
+        remote = getattr(self, "_remote_chain", None)
+        if remote and (remote.get("data_date") or "") > (data.get("data_date") or ""):
+            return remote
         return data
 
     def start_adapter(self):
@@ -287,6 +294,7 @@ class Backend:
         else:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         self._start_chip_alert_thread()
+        self._start_wall_push_thread()
         self._start_diag_dump_thread()
         self._start_relay_thread()
         self._start_twvix_thread()
@@ -845,6 +853,74 @@ class Backend:
                     pass
         threading.Thread(target=loop, daemon=True, name="chip-alerts").start()
 
+    def _start_wall_push_thread(self):
+        """盤中即時推播到 Telegram：壓力牆／支撐牆／GEX／SC-SP 牆（wall_push.py）。只在群益真報價時推。"""
+        import threading
+        import time as _time
+        import urllib.request
+        self.wall_push_status = "關閉（config wall_push=false）"
+        if self.cfg.get("mode") != "capital":
+            return
+
+        def fetch():
+            req = urllib.request.Request(wall_push.CHAIN_URL, headers={"User-Agent": "options-bias"})
+            with _urlopen_public(req, timeout=15) as r:
+                c = json.load(r)
+            if c.get("rows") and c.get("data_date") and c.get("expiry_date"):
+                self._remote_chain = c
+
+        def loop():
+            pusher, fetched, last_err = None, 0.0, None
+            while True:
+                _time.sleep(5)
+                try:
+                    if _time.time() - fetched > 600:
+                        fetched = _time.time()
+                        try:
+                            fetch()
+                        except Exception as e:  # noqa: BLE001 抓不到就用本機檔
+                            print(f"[牆推播] GitHub 盤後檔抓取失敗：{type(e).__name__}", flush=True)
+                    if self.cfg.get("wall_push") is False:
+                        continue
+                    now = dt.datetime.now(TW)
+                    if self.store.status.get("state") != "subscribed" or not in_domestic_session(now):
+                        self.wall_push_status = "等待開盤或群益連線"
+                        continue
+                    tx = self.store.get(self.cfg["tx_code"]) or {}
+                    age = quote_age_sec(tx.get("updated"), now)
+                    if not tx.get("price") or age is None or age > 90:
+                        self.wall_push_status = "台指報價超過 90 秒沒更新，暫停推播"
+                        continue
+                    if pusher is None:
+                        io = wall_push.telegram_io(self.cfg.get("_config_path") or os.path.join(HERE, "config.json"))
+                        if not io:
+                            self.wall_push_status = "Telegram 尚未設定或綁定"
+                            continue
+                        pusher = wall_push.WallPush(*io, state_path=os.path.join(HERE, "data", "wall_push_state.json"))
+                    base = self.eod_chain()
+                    root, exp = chain_root(base.get("code")), base.get("expiry_date") or ""
+                    live = {}
+                    for r in base.get("rows", []):
+                        for side in ("c", "p"):
+                            q = self.store.get(option_code(root, r["k"], exp, side, self.template)) or {}
+                            if q.get("price"):
+                                live[(r["k"], side)] = q["price"]
+                    f = self.opflow.snapshot()
+                    w = f.get("walls") or {}
+                    flow = tuple((w.get(k) or [{}])[0].get("strike") for k in ("SC", "SP")) \
+                        if (f.get("classified_contracts") or 0) >= 200 else None
+                    pusher.step(base, tx["price"], now, live, flow)
+                    self.wall_push_status = f"運作中，{now:%H:%M:%S} 檢查，未平倉 {base.get('data_date')}"
+                    last_err = None
+                except Exception as e:  # noqa: BLE001 推播失敗不影響後端
+                    msg = f"{type(e).__name__}: {str(e)[:160]}"
+                    self.wall_push_status = "推播錯誤 " + msg
+                    if msg != last_err:
+                        print(f"[牆推播] {msg}", flush=True)
+                        last_err = msg
+                    _time.sleep(25)
+        threading.Thread(target=loop, daemon=True, name="wall-push").start()
+
     def chain(self):
         out = merge_live_chain(self.eod_chain(), self.store, self.template,
                                self.cfg["tx_code"])
@@ -975,6 +1051,7 @@ def make_handler(backend):
                                    "bound_hosts": list(BOUND_HOSTS),
                                    "bind_errors": dict(BIND_ERRORS),
                                    "mode": backend.cfg.get("mode"),
+                                   "wall_push": getattr(backend, "wall_push_status", None),
                                    "server_time": dt.datetime.now(TW).isoformat(timespec="seconds"),
                                    "capital": st})
             if path.startswith("/api/") and not self._authed():

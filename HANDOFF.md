@@ -44,6 +44,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 盤中即時推播到 Telegram（使用者要求「盤中有更新都要即時跳」；分支 claude/wall-live-push，Claude 自行合併，待 Muse 事後檢查與部署）：
+  - 做了什麼：①新增 backend/wall_push.py（即時看板每分鐘原地更新不響；靠近／穿過／退回牆、GEX 集中價位移動、淨 GEX 翻正負、SC/SP 牆換價位、新未平倉公布會響）②server.py 新增 wall-push 執行緒、/api/health 加 wall_push 狀態，build=2026-12-23-wall-push ③修：電腦 docs/data/chain.json 沒同步時（12/22 盤中仍是 12/18 未平倉），後端每10分鐘抓 GitHub 較新盤後檔到記憶體，訂閱合約、未平倉、牆都跟著用新的，不寫檔。**燈號未動**。
+  - **需要部署**：把 backend/wall_push.py、server.py、telegram_control.py 同步到使用者電腦並重開後端；token／chat id 沿用原設定，不用重填。
+  - 證據：test_wall_push.py 9 項＋原後端測試全過；假報價＋假 Telegram 端到端通過；牆與 GEX 數字和網站一致。未驗證：真實群益報價、真實 Telegram 發送。
+  - 下一步：部署後看 /api/health 的 wall_push 是否為「運作中」。不要調門檻。
 - 2026-12-23 Muse 事後檢查 PR #195/#197 完成：獨立重抓期交所 2019–2026 逐月未平倉（96 檔）重跑 backtests/oi_wall.py，1,907 交易日、壓力牆 426 次守住 56.3% 對普通 55.8%、支撐牆 395 次 59.0% 對 57.3%、2024 起 46.1%/50.0% 對 51.5%/54.0%，與⑦✗條目完全一致，selftest 過。提醒模擬（node mock）：靠近/穿過各響一次、退回再靠近不重複、重新整理不重複、靜音 sound=false、關閉不響、開頁已穿過不補響、支撐側同樣成立。修圖卡文字不一致：build_market.py 圖卡判讀「準度待驗證」改回測數字＋✗結論、oicard.js 註解同步、docs/data/oi-card.svg 以 12/22 chain/market 重產。未動：oicard judge() 貼近牆±1 分計分（屬判斷邏輯、非文字，待使用者決定是否拿掉）、牆門檻、法人燈號。未驗證：真機、真實群益後端。
 - 2026-12-23 Claude 未平倉牆每日前向驗證（使用者要求持續驗證；分支 claude/oi-wall-live，Claude 自行合併，待 Muse 事後檢查）：oi_wall.py 新增 seed/live，update.yml 加一步，結果顯示在③未平倉牆卡片。規則與判定門檻已凍結，08:35 只需讀 docs/data/oiwall_live.json 的 verdict/missing，不要調門檻、不要挪 FREEZE。證據：單日抓取與月檔、網站 chain 三方一致；selftest 含防偷看未來。燈號未動、backend 不用重開。
 - 2026-12-23 Claude 未平倉牆提醒＋修 SC 牆提醒失效（使用者同意加入；分支 claude/oi-wall-alert，Claude 自行合併，待 Muse 事後檢查）：
