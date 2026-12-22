@@ -48,6 +48,13 @@ def in_domestic_session(now=None):
     return now.weekday() in (1, 2, 3, 4, 5) and mins <= 5 * 60 + 10
 
 
+def overseas_kline_refresh_due(now=None):
+    """海外歷史K重抓時段：富台/摩台/美元幾乎全天交易，平日全天＋週六凌晨。
+    只在開機抓一次會讓海外分K整天停在開機那刻（2026-12-22 修）。"""
+    now = now or dt.datetime.now(TW)
+    return now.weekday() < 5 or (now.weekday() == 5 and now.hour < 6)
+
+
 def quote_age_sec(updated, now=None):
     """報價 updated(ISO) 距今秒數；解析不了回 None。"""
     if not updated:
@@ -113,6 +120,8 @@ class QuoteStore:
                         "detail": "尚未查詢帳戶（只讀，不下單）", "positions": [],
                         "rights": None, "updated_at": None}
         self.klines = {}  # key -> {minute:{bars,...}, daily:{...}} 群益歷史K
+        self._kline_refresh_at = 0.0      # 上次按需重抓請求時間（節流）
+        self._kline_refresh_pending = False
 
     def set_account(self, **kw):
         with self._lock:
@@ -143,11 +152,30 @@ class QuoteStore:
         with self._lock:
             self.status.update(kw)
 
+    def request_kline_refresh(self, min_interval=120):
+        """前端發現分K過舊時按需觸發歷史K重抓（adapter 執行緒消費）。
+        節流 min_interval 秒，避免每支手機每30秒輪詢都打群益。"""
+        with self._lock:
+            now = time.time()
+            if now - self._kline_refresh_at < min_interval:
+                return False
+            self._kline_refresh_at = now
+            self._kline_refresh_pending = True
+            return True
+
+    def consume_kline_refresh(self):
+        with self._lock:
+            pending = self._kline_refresh_pending
+            self._kline_refresh_pending = False
+            return pending
+
     def set_kline(self, key, kind, bars=None, source="", note="", error=""):
         with self._lock:
             slot = self.klines.setdefault(key, {})
             old = slot.get(kind) or {}
-            slot[kind] = {"bars": bars if bars is not None else old.get("bars", []),
+            # 重抓失敗/逾時回空陣列時保留舊K棒，不可把整段分K洗掉變空白；
+            # error 仍記錄，前端會標分K狀態（2026-12-22 修）。
+            slot[kind] = {"bars": bars if bars else old.get("bars", []),
                           "source": source or old.get("source", ""),
                           "note": note, "error": error,
                           "updated": dt.datetime.now(TW).isoformat(timespec="seconds")}
@@ -1021,10 +1049,13 @@ class CapitalAdapter:
                     kline_state.update(current=None, rows=[])
 
             queue_domestic_klines()
-            # 歷史K不能只在開機抓一次（2026-12-22 08:30開機抓到昨收為止，
-            # 整天分K/日K都沒有今天這根，自選詳情停昨日）：盤中每10分鐘重抓、
-            # 收盤後再補抓一次定版。queue 空了才排，不打斷進行中的請求。
-            kline_refresh = {"next_at": time.time() + 600, "after_close_done": ""}
+            # 歷史K不能只在開機抓一次（2026-12-22 實測：後端開機後沒重抓，
+            # 台指期分K停在前一日13:45，夜盤與今日日盤整段缺席）：日盤+夜盤
+            # 交易時段每10分鐘重抓、收盤空檔補抓定版、海外K平日每10分鐘重抓，
+            # 前端發現過舊還可按需觸發。queue 空了才排，不打斷進行中請求。
+            kline_refresh = {"next_at": time.time() + 600,
+                             "os_next_at": time.time() + 600,
+                             "after_close_done": ""}
             reconnect = {"attempts": 0, "next_at": 0.0}
 
             def try_reconnect():
@@ -1050,6 +1081,9 @@ class CapitalAdapter:
                     reconnect["attempts"] = 0
                     diag["last_reconnect_ok"] = dt.datetime.now(TW).isoformat(timespec="seconds")
                     subscribe(self.codes, note="（斷線後已自動重連）")
+                    queue_domestic_klines()  # 重連後分K可能缺一段，立刻補抓
+                    if overseas.get("kline_queue_fn"):
+                        overseas["kline_queue_fn"]()
                     return
                 lost.set()
                 reconnect["attempts"] = n
@@ -1303,18 +1337,33 @@ class CapitalAdapter:
                                     source=f"群益歷史K（{cur['code']}）",
                                     error="" if bars else "群益歷史K逾時未回（90秒）")
                     kline_state.update(current=None, rows=[])
-                if not kline_state.get("current") and not kline_state.get("queue"):
-                    _now_tw = dt.datetime.now(TW)
-                    _mins = _now_tw.hour * 60 + _now_tw.minute
-                    _today = _now_tw.date().isoformat()
-                    if _now_tw.weekday() < 5 and 8 * 60 + 40 <= _mins <= 13 * 60 + 40 \
-                            and now >= kline_refresh["next_at"]:
+                _now_tw = dt.datetime.now(TW)
+                _mins = _now_tw.hour * 60 + _now_tw.minute
+                _today = _now_tw.date().isoformat()
+                if store.consume_kline_refresh():
+                    # 前端 /api/klines 發現分K過舊按需觸發：國內+海外一起補抓
+                    if not kline_state.get("current") and not kline_state.get("queue"):
                         queue_domestic_klines()
                         kline_refresh["next_at"] = now + 600
-                    elif _now_tw.weekday() < 5 and _mins > 13 * 60 + 40 \
+                    if overseas.get("kline_queue_fn"):
+                        overseas["kline_queue_fn"]()
+                        kline_refresh["os_next_at"] = now + 600
+                if not kline_state.get("current") and not kline_state.get("queue"):
+                    # 日盤+夜盤都在 in_domestic_session 內：夜盤也要每10分鐘重抓，
+                    # 只抓日盤會讓夜盤分K停在13:45（2026-12-22 17:23實測）。
+                    if in_domestic_session(_now_tw) and now >= kline_refresh["next_at"]:
+                        queue_domestic_klines()
+                        kline_refresh["next_at"] = now + 600
+                    elif _now_tw.weekday() < 5 and 13 * 60 + 50 < _mins < 15 * 60 \
                             and kline_refresh["after_close_done"] != _today:
-                        queue_domestic_klines()  # 收盤後補抓今日完整分K/日K定版
+                        queue_domestic_klines()  # 日盤收盤空檔補抓今日完整分K/日K定版
                         kline_refresh["after_close_done"] = _today
+                if overseas.get("kline_queue_fn") and not overseas.get("kqueue") \
+                        and not overseas.get("kcurrent") \
+                        and overseas_kline_refresh_due(_now_tw) \
+                        and now >= kline_refresh["os_next_at"]:
+                    overseas["kline_queue_fn"]()  # 海外分K平日每10分鐘重抓，不停在開機
+                    kline_refresh["os_next_at"] = now + 600
                 next_domestic_kline()
                 if overseas.get("subscribe_at") and not overseas.get("subscribed") \
                         and now >= overseas["subscribe_at"]:
