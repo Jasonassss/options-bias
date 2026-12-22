@@ -560,27 +560,9 @@ addEventListener('hashchange', route);
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) location.hash = MAIN.find(m => m[0] === b.dataset.m)[1][0] });
 
 
-/* 資料年齡（2026-12-22 使用者要求：每頁頂欄更新行下方顯示多久前更新，每秒跳動、過舊變色） */
-function fmtAge(sec) {
-  sec = Math.max(0, Math.floor(sec));
-  if (sec < 60) return sec + ' 秒前';
-  if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒前';
-  if (sec < 86400) return Math.floor(sec / 3600) + ' 小時 ' + Math.floor(sec % 3600 / 60) + ' 分前';
-  return Math.floor(sec / 86400) + ' 天 ' + Math.floor(sec % 86400 / 3600) + ' 小時前';
-}
-/* 頂欄三行統一台北時間（2026-12-22 使用者同意）：藍行中繼/更新行/綠行優化皆固定 Asia/Taipei，出國不差小時 */
+/* 頂欄時間統一台北時間（2026-12-22）：藍行中繼/更新行固定 Asia/Taipei，出國不差小時。綠色最後優化行已依使用者要求移除 */
 function tpeParts(ts){const d=new Date(ts);const o={};new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).formatToParts(d).forEach(x=>o[x.type]=x.value);return o;}
 function parseTpe(v){if(!v)return Date.now();const t=String(v);return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(t)?t:t.replace(' ','T')+'+08:00');}
-let optAt = null;
-fetch('data/optimization.json').then(r => r.ok ? r.json() : null).then(j => { optAt = j?.optimized_at || null; renderAge(); }).catch(() => {});
-function renderAge() {
-  const el = $('age'); if (!el) return;
-  if (!optAt) { el.textContent = '最後優化時間載入中…'; el.style.color = 'var(--mut)'; return; }
-  const ts = parseTpe(optAt), sec = (Date.now() - ts) / 1000, q = tpeParts(ts);
-  el.textContent = '最後優化 ' + q.month + '/' + q.day + ' ' + q.hour + ':' + q.minute + '（台北時間）・' + fmtAge(sec);
-  el.style.color = sec > 2 * 86400 ? 'var(--red)' : sec > 86400 ? 'var(--yel)' : 'var(--grn)';
-}
-setInterval(renderAge, 1000);
 
 function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
@@ -599,7 +581,6 @@ function renderBar() {
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
-  renderAge();
 }
 /* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
    舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，
