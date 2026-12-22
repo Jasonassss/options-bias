@@ -218,6 +218,11 @@ class WallPush:
             self._card(sess, f"台指 {fmt(spot)}\n新合約未平倉太少，牆還沒成形。", ts)
             self._save()
             return sent
+        # GEX 每分鐘重算要在組「下個支撐/壓力」之前，否則候選用的是上一分鐘的 GEX 集中價位（第一次甚至是空的）
+        g_new = ts - self.s.get("gex_at", 0) >= 60 or first
+        if g_new:
+            self.s["gex_at"] = ts
+            self.s["gex"] = gex(base["rows"], spot, exp, now, live)
         nx = next_levels(ladder(base["rows"], spot, lv, self.s.get("gex"), flow), spot)
         if first and old:
             t = f"🧱 未平倉更新（{base['data_date'][5:].replace('-', '/')} 盤後，{base.get('expiry', base['code'])}）\n" + self._walls(lv, spot)
@@ -266,10 +271,9 @@ class WallPush:
         # 1b) 穿過之後：延伸（波動放大＝單邊）或退回並守住
         for k, f in list(follow.items()):
             sent.extend(self._follow(k, f, spot, ts, sess, nx))
-        # 2) GEX（每分鐘重算）
-        if ts - self.s.get("gex_at", 0) >= 60 or first:
-            g = gex(base["rows"], spot, exp, now, live)
-            self.s["gex_at"], self.s["gex"] = ts, g
+        # 2) GEX 變動提醒（重算已在組 nx 前做完，這裡只比對提醒）
+        if g_new:
+            g = self.s.get("gex")
             if g:
                 ref = self.s.setdefault("gref", {"up": g["up"], "dn": g["dn"], "pos": g["net"] >= 0})
                 for name, lab in (("up", "上方"), ("dn", "下方")):

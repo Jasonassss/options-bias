@@ -222,15 +222,29 @@ class TestWallPush(unittest.TestCase):
         self.go(39000, 0, b)
         self.go(38080, 60, b)
         brk = self.go(37950, 120, b)[0]
-        self.assertIn("下個支撐 37,500（差 450 點，Put 2,000口", brk)
+        self.assertIn("下個支撐 37,900（差 50 點，GEX下方集中）", brk)   # 本分鐘新算的 GEX 比 37,500 Put 牆更近
         self.assertIn("下個壓力 38,000（差 50 點，最大支撐牆", brk)
-        self.assertIn("下個支撐 37,500", self.f.edits[-1][1] if self.f.edits else self.f.sent[0][0])
+        self.assertIn("下個支撐 37,900", self.f.edits[-1][1] if self.f.edits else self.f.sent[0][0])
 
     def test_restart_while_broken_tracks_silently(self):
         self.go(37700, 0)                                                   # 啟動時已在牆下 300 點
         out = self.play([(s, 37700) for s in range(5, 400, 5)])
         self.assertEqual(out, [])                                           # 不補響、不補報已走過的延伸
         self.assertIn("再延伸", self.go(37600, 400)[0])                     # 再往下到 0.6% 才推
+
+    def test_next_levels_use_fresh_gex(self):
+        # GEX 重算要在組下個支撐/壓力之前：第一次 step 的看板就要含本分鐘 GEX 集中價位，不能慢一分鐘
+        orig = w.gex
+        w.gex = lambda *a, **k: {"up": 39200, "dn": 38800, "net": 1}
+        try:
+            self.go(39000, 0)
+        finally:
+            w.gex = orig
+        card = self.f.sent[0][0]
+        self.assertIn("下個壓力 39,200", card)
+        self.assertIn("GEX上方集中", card)
+        self.assertIn("下個支撐 38,800", card)
+        self.assertIn("GEX下方集中", card)
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
