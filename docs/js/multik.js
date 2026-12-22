@@ -334,6 +334,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           if (box && !box.hidden && !mkDragging) box.innerHTML = detailHtml(detailKey); } }
     } catch (e) {}
   }
+  // 開頁超過12秒仍沒連上後端：分K不是「載入中」，是要電腦後端開著才有
+  const mkBootAt = Date.now(); let mkDirectAt = 0;
+  const minuteNoBackend = () => !backendK && Date.now() - Math.max(mkBootAt, mkDirectAt) > 12000;
+  const NOBE = '電腦後端沒連上，分K要後端開著才有；日K/週K/月K現在就能看';
   const minuteStatusTxt = key => { const bars = minuteOf(key), last = bars[bars.length - 1];
     const err = minuteErr(key);
     if (!last) return err ? `分K狀態：${err}` : '分K載入中（後端群益歷史K）';
@@ -343,7 +347,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     return `分K最後一根 ${last.d}${last.live ? '（即時價延伸中、會跳）' : ''}`
       + (stale ? `・⚠後端歷史K停在 ${hist.d}，今日完整分K等後端重抓（新版後端需同步到PC重開），目前先用即時價累積補上今天` : '')
       + (err ? `・${err}` : ''); };
-  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K載入中（中繼同步檔）；日K/週K/月K現在就能看' : '');
+  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K載入中（中繼同步檔）；日K/週K/月K現在就能看' : !minuteOf(key).length && minuteNoBackend() ? NOBE : '');
   const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
     for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
       const tot = (+hm.slice(0, 2)) * 60 + (+hm.slice(3, 5)), bucket = Math.floor(tot / mins) * mins;
@@ -965,7 +969,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
     const mBars = minuteOf(key), mErr = minuteErr(key);
     const tfBtns = [['5', '5分'], ['15', '15分'], ['30', '30分'], ['60', '60分'], ['120', '120分'], ['180', '180分']]
-      .map(([v, t]) => `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}${mBars.length ? '' : ' lack'}" title="${mBars.length ? '群益1分K合成' : (mErr || '後端分K載入中（需後端連上群益）')}">${t}${mBars.length ? '' : `<small>${mErr ? '抓不到' : '載入中'}</small>`}</button>`).join('')
+      .map(([v, t]) => `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}${mBars.length ? '' : ' lack'}" title="${mBars.length ? '群益1分K合成' : (mErr || '後端分K載入中（需後端連上群益）')}">${t}${mBars.length ? '' : `<small>${mErr === NOBE ? '需連後端' : mErr ? '抓不到' : '載入中'}</small>`}</button>`).join('')
       + [['D', '日K'], ['W', '週K'], ['M', '月K']].map(([v, t]) =>
         `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}">${t}</button>`).join('');
     const nBtns = [[60, '60根'], [120, '120根'], [240, '240根'], [0, '全部']].map(([v, t]) =>
@@ -1450,7 +1454,7 @@ ${groups}
     if (!direct) {
       // 後端連不上（防火牆擋）：改讀 core.js 抓到的中繼快照，標中繼+延遲，不假裝即時
       const relay = window.__relay;
-      if (!relay?.indices?.items) return;
+      if (relay?.indices?.items) {
       // 中繼停更（例如停在 10:27）不可繼續當即時/中繼價顯示：超過15分鐘
       // 整包不用，退回日K並標日期（2026-12-22 修 relay 停更假即時）
       if (!(Date.now() - Date.parse(relay.at) <= 15 * 60 * 1000)) {
@@ -1470,11 +1474,24 @@ ${groups}
         if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.parse(relay.at); }
       }
       }
-    }
-    recordLiveMinute(); // 直連即時價累積1分K，分K最後一根即時跳
+      }
+      // 直連斷線超過60秒又沒有可用中繼：最後一筆即時價不可繼續標「即時」，退回日K並標日期
+      if (liveQ && !liveQ.relay && Date.now() - mkDirectAt > 60000) {
+        liveQ = null; if (watchLive && !Object.values(watchLive).some(w => w.relay)) watchLive = null; }
+    } else mkDirectAt = Date.now();
+    if (direct) recordLiveMinute(); // 直連即時價累積1分K，分K最後一根即時跳（斷線時不拿舊價補K）
     loadStaticMinute(); // 自選今日價也要（不只詳情頁），5分鐘節流
-    if (kPollN % 10 === 0) pollWatch(api);
-    if (kPollN++ % 15 === 0) pollKlines(api);
+    if (direct) {
+      if (kPollN % 10 === 0) pollWatch(api);
+      if (kPollN++ % 15 === 0) pollKlines(api);
+    }
+    // 後端有無狀態翻轉：詳情頁週期按鈕的「載入中／需連後端」跟著換，不永遠停在載入中
+    const nb = minuteNoBackend();
+    if (nb !== pollLive._nb && !mkDragging && !(window.__userScrolling && window.__userScrolling())) {
+      pollLive._nb = nb;
+      const box = document.getElementById('multik-detail');
+      if (box && !box.hidden && detailKey && data?.items[detailKey]) box.innerHTML = detailHtml(detailKey);
+    }
     const sessEl = document.getElementById('multik-session');
     if (sessEl && sessEl.textContent !== sessionNote()) sessEl.textContent = sessionNote(); // 時鐘每2秒走，證明沒凍結
     if (!data) return;

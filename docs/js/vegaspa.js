@@ -115,7 +115,7 @@
   function buildBar(bar) {
     bar.innerHTML = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
       + `<button type="button" data-vp-all="1"></button>`
-      + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波△短線觀察（短波段黃金區＋收紅放量確認）、PA BOS△；穿越追價、掃高做空、斐波未確認搶買✗不行。</span>`;
+      + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波◎複核中（短波段黃金區＋收紅放量確認）、PA BOS△；穿越追價、掃高做空、斐波未確認搶買✗不行。</span>`;
   }
   function buildCard(card) {
     const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" style="border-color:${col}">${label}：關</button>`;
