@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-22-relay-snapshot"
+BACKEND_BUILD = "2026-12-22-watch-minute-relay"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -207,7 +207,8 @@ class Backend:
 
         def loop():
             path = os.path.join(HERE, "data", "relay.json")
-            watch, watch_at = [], 0
+            wm_path = os.path.join(HERE, "data", "watch_minute.json")
+            watch, watch_at, wm_at, wm_sig = [], 0, 0, None
             while True:
                 try:
                     if _time.time() - watch_at > 60:
@@ -227,6 +228,26 @@ class Backend:
                     with open(tmp, "w", encoding="utf-8") as f:
                         json.dump(payload, f, ensure_ascii=False, default=str)
                     os.replace(tmp, path)
+                    # 自選2330/2412分K另寫一檔（緊湊陣列）：中繼同步排程定期帶到網站，
+                    # 手機中繼模式也能看5/15/30/60/120/180分K，不塞進每10秒的relay.json
+                    if _time.time() - wm_at > 60:
+                        wm_at = _time.time()
+                        ks = self.store.kline_snapshot()
+                        items = {}
+                        for key in ("s2330", "s2412"):
+                            bars = ((ks.get(key) or {}).get("minute") or {}).get("bars") or []
+                            if bars:
+                                items[key] = [[b["d"], b["o"], b["h"], b["l"], b["c"], b.get("v") or 0]
+                                              for b in bars]
+                        sig = tuple((k, len(v), v[-1][0] if v else "") for k, v in sorted(items.items()))
+                        if items and sig != wm_sig:
+                            wm_sig = sig
+                            wm = {"updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                                  "source": "群益1分K（後端中繼同步）", "items": items}
+                            tmp2 = wm_path + ".tmp"
+                            with open(tmp2, "w", encoding="utf-8") as f:
+                                json.dump(wm, f, ensure_ascii=False, separators=(",", ":"))
+                            os.replace(tmp2, wm_path)
                 except Exception:  # noqa: BLE001
                     pass
                 _time.sleep(10)
@@ -265,6 +286,26 @@ class Backend:
                         json.dump(payload, f, ensure_ascii=False, indent=1,
                                   default=str)
                     os.replace(tmp, path)
+                    # 自選2330/2412分K另寫一檔（緊湊陣列）：中繼同步排程定期帶到網站，
+                    # 手機中繼模式也能看5/15/30/60/120/180分K，不塞進每10秒的relay.json
+                    if _time.time() - wm_at > 60:
+                        wm_at = _time.time()
+                        ks = self.store.kline_snapshot()
+                        items = {}
+                        for key in ("s2330", "s2412"):
+                            bars = ((ks.get(key) or {}).get("minute") or {}).get("bars") or []
+                            if bars:
+                                items[key] = [[b["d"], b["o"], b["h"], b["l"], b["c"], b.get("v") or 0]
+                                              for b in bars]
+                        sig = tuple((k, len(v), v[-1][0] if v else "") for k, v in sorted(items.items()))
+                        if items and sig != wm_sig:
+                            wm_sig = sig
+                            wm = {"updated": dt.datetime.now(TW).isoformat(timespec="seconds"),
+                                  "source": "群益1分K（後端中繼同步）", "items": items}
+                            tmp2 = wm_path + ".tmp"
+                            with open(tmp2, "w", encoding="utf-8") as f:
+                                json.dump(wm, f, ensure_ascii=False, separators=(",", ":"))
+                            os.replace(tmp2, wm_path)
                 except Exception:  # noqa: BLE001
                     pass
                 _time.sleep(10)

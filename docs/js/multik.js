@@ -11,7 +11,7 @@
   let watchLive = null, watchLiveAt = 0; // 後端 /api/heatmap watch 即時價（每20秒）
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
-  let data = null, loading = false, liveQ = null, backendK = null;
+  let data = null, loading = false, liveQ = null, backendK = null, staticMinute = null, staticMinuteAt = 0;
   // 詳情頁狀態保持：即時重繪把 DOM 洗掉時靠這個補回，不會突然跳出來
   let detailKey = null;
   try { detailKey = sessionStorage.getItem('txo.multik.detail') || null } catch (e) {}
@@ -169,8 +169,25 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   const mergeBars = (a, b) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { if (x?.d) m.set(x.d, x) });
     return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
   const dailyOf = key => mergeBars(data.items[key]?.bars || [], backendK?.items?.[key]?.daily?.bars || []);
-  const minuteOf = key => backendK?.items?.[key]?.minute?.bars || [];
-  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K由群益歷史K提供，需後端同步新版並重開一次後自動出現；日K/週K/月K現在就能看' : '');
+  const minuteOf = key => backendK?.items?.[key]?.minute?.bars?.length
+    ? backendK.items[key].minute.bars : (staticMinute?.[key] || []);
+  // 中繼模式自選分K：讀網站 data/watch_minute.json（後端群益1分K經中繼同步，緊湊陣列）
+  async function loadStaticMinute() {
+    if (Date.now() - staticMinuteAt < 300000) return;
+    staticMinuteAt = Date.now();
+    try { const r = await fetch('data/watch_minute.json?t=' + Math.floor(Date.now() / 300000), { cache: 'no-store' });
+      if (!r.ok) return; const j = await r.json(); const out = {};
+      for (const [k, rows] of Object.entries(j.items || {}))
+        out[k] = rows.map(a => ({ d: a[0], o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0 }));
+      if (Object.keys(out).length) { const had = JSON.stringify(Object.keys(staticMinute || {}).map(k => [k, staticMinute[k].length]));
+        staticMinute = out;
+        const now = JSON.stringify(Object.keys(out).map(k => [k, out[k].length]));
+        if (had !== now && detailKey && isWatch(detailKey) && data?.items[detailKey]) {
+          const box = document.getElementById('multik-detail');
+          if (box && !box.hidden && !mkDragging) box.innerHTML = detailHtml(detailKey); } }
+    } catch (e) {}
+  }
+  const minuteErr = key => backendK?.items?.[key]?.minute?.error || (key === 'twvix' && !minuteOf(key).length ? '台股VIX分K盤中累積中（09:00–13:45每15秒一筆，後端開著才累積；官方無分K歷史）' : isWatch(key) && !minuteOf(key).length ? '自選分K載入中（中繼同步檔）；日K/週K/月K現在就能看' : '');
   const groupMinute = (bars, tf) => { const mins = +tf, out = []; let cur = null, k = null;
     for (const b of bars) { const day = b.d.slice(0, 10), hm = b.d.slice(11, 16);
       const tot = (+hm.slice(0, 2)) * 60 + (+hm.slice(3, 5)), bucket = Math.floor(tot / mins) * mins;
@@ -1186,6 +1203,7 @@ ${groups}
         if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.parse(relay.at); }
       }
     }
+    if (detailKey && isWatch(detailKey)) loadStaticMinute();
     if (kPollN % 10 === 0) pollWatch(api);
     if (kPollN++ % 15 === 0) pollKlines(api);
     const sessEl = document.getElementById('multik-session');
