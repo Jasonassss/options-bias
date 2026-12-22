@@ -45,6 +45,9 @@ jobs:
       - name: 指標組合觀察（docs/data/combo_live.json；週五有新資料再加跑全量搜尋）
         run: python backtests/combo_search.py auto
         continue-on-error: true     # 失敗不影響其他資料更新
+      - name: 未平倉牆每日結算（docs/data/oiwall_live.json；cache/oi_walls.json 只補新的一天）
+        run: python backtests/oi_wall.py live
+        continue-on-error: true     # 失敗不影響其他資料更新
       - run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
