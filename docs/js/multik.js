@@ -178,6 +178,13 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   const tpToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date());
   const tpMins = () => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date());
     return (+p.find(x => x.type === 'hour').value % 24) * 60 + (+p.find(x => x.type === 'minute').value); };
+  // 自選即時價日期守衛（2026-12-22）：watchLive 帶報價日，收盤後今日收盤要顯示、昨價不冒充今日。
+  // 舊後端 row 無日期時用抓取時間推（平日09:00後抓到才算今日）。
+  const tpDateOf = ts => ts ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format(new Date(ts)) : null;
+  const inferWatchDate = ts => { if (!ts) return null; const d = new Date(new Date(ts).toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
+    return (d.getDay() >= 1 && d.getDay() <= 5 && d.getHours() * 60 + d.getMinutes() >= 540) ? tpDateOf(ts) : null; };
+  const watchToday = key => { const w = watchLive?.[key]; return w && w.date === tpToday() ? w : null; };
+  const mdOf = d => d ? d.slice(5).replace('-', '/') : '';
   // 盤別切換（2026-12-22 使用者要求台指期夜盤也要）：有夜盤商品可切日盤/夜盤/全盤。
   // 日盤=台北08:45–13:45、夜盤=15:00–隔日05:00（海外商品以台灣日盤時段為界，夜盤=其餘時段）。
   const HAS_NIGHT = ['tx', 'ftse', 'msci', 'dxy', 'usdtwd'];
@@ -224,7 +231,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         return last; } return null; }
     mins = mins.filter(b => b.d.slice(0, 10) === today);
     const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key];
-    const price = isWatch(key) ? watchLive?.[key]?.price : (q?.live ? q.price : null);
+    const price = isWatch(key) ? watchToday(key)?.price : (q?.live ? q.price : null);
     let bar = null;
     if (mins.length) bar = { d: today, o: mins[0].o, h: Math.max(...mins.map(b => b.h)),
       l: Math.min(...mins.map(b => b.l)), c: mins[mins.length - 1].c,
@@ -237,10 +244,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (bar) { bar.h = Math.max(bar.h, price); bar.l = Math.min(bar.l, price); bar.c = price;
         // 有分K就只用分K量（盤別正確）；即時累計量只在全盤且無分K時補，
         // 日盤模式拿全盤量、夜盤拿日盤量都是量污染（2026-12-22 修）
-        const vol = isWatch(key) ? watchLive?.[key]?.vol : (sess === 'all' ? q?.vol : null);
+        const vol = isWatch(key) ? watchToday(key)?.vol : (sess === 'all' ? q?.vol : null);
         if (vol && sess === 'all') bar.v = Math.max(bar.v, vol); }
       else if (opened) bar = { d: today, o: price, h: price, l: price, c: price,
-        v: (isWatch(key) ? watchLive?.[key]?.vol : q?.vol) || 0, live: true };
+        v: (isWatch(key) ? watchToday(key)?.vol : q?.vol) || 0, live: true };
     }
     return bar;
   }
@@ -285,9 +292,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         }
         if (Object.keys(derived).length && !(watchLive && Object.values(watchLive).some(w => w.date === today && !w.relay)))
           watchLive = { ...(watchLive || {}), ...derived };
-        const had = JSON.stringify(Object.keys(staticMinute || {}).map(k => [k, staticMinute[k].length]));
+        const sig = o => JSON.stringify(Object.keys(o || {}).map(k => [k, o[k].length, o[k][o[k].length - 1]?.d, o[k][o[k].length - 1]?.c]));
+        const had = sig(staticMinute);
         staticMinute = out;
-        const now = JSON.stringify(Object.keys(out).map(k => [k, out[k].length]));
+        const now = sig(out);
         if (had !== now && detailKey && isWatch(detailKey) && data?.items[detailKey]) {
           const box = document.getElementById('multik-detail');
           if (box && !box.hidden && !mkDragging) box.innerHTML = detailHtml(detailKey); } }
@@ -972,11 +980,16 @@ ${groups}
   const liveOf = key => { const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key]; return q?.live ? q : null; };
   const badge = key => { const sess = sessionOf(key);
     if (isWatch(key)) {
-      const w = watchLive?.[key];
+      const w = watchToday(key), bars = data?.items[key]?.bars || [], lastD = bars[bars.length - 1]?.d;
+      const today = tpToday(), haveToday = !!w || lastD === today;
       if (w?.relay && sess.open) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${w.relayAt || ''}（延遲約${w.relayDelayMin || '?'}分鐘）</span>`;
       if (w && sess.open) return `<span class="r" style="font-weight:800">● 證交所即時 ${watchLiveAt ? new Date(watchLiveAt).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : ''}</span>`;
-      if (!sess.open) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${data?.items[key]?.date ? '・日K ' + data.items[key].date : ''}</span>`;
-      return `<span style="color:#f5c518;font-weight:800">○ 今日即時價未取得，顯示 ${data?.items[key]?.date || '上一交易日'} 收盤（不是今日價）</span>`;
+      if (!sess.open) {
+        if (haveToday) return `<span style="color:#c9b8b8;font-weight:800">○ 已收盤・今日收盤 ${mdOf(today)}</span>`;
+        return `<span style="color:#f5c518;font-weight:800">○ ${tpMins() < 540 ? '未開盤' : '已收盤'}・顯示 ${mdOf(lastD)} 收盤（今日資料未更新）</span>`;
+      }
+      if (lastD === today) return `<span class="r" style="font-weight:800">● 今日 ${mdOf(today)}（盤後檔）</span>`;
+      return `<span style="color:#f5c518;font-weight:800">○ 今日即時價未取得，顯示 ${lastD || '上一交易日'} 收盤（不是今日價）</span>`;
     }
     const q = liveOf(key);
     if (!q) { const dd = data?.items[key]?.date;
@@ -995,19 +1008,26 @@ ${groups}
       : `<span class="r" style="font-weight:800">● 群益即時 TAIWANVIX ${qtime}</span>`;
     return `<span class="r" style="font-weight:800">● 群益即時 ${qtime}</span>`; };
   const watchVolHtml = key => {
-    const bars = data?.items[key]?.bars || [], w = watchLive?.[key];
-    const prior = bars.slice(-21, -1).map(b => b.v).filter(v => v > 0);
-    const avg = prior.length >= 5 ? prior.reduce((a, v) => a + v, 0) / prior.length : null;
-    const vol = w?.vol ?? bars[bars.length - 1]?.v;
+    const bars = data?.items[key]?.bars || [], w = watchToday(key);
+    const last = bars[bars.length - 1];
+    // 量/量比同口徑：今日量（官方日K量優先、MIS量備援）vs 今日以前20日均量；
+    // 無今日價用最後一根日K量 vs 它以前20日。舊版 slice(-21,-1) 少算昨日、盤後丟棄今日量。
+    const vol = last?.d === tpToday() && last?.v ? Math.max(last.v, w?.vol || 0) : (w?.vol || last?.v);
+    const volD = vol === w?.vol && last?.d !== tpToday() ? tpToday() : last?.d;
     if (vol == null) return '量資料累積中';
+    const prior = bars.filter(b => b.d < volD).slice(-20).map(b => b.v).filter(v => v > 0);
+    const avg = prior.length >= 5 ? prior.reduce((a, v) => a + v, 0) / prior.length : null;
     const lots = Math.round(vol / 1000).toLocaleString('en-US');
     const ratio = avg ? vol / avg : null;
-    return `量 ${lots} 張${ratio != null ? `・量比 ${ratio.toFixed(2)} 倍（vs前${prior.length}日均量${w && sessionOf(key).open ? '，盤中累積量、收盤才定版' : ''}）` : '・量比累積中'}`;
+    const dLab = volD === tpToday() ? '' : `（${mdOf(volD)}）`;
+    return `量 ${lots} 張${dLab}${ratio != null ? `・量比 ${ratio.toFixed(2)} 倍（vs前${prior.length}日均量${w && sessionOf(key).open ? '，盤中累積量、收盤才定版' : ''}）` : '・量比累積中'}`;
   };
   const priceHtml = (key, it) => { const dec = decOf(key);
-    if (isWatch(key) && watchLive?.[key] && (sessionOf(key).open || watchLive[key].date === tpToday())) {
-      const w = watchLive[key], cls = w.pct >= 0 ? 'r' : 'g';
-      const chg = it.last != null && w.pct != null ? +(w.price - w.price / (1 + w.pct / 100)).toFixed(1) : null;
+    if (isWatch(key) && watchToday(key)) {
+      const w = watchToday(key), cls = w.pct >= 0 ? 'r' : 'g';
+      const bars = it.bars || [], prev = bars.filter(b => b.d < tpToday()).slice(-1)[0];
+      const chg = prev ? +(w.price - prev.c).toFixed(1)
+        : w.pct != null ? +(w.price - w.price / (1 + w.pct / 100)).toFixed(1) : null;
       return { cls, html: fmt(w.price, dec) + (w.pct == null ? '' : ` <span class="${cls}">${chg >= 0 ? '+' : ''}${fmt(chg, dec)}（${w.pct >= 0 ? '+' : ''}${w.pct}%）</span>`) };
     }
     const q = liveOf(key);
@@ -1026,7 +1046,7 @@ ${groups}
       + `<div class="multik-chart">${chart(key, it.bars || [])}</div>`
       + `<p class="multik-read">${reading(key, it.bars || [])}</p>`
       + `<button type="button" class="multik-detail-btn" data-mk-open="${key}">點進去看詳情・全部指標 ▸</button>`
-      + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
+      + `<p class="multik-sub">最新日K ${dailyOf(key).slice(-1)[0]?.d || it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
 
   // 詳情頁：獨立一頁，只顯示這個指數，技術分析開關在這裡
@@ -1035,13 +1055,13 @@ ${groups}
     return `<button type="button" class="multik-back-btn" data-mk-back="1">◂ 回指數清單（共 8 項）＋自選</button>`
       + `<section class="sec multik-card" id="multik-detail-card" data-collapse-key="kline|multik-detail-${key}"><h2>${it.label} 詳情 <small data-mk-badge="${key}">${badge(key)}</small></h2>`
       + `<div class="multik-last ${p.cls}" data-mk-price="${key}">${p.html}</div>`
-      + (isWatch(key) ? `<p class="multik-read" data-mk-watchvol="${key}">${watchVolHtml(key)}・${sessionOf(key).label}（自選與⑥個股同步，點進來就是這檔的主圖）</p>` : '')
+      + (isWatch(key) ? `<p class="multik-read" data-mk-watchvol="${key}">${watchVolHtml(key)}（自選與⑥個股同步，點進來就是這檔的主圖）</p>` : '')
       + `<div class="multik-chart">${chart(key, it.bars || [], true)}</div><div data-mk-zoombar="${key}">${zoomBar(key)}</div>`
       + taBar(key)
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
       + (minuteErr(key) ? `<p class="multik-sub">分K狀態：${minuteErr(key)}</p>` : '')
       + ((cfg(key).session === 'night' && !nightDaily(key).length) ? '<p class="multik-sub">夜盤K需後端群益分K合成，目前分K未載入（後端未連上或中繼未同步），所以夜盤圖暫無K棒；切回全盤/日盤可看公開日K，不拿日盤冒充夜盤。</p>' : '')
-      + `<p class="multik-sub">${it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
+      + `<p class="multik-sub">最新日K ${dailyOf(key).slice(-1)[0]?.d || it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
   function openDetail(key, scroll = true) {
     setDetailKey(key);
@@ -1352,7 +1372,7 @@ ${groups}
       if (relay.watch?.length) {
         const out = {};
         for (const row of relay.watch) { const w = WATCH.find(x => x[1] === row[0]);
-          if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7], relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin }; }
+          if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7], date: row[8] || inferWatchDate(relay.at), relay: true, relayAt: (relay.at || '').slice(11, 19), relayDelayMin: delayMin }; }
         if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.parse(relay.at); }
       }
       }
@@ -1375,7 +1395,7 @@ ${groups}
       });
       if (isWatch(key)) { const vh = watchVolHtml(key);
         document.querySelectorAll(`[data-mk-watchvol="${key}"]`).forEach(el => {
-          const txt = el.closest('#multik-detail-card') ? `${vh}・${sessionOf(key).label}（自選與⑥個股同步，點進來就是這檔的主圖）` : vh;
+          const txt = el.closest('#multik-detail-card') ? `${vh}（自選與⑥個股同步，點進來就是這檔的主圖）` : vh;
           if (el.textContent !== txt) el.textContent = txt; }); }
     }
     // 今日K棒變了就重畫詳情圖（日/週/月由日K合成；拖曳/滑動/選字中不動，停手後下一輪補）
@@ -1393,10 +1413,10 @@ ${groups}
   async function pollWatch(api) {
     try { const r = await fetch(api + '/api/heatmap', { cache: 'no-store' });
       if (!r.ok) return; const j = await r.json();
-      if (!j.watch?.length) return;
+      if (!j.watch?.length) return; // heatmap 族群失敗但 watch 備援有值也要用
       const out = {};
       for (const row of j.watch) { const w = WATCH.find(x => x[1] === row[0]);
-        if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7] }; }
+        if (w) out[w[0]] = { price: row[4], pct: row[5], vol: row[7], date: row[8] || inferWatchDate(j.updated || Date.now()) }; }
       if (Object.keys(out).length) { watchLive = out; watchLiveAt = Date.now(); }
     } catch (e) {}
   }

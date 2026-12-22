@@ -54,6 +54,35 @@ def yahoo(sym):
     return out[-KEEP:]
 
 
+def twse_stock_day(code, months=2):
+    """證交所個股各日成交（官方）：自選日K近2月用官方OHLCV覆蓋Yahoo
+    （Yahoo量口徑不同、更新較慢；官方收盤後約14:00就有今日）。"""
+    import requests
+    out, today = [], dt.datetime.now(TW).date()
+    for i in range(months - 1, -1, -1):
+        y, mo = today.year, today.month - i
+        while mo <= 0:
+            y, mo = y - 1, mo + 12
+        url = (f"https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+               f"?date={y}{mo:02d}01&stockNo={code}&response=json")
+        try:
+            r = requests.get(url, headers=UA, timeout=30)
+            r.raise_for_status()
+            for row in r.json().get("data", []):
+                roc = str(row[0]).split("/")
+                if len(roc) != 3:
+                    continue
+                d = f"{int(roc[0]) + 1911}-{int(roc[1]):02d}-{int(roc[2]):02d}"
+                o, h, l, c = num(row[3]), num(row[4]), num(row[5]), num(row[6])
+                if None not in (o, h, l, c):
+                    out.append({"d": d, "o": o, "h": h, "l": l, "c": c,
+                                "v": int(num(row[1]) or 0)})
+        except Exception as ex:  # noqa: BLE001
+            print(f"  STOCK_DAY {code} {y}-{mo:02d} 失敗：{ex}")
+        time.sleep(0.4)
+    return out
+
+
 def tpex_month():
     """櫃買指數當月日 K（官方 OpenAPI）。"""
     import requests
@@ -200,11 +229,19 @@ def main():
         ("taiex", "加權指數", "%5ETWII", "Yahoo Finance ^TWII 日K（延遲）"),
         ("dxy", "美元指數", "DX-Y.NYB", "Yahoo Finance DX-Y.NYB 日K（延遲）"),
         ("usdtwd", "美元/台幣", "TWD%3DX", "Yahoo Finance TWD=X 日K（延遲）"),
-        ("s2330", "台積電 2330", "2330.TW", "Yahoo Finance 2330.TW 日K（延遲）＋證交所MIS即時價＋群益分K"),
-        ("s2412", "中華電信 2412", "2412.TW", "Yahoo Finance 2412.TW 日K（延遲）＋證交所MIS即時價＋群益分K"),
+        ("s2330", "台積電 2330", "2330.TW", "證交所官方日K（近2月）＋Yahoo長歷史＋證交所MIS即時價＋群益分K"),
+        ("s2412", "中華電信 2412", "2412.TW", "證交所官方日K（近2月）＋Yahoo長歷史＋證交所MIS即時價＋群益分K"),
     ]:
         try:
-            items[key] = item(key, label, source, yahoo(sym))
+            bars = yahoo(sym)
+            if key in ("s2330", "s2412"):  # 自選近2月官方覆蓋（今日K/量以證交所為準）
+                official = twse_stock_day(key[1:])
+                if official:
+                    m = {b["d"]: b for b in bars}
+                    for b in official:
+                        m[b["d"]] = b
+                    bars = [m[d] for d in sorted(m)][-KEEP:]
+            items[key] = item(key, label, source, bars)
         except Exception as ex:  # noqa: BLE001
             print(f"  {label} 失敗，沿用上次：{ex}")
             items[key] = item(key, label, source, [])

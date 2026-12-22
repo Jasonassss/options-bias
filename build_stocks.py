@@ -238,6 +238,67 @@ def snapshot_watch_hist(obj, cache="cache"):
     print(f"  觀察五檔歷史累積 {len(hist)} 天（{fn}）")
 
 
+def twse_stock_day(code, months=1):
+    """證交所個股各日成交（官方，收盤後約14:00就有今日；STOCK_DAY_ALL 常晚到晚上）。
+    回傳 [{d,o,h,l,c,v,val,chg}] 由舊到新。"""
+    import requests
+    out, today = [], dt.datetime.now(TW).date()
+    for i in range(months - 1, -1, -1):
+        y, mo = today.year, today.month - i
+        while mo <= 0:
+            y, mo = y - 1, mo + 12
+        url = (f"https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY"
+               f"?date={y}{mo:02d}01&stockNo={code}&response=json")
+        try:
+            r = requests.get(url, headers=UA, timeout=30)
+            r.raise_for_status()
+            for row in r.json().get("data", []):
+                # [日期,成交股數,成交金額,開,高,低,收,漲跌,筆數,註記]
+                roc = str(row[0]).split("/")
+                if len(roc) != 3:
+                    continue
+                d = f"{int(roc[0]) + 1911}-{int(roc[1]):02d}-{int(roc[2]):02d}"
+                c, chg = num(row[6]), num(row[7])
+                if c:
+                    out.append({"d": d, "o": num(row[3]), "h": num(row[4]), "l": num(row[5]),
+                                "c": c, "chg": chg, "v": int(num(row[1]) or 0),
+                                "val": int(num(row[2]) or 0)})
+        except Exception as ex:  # noqa: BLE001
+            print(f"  STOCK_DAY {code} {y}-{mo:02d} 失敗：{ex}")
+        time.sleep(0.4)
+    return out
+
+
+WATCH_META = {"2330": ("台積電", "半導體"), "2317": ("鴻海", "其他電子"),
+              "2454": ("聯發科", "半導體"), "2308": ("台達電", "電子零組件"),
+              "2412": ("中華電", "通信網路")}
+
+
+def overlay_watch_official(obj):
+    """自選五檔用證交所個股官方日成交覆蓋（比 STOCK_DAY_ALL 早更新）：
+    row[8]=資料日、obj watch_date=五檔最新日。族群/排行日期不動、不混標。"""
+    rows, latest = [], None
+    for code in WATCH_CODES:
+        bars = twse_stock_day(code)
+        if not bars:
+            continue
+        b = bars[-1]
+        prev = b["c"] - (b["chg"] or 0)
+        name, ind = WATCH_META[code]
+        rows.append([code, name, "上市", ind, b["c"],
+                     round((b["chg"] or 0) / prev * 100, 2) if prev else 0,
+                     b["val"], b["v"], b["d"]])
+        latest = max(latest or b["d"], b["d"])
+    if rows:
+        old = {r[0]: r for r in obj.get("watch", [])}
+        for r in rows:
+            old[r[0]] = r
+        obj["watch"] = [old[c] for c in WATCH_CODES if c in old]
+        obj["watch_date"] = latest
+        print(f"  自選官方覆蓋 {len(rows)} 檔，watch_date={latest}")
+    return obj
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="docs/data")
@@ -249,8 +310,21 @@ def main():
     print(f"上櫃普通股 {len(otc)} 檔，日期 {d2}")
     if d1 and d2 and d1 != d2:
         # 上市/櫃買資料日不一致＝其中一邊還沒更新；硬用 max 日期會把舊資料標成新日期（假歷史來源），
-        # 本次不覆蓋、等兩邊都更新後下一輪再寫。
-        print(f"上市日期 {d1} 與上櫃日期 {d2} 不一致，來源未同步更新，本次不覆蓋舊檔")
+        # 族群檔不覆蓋、等兩邊都更新後下一輪再寫。但自選五檔先用證交所個股官方日成交
+        # 更新進舊檔（watch_date 明標），收盤後自選不再停昨日（2026-12-22 使用者截圖）。
+        print(f"上市日期 {d1} 與上櫃日期 {d2} 不一致，族群不覆蓋；自選先官方覆蓋")
+        fn = os.path.join(a.out, "stocks.json")
+        if os.path.exists(fn):
+            obj = json.load(open(fn, encoding="utf-8"))
+            overlay_watch_official(obj)
+            if obj.get("watch_date") and obj["watch_date"] > obj.get("date", ""):
+                hist_obj = dict(obj, date=obj["watch_date"])
+                snapshot_watch_hist(hist_obj, a.cache)
+                obj["watch_hist"] = hist_obj.get("watch_hist", obj.get("watch_hist"))
+            obj["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+            with open(fn, "w", encoding="utf-8") as f:
+                f.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
+            print(f"  {fn} 自選已更新 watch_date={obj.get('watch_date')}（族群日 {obj.get('date')}）")
         return
     stocks = listed + otc
     if len(stocks) < 500:
@@ -258,8 +332,11 @@ def main():
         return
     date = max(d for d in (d1, d2) if d)
     obj = build(stocks, date)
+    overlay_watch_official(obj)
     snapshot_sector_hist(obj, a.cache)
-    snapshot_watch_hist(obj, a.cache)
+    _hist_obj = dict(obj, date=obj.get("watch_date") or date)
+    snapshot_watch_hist(_hist_obj, a.cache)
+    obj["watch_hist"] = _hist_obj.get("watch_hist")
     os.makedirs(a.out, exist_ok=True)
     fn = os.path.join(a.out, "stocks.json")
     s = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))

@@ -759,3 +759,31 @@ class TestVixLive(unittest.TestCase):
         be = srv.Backend(srv.load_config(None))
         item = be.indices()["items"]["tw_vix"]
         self.assertFalse(item["live"]); self.assertIsNone(item["price"])
+
+
+class TestWatchTodayClose(unittest.TestCase):
+    """2026-12-22 自選停昨收：heatmap 批次失敗也要回自選今日價＋報價日。"""
+
+    def test_heatmap_error_still_returns_watch_with_date(self):
+        be = srv.Backend(srv.load_config(None))
+        be._watch_fallback = lambda: [
+            ["2330", "台積電", "上市", "半導體", 2145.0, -2.28, 0, 21921000, "2026-12-22"],
+            ["2412", "中華電信", "上市", "通信網路", 172.5, 0.0, 0, 7354000, "2026-12-22"]]
+        import urllib.request as u
+        orig = u.urlopen
+        u.urlopen = lambda *a, **k: (_ for _ in ()).throw(OSError("MIS blocked"))
+        try:
+            out = be.heatmap()
+        finally:
+            u.urlopen = orig
+        self.assertIn("error", out)
+        watch = {r[0]: r for r in out["watch"]}
+        self.assertEqual(watch["2330"][4], 2145.0)
+        self.assertEqual(watch["2330"][8], "2026-12-22")
+        self.assertEqual(watch["2412"][4], 172.5)
+
+    def test_live_codes_include_watch_stocks(self):
+        be = srv.Backend(srv.load_config(None))
+        codes = be.live_codes()
+        self.assertIn("2330", codes)
+        self.assertIn("2412", codes)
