@@ -126,6 +126,20 @@ DOCS = os.path.join(ROOT, "docs")
 TW = dt.timezone(dt.timedelta(hours=8))
 
 
+def _read_config_json(path):
+    """讀 config.json；出錯只報檔名＋錯誤類型＋行/欄，絕不帶出檔案內容、帳密或 token。"""
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"{name} 讀取失敗：JSONDecodeError 第 {e.lineno} 行第 {e.colno} 欄") from None
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{name} 讀取失敗：UnicodeDecodeError 位元組位置 {e.start}（請存成 UTF-8）") from None
+    except OSError as e:
+        raise ValueError(f"{name} 讀取失敗：{type(e).__name__}") from None
+
+
 def load_config(path):
     cfg = {"host": "127.0.0.1", "port": 8765, "token": "", "mode": "capital",
            "capital_id": "", "capital_password": "", "tx_code": "TX00",
@@ -135,8 +149,7 @@ def load_config(path):
            # 預設只有自己的 GitHub Pages；其他網站開著也讀不到帳戶、改不了資料。
            "cors_origins": ["https://jasonassss.github.io"]}
     if path and os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            cfg.update(json.load(f))
+        cfg.update(_read_config_json(path))
         cfg["_config_path"] = path
     cfg["token"] = os.environ.get("TXO_TOKEN", cfg["token"])
     if cfg.get("token_required") is False:
