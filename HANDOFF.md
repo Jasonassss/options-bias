@@ -44,6 +44,10 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 第一波菲波擴展卡（使用者要求加入加密胡適的菲波用法；分支 claude/hushi-fib，Claude 自行合併，待 Muse 事後檢查）：
+  - 做了什麼：新增 docs/js/hushifib.js v1（②K線頁觀察卡，接在 Abby 卡後）、backtests/hushi_fib.py（含 selftest）、⑦準確度「待驗證」1 條（accuracy.js v44）、STRATEGIES.md 一節。**燈號未動**、backend 不用重開。
+  - 證據：1.272 先到 51% 對平常 43%（n=35）、1.5 47% 對 35%（n=34），未達顯著；JS 與 Python 逐日對照一致。
+  - 限制：影片無字幕，畫法由畫面讀出；用收盤不用盤中高低。未驗證：真機。下一步：Muse 檢查；新事件累積後重跑回測，不要調門檻。
 - 2026-12-23 Claude CB 預警（使用者要求把鄭大 12/21 貼文實用部分併入⑨CB頁並提高預警準確度；PR #192，使用者 2026-12-23 01:21 指示由 Claude 合併，待 Muse 事後檢查）：
   - 做了什麼：①新增 build_cb.py，用櫃買 CB 每日行情檔重建 2007 年起 4,924 天 CB 溫度（cache/cb_daily.json），update.yml 每日只補新的一天 ②⑨CB頁最上方新增 CB 預警（docs/js/cbwarn.js v1、cb.js v7）：高檔轉弱、冷卻＋87MA、1年/20年圖、回測表、全部事件紀錄 ③build_market.cb_snapshot 改以櫃買官方檔為主、Yahoo 備援（381 檔取代 351 檔；cache/cb_history.json 12/21、12/22 兩筆已改官方口徑）④⑦準確度新增 2 條△、ABC 水位由待驗證改✗（accuracy.js v43）。
   - 判斷如何不同：CB 頁結論改以 CB 預警為準，ABC 只留作者劇本對照。**法人燈號未動**、backend 不用重開。
