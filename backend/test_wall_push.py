@@ -107,6 +107,18 @@ class TestWallPush(unittest.TestCase):
             b.step(base(), 39900, T0 + dt.timedelta(seconds=70))
             self.assertEqual(len(self.f.sent), n)
 
+    def test_local_outlet_no_telegram(self):
+        got = []
+        o = w.LocalOutlet(lambda a, b: got.append(b))
+        p = w.WallPush(o.send, o.edit)
+        p.step(base(), 39000, T0)
+        p.step(base(), 39900, T0 + dt.timedelta(seconds=60))
+        self.assertEqual(len(got), 1)
+        self.assertIn("台指 39,900", o.snapshot()["card"])
+        self.assertEqual(o.snapshot()["events"][0]["text"], got[0])
+        with open(w.__file__, encoding="utf-8") as f:
+            self.assertNotIn("api.telegram", f.read())
+
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
         p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "data", "chain.json")

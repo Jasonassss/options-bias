@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-23-wall-push"
+BACKEND_BUILD = "2026-12-23-wall-push-local"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -137,7 +137,6 @@ def load_config(path):
     if path and os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             cfg.update(json.load(f))
-        cfg["_config_path"] = path
     cfg["token"] = os.environ.get("TXO_TOKEN", cfg["token"])
     if cfg.get("token_required") is False:
         cfg["token"] = ""  # 明確免密碼：只應搭配 hosts 只綁本機/Tailscale
@@ -854,11 +853,14 @@ class Backend:
         threading.Thread(target=loop, daemon=True, name="chip-alerts").start()
 
     def _start_wall_push_thread(self):
-        """盤中即時推播到 Telegram：壓力牆／支撐牆／GEX／SC-SP 牆（wall_push.py）。只在群益真報價時推。"""
+        """盤中即時提醒（只顯示在網頁，Windows 通知預設關）：壓力牆／支撐牆／GEX／SC-SP 牆（wall_push.py）。只在群益真報價時推。"""
         import threading
         import time as _time
         import urllib.request
+        from chip_alerts import windows_notify
         self.wall_push_status = "關閉（config wall_push=false）"
+        # 使用者 2026-12-23：Windows 也先不用跳；config "wall_push_windows": true 才開
+        self.wall_outlet = wall_push.LocalOutlet(windows_notify if self.cfg.get("wall_push_windows") is True else None)
         if self.cfg.get("mode") != "capital":
             return
 
@@ -892,11 +894,10 @@ class Backend:
                         self.wall_push_status = "台指報價超過 90 秒沒更新，暫停推播"
                         continue
                     if pusher is None:
-                        io = wall_push.telegram_io(self.cfg.get("_config_path") or os.path.join(HERE, "config.json"))
-                        if not io:
-                            self.wall_push_status = "Telegram 尚未設定或綁定"
-                            continue
-                        pusher = wall_push.WallPush(*io, state_path=os.path.join(HERE, "data", "wall_push_state.json"))
+                        # 看板只在記憶體，重開後端要重建，所以狀態檔裡的看板編號不沿用
+                        pusher = wall_push.WallPush(self.wall_outlet.send, self.wall_outlet.edit,
+                                                    state_path=os.path.join(HERE, "data", "wall_push_state.json"))
+                        pusher.s.pop("card", None)
                     base = self.eod_chain()
                     root, exp = chain_root(base.get("code")), base.get("expiry_date") or ""
                     live = {}
@@ -1068,6 +1069,9 @@ def make_handler(backend):
                     out["reason"] = ("示範模式累積中，稍等幾秒" if out["demo"] else
                                      "群益即時報價尚未連上或尚無成交增量，接上群益 API 後啟用")
                 return self._json(out)
+            if path == "/api/wall-push":
+                o = getattr(backend, "wall_outlet", None)
+                return self._json({"status": getattr(backend, "wall_push_status", None), **(o.snapshot() if o else {"card": None, "events": []})})
             if path == "/api/spread-putcheck":
                 codes = {"tx": backend.cfg["tx_code"],
                          "mtx": backend.cfg.get("mtx_code", "MTX00"),
