@@ -28,6 +28,11 @@ import threading
 import time
 
 TW = dt.timezone(dt.timedelta(hours=8))
+import re as _re
+# 選擇權代碼（週選 TX4xxxxxL6、月選 TXOxxxxxL6）取履約價；只用來挑價平附近代碼
+OPT_CODE_RE = _re.compile(r"^[A-Z]{2,3}\d?(\d{5})[A-X]\d$")
+SUB_PAGE = 100   # 群益一頁最多 100 檔；2026-12-23 實測第 2 頁只拿到開機快照、沒有即時跳動
+OPT_CORE = 60    # 價平最近 30 個履約價（60 檔）一定要在第 1 頁
 # 台指選擇權到期月份碼：買權 A–L（1–12 月）、賣權 M–X
 # 七項指數即時：國內 SKQuoteLib（加權 TSEA／櫃買 OTCA，群益官方 FAQ 代碼；
 # 屬證券行情，未簽證券 API 同意書可能驗不過→invalid_codes，前端標延遲不假裝）
@@ -209,13 +214,19 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
         if tx.get("vol") is not None:
             out["underlying"]["vol"] = tx["vol"]
         hit += 1
+    spot = store.get("TSEA")  # 選擇權到期用加權現貨結算：內含價值要用加權算，不是台指期
+    if spot and spot.get("price"):
+        out["spot"] = {"price": spot["price"], "updated": spot.get("updated")}
     for row in out.get("rows", []):
         for side in ("c", "p"):
             code = option_code(root, row["k"], expiry, side, template)
             q = store.get(code)
-            if not q or q.get("price") is None:
-                continue
             o = row.setdefault(side, {})
+            if not q or q.get("price") is None:
+                o["live"] = False  # 沒收到即時成交價：這格是盤後值，前端要反灰標示
+                continue
+            o["live"] = True
+            o["t"] = q.get("updated")  # 這檔最後一次收到報價的時間，前端判斷停住沒
             o["px"] = o["last"] = q["price"]
             if q.get("bid") is not None:
                 o["bid"] = q["bid"]
@@ -655,9 +666,13 @@ class CapitalAdapter:
                     except Exception:  # noqa: BLE001
                         invalid.append(code)
                 page = 1
-                for i in range(0, len(valid), 100):  # 快照層一次最多 100 檔
-                    quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + 100]))
+                for i in range(0, len(valid), SUB_PAGE):  # 快照層一次最多 100 檔；清單已價平優先排序
+                    quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + SUB_PAGE]))
                     page += 1
+                self.page1 = set(valid[:SUB_PAGE])
+                diag["subscribe_pages"] = page - 1
+                ks = sorted({int(m.group(1)) for c in valid[:SUB_PAGE] for m in [OPT_CODE_RE.match(c)] if m})
+                diag["subscribe_page1_strikes"] = f"{ks[0]}-{ks[-1]}" if ks else ""
                 if grace:  # 停滯重訂閱不重置計時，否則永遠走不到重連那一步
                     diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
                 diag["vix_candidates"] = {"valid": [c for c in valid if c in DOMESTIC_VIX_CANDIDATES],
@@ -1139,6 +1154,65 @@ class CapitalAdapter:
                     diag["index_resub_error"] = str(e)[:200]
                 store.set_status(diag=diag)
 
+            opt_poll_state = {"last": 0.0, "resub": 0.0}
+
+            def option_stale_poll():
+                """個別選擇權代碼停住自救（2026-12-23 真機：37,950～38,150 停在 06:32 開機快照、
+                37,450～37,900 從沒收到報價，台指期卻正常跳）。日盤/夜盤時段內台指期 15 秒內有更新、
+                價平最近 30 個履約價有代碼 90 秒沒更新：抓快照（價/量/買賣有變才寫入，不用舊值假裝更新），
+                同一批代碼每 2 分鐘最多重訂一次（第 8 頁，不覆蓋主訂閱頁）。"""
+                if not in_domestic_session() or lost.is_set() or not ready.is_set():
+                    return
+                if time.time() - opt_poll_state["last"] < 30:
+                    return
+                tx_age = quote_age_sec((store.get(self.codes[0]) or {}).get("updated")) if self.codes else None
+                if tx_age is None or tx_age > 15:
+                    return
+                opt_poll_state["last"] = time.time()
+                core = [c for c in self.codes if OPT_CODE_RE.match(c)][:OPT_CORE]
+                stale = []
+                for code in core:
+                    age = quote_age_sec((store.get(code) or {}).get("updated"))
+                    if age is None or age > 90:
+                        stale.append(code)
+                diag["option_stale"] = len(stale)
+                diag["option_stale_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                # 第 2 頁之後（離價平遠的履約價）收不到即時跳動：每輪輪流抓 20 檔快照，約 1～2 分鐘輪完一圈
+                page1 = getattr(self, "page1", set())
+                far = [c for c in self.codes if OPT_CODE_RE.match(c) and c not in page1]
+                if far:
+                    i = opt_poll_state.get("far_i", 0) % len(far)
+                    batch = (far[i:] + far[:i])[:20]
+                    opt_poll_state["far_i"] = i + 20
+                else:
+                    batch = []
+                diag["option_far"] = len(far)
+                changed = 0
+                for code in stale[:40] + batch:
+                    try:
+                        stock, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByNoLONG", code)
+                        q = _stock_to_quote(stock) if rc == 0 else None
+                    except Exception:  # noqa: BLE001
+                        q = None
+                    if not q or (q.get("price") is None and q.get("bid") is None):
+                        continue
+                    old_q = store.get(code) or {}
+                    key = lambda d: (d.get("price"), d.get("bid"), d.get("ask"), d.get("vol"))
+                    if key(q) != key(old_q):
+                        q.pop("code", None)
+                        store.put(code, q)
+                        changed += 1
+                diag["option_poll_changed"] = changed
+                # 價平附近（第 1 頁）停住才重訂第 1 頁，每 2 分鐘最多一次；不另開頁（實測第 2 頁起收不到）
+                if stale and time.time() - opt_poll_state["resub"] > 120:
+                    opt_poll_state["resub"] = time.time()
+                    diag["option_resub_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                    try:
+                        subscribe(self.codes, note="（價平附近報價停住，已重訂）", grace=False)
+                    except Exception as e:  # noqa: BLE001
+                        diag["option_resub_error"] = str(e)[:200]
+                store.set_status(diag=diag)
+
             def domestic_stale_check():
                 """國內事件停滯自救（2026-12-21 真機：11:01 起國內報價凍結、
                 海外輪詢正常、無斷線事件，畫面停在舊價 37 分鐘）。
@@ -1187,6 +1261,16 @@ class CapitalAdapter:
                     new = list(self.codes_fn())
                 except Exception as e:  # noqa: BLE001
                     diag["codes_refresh_error"] = str(e)[:200]
+                    return
+                # 價平移動：最近 30 個履約價有不在第 1 頁的就重訂（第 2 頁收不到即時跳動）
+                core = [c for c in new if OPT_CODE_RE.match(c)][:OPT_CORE]
+                page1 = getattr(self, "page1", None)
+                drift = bool(page1) and not set(core) <= page1
+                if new and drift and set(new) == set(self.codes):
+                    self.codes = new
+                    diag["codes_reordered_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                    if ready.is_set() and not lost.is_set():
+                        subscribe(new, note="（價平移動，已重排訂閱）", grace=False)
                     return
                 if new and set(new) != set(self.codes):
                     self.codes = new
@@ -1382,6 +1466,7 @@ class CapitalAdapter:
                 if now >= next_stale_check:
                     domestic_stale_check()
                     index_stale_poll()
+                    option_stale_poll()
                     next_stale_check = now + 5
                 if now >= next_codes:
                     refresh_codes()

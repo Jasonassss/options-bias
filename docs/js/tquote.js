@@ -23,11 +23,34 @@
     t += p.px != null ? `　賣權 ${n(p.px, 1)} 點（約 ${money(p.px)} 元），今天 ${s(p.chg, 1)} 點；${pITM ? '已在價內' : '價外，到期要跌破 ' + n(r.k - p.px) + ' 才回本'}。` : `　賣權今天沒成交，掛單 ${n(p.bid, 1)}／${n(p.ask, 1)}。`;
     return t;
   }
+  // 即時與否誠實標示（2026-12-23）：即時模式下沒收到群益報價的格子是盤後值→反灰；
+  // 收過但 5 分鐘沒再更新→標「停 HH:MM」。
+  if (!document.getElementById('tq-live-css')) { const st = document.createElement('style'); st.id = 'tq-live-css';
+    st.textContent = '#tq td.px.nolive>b,#tq td.px.nolive>i,td.px.nolive>b,td.px.nolive>i{opacity:.45}td.px small.lt{display:block;font-size:11px;color:#9aa0a6;line-height:1.3}td.px small.lt.w{color:#ffb74d}';
+    document.head.appendChild(st); }
+  function liveTag(o, c) {
+    if (S.src !== 'live' || !o || o.live == null) return { cls: '', tag: '', tip: '' };
+    if (o.live === false) return { cls: ' nolive', tag: '<small class="lt">非即時（盤後值）</small>', tip: '這檔沒收到群益即時報價，顯示的是盤後資料，不是現在的價格' };
+    const age = o.t && c.updated ? (Date.parse(c.updated) - Date.parse(o.t)) / 1000 : 0;
+    if (age > 300) return { cls: ' nolive', tag: `<small class="lt">停 ${esc(String(o.t).slice(11, 16))}</small>`, tip: `這檔報價 ${String(o.t).slice(11, 16)} 後沒再更新（可能很久沒人掛單，或報價中斷）` };
+    return { cls: '', tag: '', tip: '' };
+  }
+  // 最後成交價在買賣價外（多半是很久以前的成交）或低於內含價值：加註參考中價；內含價值用加權現貨（結算依據），不是台指期
+  function oddLast(o, k, sd, c) {
+    if (!o || o.px == null) return '';
+    const spot = c.spot?.price, intr = spot ? Math.max(0, sd === 'p' ? k - spot : spot - k) : null;
+    const mid = o.bid != null && o.ask != null ? (o.bid + o.ask) / 2 : null;
+    const out = mid != null && (o.px < o.bid || o.px > o.ask), low = intr != null && intr > 0 && o.px < intr - 1;
+    if (!out && !low) return '';
+    const why = [out ? '最後成交在目前買賣價外（成交時間較早）' : '', low ? `低於內含價值 ${n(intr)}（以加權 ${n(spot)} 算）` : ''].filter(Boolean).join('；');
+    return `<small class="lt w" title="${why}">${mid != null ? '參考中價 ' + n(mid, 1) : '低於內含 ' + n(intr)}</small>`;
+  }
   const trendCell = (o, up, dim) => S.src === 'eod' ? '<span class="muted" title="盤後資料沒有本盤走勢，不畫隨機假線">–</span>' : spark(o.trend, up, dim);
   function row(r, c, maxOI) {
     const U = c.underlying.price, atm = c.atm, cd = r.k < U ? ' dim' : '', pd = r.k > U ? ' dim' : '';
     const edge = Math.abs(r.k - atm) === 500, C = r.c, Pp = r.p;
-    const px = (o, sd, d) => `<td class="px ${sd}${d}${flashCls(r.k, sd, o.px)}"><b>${o.px == null ? '–' : n(o.px, 1)}</b><i>${n(o.bid, 1)} / ${n(o.ask, 1)}${o.bid != null && o.ask != null ? ' · 差 ' + n(o.ask - o.bid, 1) : ''}</i><em class="cc ${cls(o.chg)}">${o.chg == null ? '掛 ' + n(o.bid, 1) + '/' + n(o.ask, 1) : s(o.chg, 1) + (o.pct != null ? ' ' + s(o.pct, 0) + '%' : '')}</em></td>`;
+    const px = (o, sd, d) => { const q = liveTag(o, c), m = oddLast(o, r.k, sd, c);
+      return `<td class="px ${sd}${d}${q.cls}${flashCls(r.k, sd, o.px)}"${q.tip ? ` title="${q.tip}"` : ''}><b>${o.px == null ? '–' : n(o.px, 1)}</b><i>${n(o.bid, 1)} / ${n(o.ask, 1)}${o.bid != null && o.ask != null ? ' · 差 ' + n(o.ask - o.bid, 1) : ''}</i>${q.tag}${m}<em class="cc ${cls(o.chg)}">${o.chg == null ? '掛 ' + n(o.bid, 1) + '/' + n(o.ask, 1) : s(o.chg, 1) + (o.pct != null ? ' ' + s(o.pct, 0) + '%' : '')}</em></td>`; };
     const chg = (o, d) => `<td class="ch${d}"><span class="chg ${cls(o.chg)}">${s(o.chg, 1)}${o.pct != null ? `<em>${s(o.pct, 1)}%</em>` : ''}</span></td>`;
     return `<tr class="${r.k === atm ? 'atm' : ''}${edge ? ' edge' : ''}" data-k="${r.k}" tabindex="0">
 <td class="f${cd}">${trendCell(C, true, cd)}</td>
@@ -49,6 +72,8 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     const c = S.chain, U = c.underlying.price, C = r.c, Pp = r.p, cITM = r.k < U, pITM = r.k > U;
     const oiTxt = o => o.oi == null ? '未平倉暫無資料' : '未平倉 ' + n(o.oi) + ' 口';
     let h = `<p><span class="tag">${r.k === c.atm ? '價平（最接近目前指數）' : r.k > U ? '在目前指數上方' : '在目前指數下方'}</span>目前${esc(c.underlying.name || '指數')}約 ${n(U)}。</p>`;
+    const spot = c.spot?.price;
+    if (spot) h += `<p class="muted">到期用加權現貨結算：以加權 ${n(spot)} 算，買權內含價值 ${n(Math.max(0, spot - r.k))} 點、賣權內含價值 ${n(Math.max(0, r.k - spot))} 點。${[[C, '買權'], [Pp, '賣權']].map(([o, t]) => o.live === false ? `${t}沒收到即時報價（顯示盤後值）。` : '').join('')}</p>`;
     h += `<h4 class="r">買權（Call，賭漲）</h4><ul>`;
     h += C.px == null ? `<li>今天還沒成交，掛單 ${n(C.bid, 1)}／${n(C.ask, 1)}。</li>` : `<li>最新價 <b>${n(C.px, 1)} 點</b>，買一口要付約 <b>${money(C.px)} 元</b>。</li><li>今天 ${s(C.chg, 1)} 點（${s(C.pct, 1)}%）。</li>`;
     h += `<li>${cITM ? '履約價低於目前指數，已經「價內」，本身就有價值。' : C.px != null ? `現在是「價外」：到期時指數要高於 <b>${n(r.k + C.px)}</b>（履約價＋權利金）買方才開始賺。` : '現在是「價外」。'}</li>`;
