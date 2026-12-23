@@ -307,5 +307,291 @@ class ServerWiring(unittest.TestCase):
         self.assertIn("fubon", server.LIVE_MODES)
 
 
+class Hybrid(unittest.TestCase):
+    """混合模式：富邦主、群益附屬（海外／帳戶／歷史日K）。"""
+
+    def setUp(self):
+        from capital_adapter import CapitalExtrasStore, QuoteStore
+        self.store = QuoteStore()
+        self.store.set_status(state="subscribed", provider="富邦 Neo API", detail="富邦正常")
+        self.proxy = CapitalExtrasStore(self.store)
+
+    def test_put_only_overseas(self):
+        self.store.put("TX00", {"price": 100})
+        fubon_at = self.store.status["last_quote_at"]
+        self.proxy.put("TX00", {"price": 1})          # 群益國內報價：丟掉
+        self.proxy.put("TXO23000A6", {"price": 2})
+        self.assertEqual(self.store.get("TX00")["price"], 100)
+        self.assertIsNone(self.store.get("TXO23000A6"))
+        self.store.status["last_quote_at"] = "2000-01-01T00:00:00+08:00"
+        self.proxy.put("OS:ftse", {"price": 2500})
+        self.assertEqual(self.store.get("OS:ftse")["price"], 2500)
+        # 海外報價不算主報價時間：富邦停住時不會被掩蓋
+        self.assertEqual(self.store.status["last_quote_at"], "2000-01-01T00:00:00+08:00")
+        self.assertTrue(fubon_at)
+
+    def test_status_isolated(self):
+        self.proxy.set_status(state="reconnecting", detail="行情斷線，自動重連中", diag={"x": 1})
+        self.proxy.set_status(state="error", detail="群益 API 例外：boom")
+        st = self.store.status
+        self.assertEqual(st["state"], "subscribed")
+        self.assertEqual(st["detail"], "富邦正常")
+        self.assertNotIn("diag", st)
+        self.assertEqual(st["capital_extras"]["state"], "error")
+        self.assertEqual(st["capital_extras"]["diag"], {"x": 1})
+
+    def test_account_passes(self):
+        self.proxy.set_account(state="ok", available=True)
+        self.assertEqual(self.store.account["state"], "ok")
+
+    def test_klines(self):
+        self.proxy.set_kline("taiex", "daily", [{"d": "2026-12-22", "c": 1}], source="群益歷史K")
+        self.assertEqual(len(self.store.klines["taiex"]["daily"]["bars"]), 1)
+        # 富邦還沒抓到分K：群益的分K先補上
+        self.proxy.set_kline("tx", "minute", [{"d": "a", "c": 1}], source="群益歷史K")
+        self.assertIn("群益", self.store.klines["tx"]["minute"]["source"])
+        # 富邦分K在了：群益的不覆蓋
+        self.store.set_kline("tx", "minute", [{"d": "b", "c": 2}], source="富邦 Neo API")
+        self.proxy.set_kline("tx", "minute", [{"d": "c", "c": 3}], source="群益歷史K")
+        self.assertEqual(self.store.klines["tx"]["minute"]["bars"][0]["d"], "b")
+        self.proxy.set_kline("ftse", "minute", [{"d": "x", "c": 1}], source="群益海外K")
+        self.assertEqual(len(self.store.klines["ftse"]["minute"]["bars"]), 1)
+
+    def test_kline_refresh_both(self):
+        self.assertTrue(self.store.request_kline_refresh(min_interval=0))
+        self.assertTrue(self.proxy.consume_kline_refresh())     # 群益（海外K）
+        self.assertTrue(self.store.consume_kline_refresh())     # 富邦（國內分K）
+        self.assertFalse(self.proxy.consume_kline_refresh())
+        self.assertFalse(self.store.consume_kline_refresh())
+
+    def test_promote(self):
+        from capital_adapter import CapitalAdapter
+        cap = CapitalAdapter(self.proxy, {}, ["TX00"])
+        self.assertTrue(cap.extras_only)
+        cap.promote()
+        self.assertFalse(cap.extras_only)
+        self.assertTrue(cap._promote_pending)
+        self.assertEqual(self.store.status["capital_extras"]["state"], "promoted")
+        self.proxy.put("TX00", {"price": 7})
+        self.proxy.set_status(state="subscribed", detail="群益接手")
+        self.assertEqual(self.store.get("TX00")["price"], 7)
+        self.assertEqual(self.store.status["detail"], "群益接手")
+        plain = CapitalAdapter(self.store, {}, ["TX00"])
+        self.assertFalse(plain.extras_only)
+
+    def test_capital_unconfigured_does_not_touch_fubon(self):
+        from capital_adapter import CapitalAdapter
+        cap = CapitalAdapter(self.proxy, {}, ["TX00"])
+        env = {k: os.environ.pop(k) for k in ("CAPITAL_ID", "CAPITAL_PASSWORD") if k in os.environ}
+        try:
+            self.assertFalse(cap.start())
+        finally:
+            os.environ.update(env)
+        self.assertFalse(cap.running)
+        self.assertEqual(self.store.status["state"], "subscribed")
+        self.assertIn(self.store.status["capital_extras"]["state"], ("unconfigured", "unavailable"))
+
+
+class HybridCapitalRun(unittest.TestCase):
+    """用假 SKCOM 跑群益 _run：附屬模式不訂國內、斷線重連不動富邦狀態、promote 後才訂國內。"""
+
+    def test_extras_run_reconnect_and_promote(self):
+        import sys
+        import threading
+        import time
+        import types
+        import capital_adapter as ca
+
+        stop = threading.Event()
+        calls = []
+
+        class Obj:
+            sink = None
+
+        class Quote(Obj):
+            def SKQuoteLib_EnterMonitorLONG(self):
+                calls.append(("enter",))
+                threading.Timer(0.05, lambda: self.sink.OnConnection(3003, 0)).start()
+
+            def SKQuoteLib_LeaveMonitor(self):
+                calls.append(("leave",))
+
+            def SKQuoteLib_RequestStocks(self, page, codes):
+                calls.append(("stocks", page, codes))
+                return 0
+
+            def SKQuoteLib_RequestTicks(self, page, code):
+                calls.append(("ticks", page, code))
+                return 0
+
+            def SKQuoteLib_GetStockByNoLONG(self, code):
+                return object(), 0
+
+            def SKQuoteLib_RequestKLineAMByDate(self, *a):
+                return 1
+
+        class Center(Obj):
+            def SKCenterLib_Login(self, uid, pwd):
+                return 0
+
+            def SKCenterLib_GetReturnCodeMessage(self, rc):
+                return "ok"
+
+            def SKCenterLib_GetLastLogInfo(self):
+                return ""
+
+        class Order(Obj):
+            def SKOrderLib_Initialize(self):
+                return 1
+
+        def get_events(obj, sink, interface=None):
+            obj.sink = sink
+            return object()
+
+        def pump():
+            if stop.is_set():
+                raise RuntimeError("test stop")
+
+        fake_ct = types.ModuleType("comtypes")
+        fake_ct.client = types.SimpleNamespace(GetEvents=get_events, PumpWaitingMessages=pump)
+        fake_pc = types.SimpleNamespace(CoInitialize=lambda: None, PumpWaitingMessages=pump)
+        saved = {k: sys.modules.get(k) for k in ("comtypes", "comtypes.client", "pythoncom")}
+        quote = Quote()
+        objs = (Center(), quote, Obj(), None, Order())
+        orig_create, orig_os = ca.create_skcom_objects, ca.create_overseas_object
+        sys.modules.update({"comtypes": fake_ct, "comtypes.client": fake_ct.client, "pythoncom": fake_pc})
+        ca.create_skcom_objects = lambda client, cfg=None: objs
+
+        def no_os(*a, **k):
+            raise RuntimeError("no overseas in test")
+        ca.create_overseas_object = no_os
+
+        store = ca.QuoteStore()
+        store.set_status(state="subscribed", provider="富邦 Neo API", detail="富邦正常")
+        proxy = ca.CapitalExtrasStore(store)
+        cap = ca.CapitalAdapter(proxy, {}, lambda: ["TX00", "TSEA", "TXO23000A6"])
+        th = threading.Thread(target=cap._run, args=("u", "p"), daemon=True)
+
+        def wait(cond, sec=8):
+            end = time.time() + sec
+            while time.time() < end:
+                if cond():
+                    return True
+                time.sleep(0.05)
+            return False
+        try:
+            th.start()
+            self.assertTrue(wait(lambda: (store.status.get("capital_extras") or {}).get("state") == "connected"
+                                 and "附屬" in store.status["capital_extras"].get("detail", "")))
+            time.sleep(0.5)
+            self.assertFalse([c for c in calls if c[0] in ("stocks", "ticks")])   # 附屬模式不訂國內
+            self.assertEqual(store.status["state"], "subscribed")
+            self.assertEqual(store.status["detail"], "富邦正常")
+            # 群益斷線 → 自動重連，富邦狀態不動、仍不訂國內
+            quote.sink.OnConnection(3002, 0)
+            self.assertTrue(wait(lambda: "重連" in (store.status["capital_extras"].get("detail") or "")
+                                 and store.status["capital_extras"].get("state") == "connected"))
+            self.assertEqual(store.status["detail"], "富邦正常")
+            self.assertFalse([c for c in calls if c[0] in ("stocks", "ticks")])
+            # 富邦失敗 → promote：同一連線開始訂國內，狀態寫回主 status
+            cap.promote()
+            self.assertTrue(wait(lambda: any(c[0] == "stocks" and c[1] == 1 for c in calls)))
+            sub = [c for c in calls if c[0] == "stocks" and c[1] == 1][0]
+            self.assertIn("TX00", sub[2])
+            self.assertTrue(wait(lambda: "群益接手" in (store.status.get("detail") or "")))
+        finally:
+            stop.set()
+            th.join(5)
+            ca.create_skcom_objects, ca.create_overseas_object = orig_create, orig_os
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+        self.assertFalse(th.is_alive())
+
+
+class HybridServer(unittest.TestCase):
+    def _backend(self, **cfg):
+        import server
+        be = server.Backend(server.load_config(None))
+        be.cfg.update(mode="fubon", **cfg)
+        return be
+
+    class FakeCap:
+        made = []
+
+        def __init__(self, store, cfg, codes, run_ok=True):
+            self.store, self.run_ok = store, run_ok
+            self.running = False
+            self.promoted = False
+            HybridServer.FakeCap.made.append(self)
+
+        def start(self):
+            self.running = self.run_ok
+            return self.running
+
+        def promote(self):
+            self.promoted = True
+
+    def _fubon(self, fail):
+        class FakeFubon:
+            def __init__(s, store, cfg, codes, fallback=None):
+                s.fallback = fallback
+
+            def start(s):
+                if fail:
+                    s.fallback()
+                return not fail
+        return FakeFubon
+
+    def test_extras_started_and_fubon_ok(self):
+        from capital_adapter import CapitalExtrasStore
+        self.FakeCap.made = []
+        be = self._backend()
+        be._start_fubon(fubon_cls=self._fubon(False), capital_cls=self.FakeCap)
+        self.assertEqual(len(self.FakeCap.made), 1)
+        self.assertIsInstance(self.FakeCap.made[0].store, CapitalExtrasStore)
+        self.assertFalse(self.FakeCap.made[0].promoted)
+
+    def test_fubon_fail_promotes_extras(self):
+        self.FakeCap.made = []
+        be = self._backend()
+        be._start_fubon(fubon_cls=self._fubon(True), capital_cls=self.FakeCap)
+        self.assertEqual(len(self.FakeCap.made), 1)            # 不開第二個群益
+        self.assertTrue(self.FakeCap.made[0].promoted)
+        self.assertEqual(be.store.status["provider"], "群益 API（富邦備援）")
+
+    def test_fubon_fail_extras_dead_starts_full_capital(self):
+        self.FakeCap.made = []
+        be = self._backend()
+
+        class DeadCap(self.FakeCap):
+            def __init__(s, store, cfg, codes):
+                super().__init__(store, cfg, codes, run_ok=bool(HybridServer.FakeCap.made))  # 第一個（附屬）沒起來
+        be._start_fubon(fubon_cls=self._fubon(True), capital_cls=DeadCap)
+        self.assertEqual(len(self.FakeCap.made), 2)
+        self.assertIs(self.FakeCap.made[1].store, be.store)
+
+    def test_extras_off(self):
+        self.FakeCap.made = []
+        be = self._backend(capital_extras=False)
+        be._start_fubon(fubon_cls=self._fubon(False), capital_cls=self.FakeCap)
+        self.assertEqual(self.FakeCap.made, [])
+        self.assertIsNone(be.capital_extras)
+
+    def test_indices_labels_and_extras_diag(self):
+        be = self._backend()
+        be.store.set_status(provider="富邦 Neo API", diag={"provider": "fubon"},
+                            capital_extras={"state": "connected",
+                                            "diag": {"overseas_agreement_keys": ["msci"]}})
+        be.store.put("TX00", {"price": 23000, "ref": 22900})
+        be.store.put("OS:ftse", {"price": 2500, "ref": 2490}, primary=False)
+        items = be.indices()["items"]
+        self.assertTrue(items["tx"]["source"].startswith("富邦"))
+        self.assertTrue(items["ftse"]["source"].startswith("群益"))
+        self.assertIn("1074", items["msci"].get("note", ""))
+
+
 if __name__ == "__main__":
     unittest.main()
