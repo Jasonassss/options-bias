@@ -429,6 +429,23 @@ def tw_alert(s, c, W):
     return ""
 
 
+def trend_alert(j=None):
+    """中繼訊號預警（⑦準確度頁「中繼訊號預警」）：只推回測分級「有效」（trendcont.json grade=good）且今天亮的訊號。
+    分級由 backtests/trend_cont.py 每日重算（同距離對照 p<0.05、≥20 段、≥2 年一致、BH 校正），這裡不另加門檻。"""
+    j = j if j is not None else js(RAW + "docs/data/trendcont.json")
+    if not j or j.get("updated") != TODAY:
+        return ""
+    L = []
+    for s in j.get("sigs", []):
+        if s.get("grade") != "good" or not s.get("on"):
+            continue
+        up_ = s["side"] > 0
+        L.append(f"⚠️ {'上漲' if up_ else '下跌'}中繼預警：{'漲' if up_ else '跌'}勢中「{s['name']}」。"
+                 f"過去 {j.get('h', 10)} 天內再創20日新{'高' if up_ else '低'} {s['new']:.0f}%（同樣位置平常 {s['new_m']:.0f}%），"
+                 f"再{'漲' if up_ else '跌'}≥3% {s['far']:.0f}%（沒訊號 {s['far_o']:.0f}%），{s['ep']} 段樣本。")
+    return "\n".join(L)
+
+
 def evening():
     if holiday():
         raise NoPush("今天休市")
@@ -439,6 +456,10 @@ def evening():
     W, s = walls(c), state(S)
     g = gex(c, S, dt.datetime.fromisoformat(c["data_date"] + "T13:45:00+08:00")) if W else None
     al = [tw_alert(s, c, W) if s and s["d"] == c["data_date"] == TODAY else ""]
+    try:
+        al.append(trend_alert())
+    except Exception:  # noqa: BLE001 中繼預警抓不到不影響盤後總整理
+        pass
     try:
         al.append(us_alert())
     except Exception:  # noqa: BLE001 美股抓不到不影響台指
