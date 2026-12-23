@@ -316,6 +316,8 @@ def main():
         fn = os.path.join(a.out, "stocks.json")
         if os.path.exists(fn):
             obj = json.load(open(fn, encoding="utf-8"))
+            obj["pending"] = {"listed": d1, "otc": d2,
+                              "note": "上市/上櫃資料日不一致，熱力圖等兩邊到齊才更新（不拿舊資料標新日期）"}
             overlay_watch_official(obj)
             if obj.get("watch_date") and obj["watch_date"] > obj.get("date", ""):
                 hist_obj = dict(obj, date=obj["watch_date"])
@@ -332,6 +334,7 @@ def main():
         return
     date = max(d for d in (d1, d2) if d)
     obj = build(stocks, date)
+    obj.pop("pending", None)
     overlay_watch_official(obj)
     snapshot_sector_hist(obj, a.cache)
     _hist_obj = dict(obj, date=obj.get("watch_date") or date)

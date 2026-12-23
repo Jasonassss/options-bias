@@ -29,7 +29,7 @@ const Vol = (() => {
     const peak = win.reduce((m, x) => x.v > m.v ? x : m, win[0]);
     const d5 = L.length > 5 ? last.v - L.at(-6).v : null;
     const z = zoneOf(last.v), hv = hv20(), iv = atmIV();
-    const u = U() || (S.market?.kline || []).at(-1)?.c, dte = Math.max(0, Calc.yearsTo(S.chain.expiry_date) * 365);
+    const u = U() || (S.market?.kline || []).at(-1)?.c, dte = Calc.daysTo(S.chain.expiry_date);
     const mv = days => u ? u * last.v / 100 * Math.sqrt(days / 365) : null;
     return { L, last, vals, peak, d5, z, hv, iv, u, dte, pct: pctOf(vals.slice(0, -1), last.v), fromPeak: (last.v / peak.v - 1) * 100,
       mDay: u ? u * last.v / 100 / Math.sqrt(252) : null, mExp: mv(Math.max(dte, 1 / 24)), m30: mv(30) };
@@ -42,7 +42,7 @@ const Vol = (() => {
 
   /* ---------- 總覽小卡 ---------- */
   function ovCard() {
-    const st = stats(), dte = Math.max(0, Calc.yearsTo(S.chain.expiry_date) * 365), end = dte < 1;
+    const st = stats(), dte = Calc.daysTo(S.chain.expiry_date), end = dte < 1;
     const lv0 = typeof Global !== 'undefined' ? Global.twLive?.() : null;
     const lv = lv0 && !lv0.approx ? lv0 : null; // 自算近似是週選價平IV（到期近偏高），不是官方VIX，不可當VIX顯示
     const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;

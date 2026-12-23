@@ -222,7 +222,8 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
 <input id="eyKey" type="number" value="${key}" style="width:110px;min-height:36px"> ${chk[2] ? '✓ 已站上' : '✗ 未站上'}
 → <b>${chk.every(Boolean) ? '三項全過＝轉強成立' : `只過 ${chk.filter(Boolean).length}/3，未轉強`}</b></p></section>
 
-<section class="sec"><h2>與他主張對照（更新至 12/21）</h2>
+<section class="sec"><h2>與他主張對照（已登記主張至 12/21）</h2>
+<p class="muted">⚠ 本卡已登記的主張最新到 12/21；12/22 之後的新發言由追蹤排程補登，未補登前不代表他沒發言，也不要拿 12/21 的主張做今天的行情。</p>
 <p><b>12/21 09:23「高勿搶多／低接設損可試／高空設損」；10:06「60K紅棒量能潮不太對」。</b>
 當日開 39,575（較 12/18 日收 38,757 跳空 +818 點，但夜盤已先反映、盤中是平開下殺 39,056 再拉回），
 <b>39,960 壓力缺口</b>：日高 39,965 只越 5 點、收 39,873 在壓力下方 87 點＝壓力當日有效、未站上。

@@ -113,13 +113,13 @@
   const setTxt = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
   const setHtml = (el, h) => { if (el && el.innerHTML !== h) el.innerHTML = h; };
   function buildBar(bar) {
-    bar.innerHTML = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）</b></div>`
+    bar.innerHTML = `<div><b style="font-size:18px">Abby 維加斯+斐波+PA（觀察・四項預設關、開過會記住・不進燈號）</b></div>`
       + `<button type="button" data-vp-all="1"></button>`
       + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波◎複核中（短波段黃金區＋收紅放量確認）、PA BOS△；穿越追價、掃高做空、斐波未確認搶買✗不行。</span>`;
   }
   function buildCard(card) {
     const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" style="border-color:${col}">${label}：關</button>`;
-    card.innerHTML = `<h2>Abby 維加斯+斐波+PA 觀察卡（預設關・不進燈號）</h2>`
+    card.innerHTML = `<h2>Abby 維加斯+斐波+PA 觀察卡（四項預設關、目前開關看下方按鈕・不進燈號）</h2>`
       + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波短波段20日看約1–4週、PA數天到數月。</div>`
       + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" style="border-color:#ff9100">斐波空間色帶：關</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
       + `<div class="vp-row" data-vp-reading>日K資料載入中…</div>`
@@ -134,7 +134,7 @@
     const [, c] = txCfg(), r = compute();
     const allOn = c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true;
     const allBtn = bar.querySelector('[data-vp-all]');
-    setTxt(allBtn, `維加斯+斐波+PA 一起${allOn ? '關' : '開'}`);
+    setTxt(allBtn, `維加斯+斐波+PA 一起${allOn ? '關' : '開'}（目前：維加斯${c.on.vegas ? '開' : '關'}・斐波${c.on.fibo ? '開' : '關'}・色帶${c.on.fibozone === true ? '開' : '關'}・PA${c.on.pa ? '開' : '關'}）`);
     allBtn.classList.toggle('on', !!allOn);
     const labels = { vegas: '維加斯隧道', fibo: '斐波線', fibozone: '斐波空間色帶', pa: 'PA結構' };
     card.querySelectorAll('[data-vp-toggle]').forEach(b => {

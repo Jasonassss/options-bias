@@ -50,6 +50,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Muse 修今日 9 項 bug（分支 bugfix-20261223-9items，燈號邏輯未動、backend 不用重開）：
+  - ①結算倒數改 Calc.daysTo 真實值（台北 13:30 明確時區），yearsTo 0.5 天下限只留 IV 定價。②加權清單：build_multik 補 FMTQIK/market.json 收盤備援（closeOnly 明標）、前端 mergeTaiexLatest 用 market.json 補最新收盤；multik 已更新 12/22 收 38,667.49。③新增 build_margin8.py 管線（上市 MI_MARGN、上櫃張數 OpenAPI＋CubeLV 融資維持率日報金額、八大 CubeLV 日報），margin8 已同日 12/22：融資合計 5,565.93 億 +10.83 億、八大 +53.8 億；前端融資/八大分開標日期、不同日警告。④build_stocks 日期不一致寫 pending 誠實標示，熱力圖已同步 12/22（1,951 檔）；workflow 新增 multik/stocks/global/margin8 排程步驟。⑤guide 專屬規則＋配對前移除「不進燈號」＋只認第一層標題；End Young 改「已登記主張至 12/21」並明示待補登。⑥台指漲跌標口徑：頂欄/總覽對昨結算、②詳情對昨收盤。⑦Gamma 白話改明細表最大淨 Gamma（40,000、+7.40 億）；IV 斷層實為價平兩側落差（賣權側 79.8% vs 買權側 36.0%），KPI 兩側揭露、曲線價平斷開、孤立尖峰才標異常；-0 全域正規化。⑧富台等海外今日標「盤中快照（未收盤）」；Abby 文案改四項預設關＋動態顯示本機開關（開過會記住）。⑨nav 九分頁等寬不切邊、標題字距、圖標籤防重疊、T字進頁停頂卡。
+  - 證據：backtests/bugcheck_20261223.test.js 46 項全過（jsdom nav 390/1280、倒數 5.43h、Gamma/IV、guide 11 標題、資料新鮮度）；三條資料管線實跑成功。
+  - **待補**：.github/workflows/update.yml 新增 multik/stocks/global/margin8 排程步驟的修改，GitHub integration 無 workflows 權限（403）推不上去，本地 commit bd376e1 有完整 diff；請 Claude 或使用者電腦把該檔推上 main（或在 GitHub 網頁編輯），在那之前 Actions 排程仍只跑舊步驟，靠前端 mergeTaiexLatest 與手動/外部排程補資料。
+  - 未驗真機：390px 觸控、1280 實際版面、群益即時跳價、警示聲音、手機下載、console error、後端連上時 T字首屏。
 - 2026-12-23 Claude 評估「反彈到 0.618 偏多」（@michael_icwang，branch claude/fib-rebound-618）：
   - 做了什麼：新增 backtests/fib_rebound.py、STRATEGIES.md 一列。只有文件和回測，**燈號、網頁、backend 都沒動**。
   - 證據：加權 34 次 20 天 +2.8%（平常 +0.6%），但 2012 年後不顯著、8 個指數合計沒有優勢，所以不進警示。

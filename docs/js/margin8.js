@@ -84,11 +84,18 @@ const Margin8 = (() => {
     load();
     const rs = rows();
     if (!rs.length) return `<section class="sec" id="margin8-cards"><h2>融資增減＋八大行庫買賣超（盤後籌碼）</h2><p class="muted">資料載入中…（每日 21:57 更新，融資晚間才公布）</p></section>`;
-    const L = rs[rs.length - 1], tw = L.margin_twse || {}, tp = L.margin_tpex || {}, b = L.eight_banks || {};
+    // 融資與八大分開取最新（2026-12-23：同站日期不一致根因是 updated 寫了新日期、history 卻沒新列；
+    // 現在兩邊各標自己的資料日，缺的那邊明講未更新，不拿舊值冒充同日）
+    const mRs = rs.filter(r => r.margin_twse || r.margin_tpex);
+    const bRs = rs.filter(r => r.eight_banks_total_yi != null);
+    const L = mRs[mRs.length - 1] || rs[rs.length - 1];
+    const BL = bRs[bRs.length - 1] || L;
+    const tw = L.margin_twse || {}, tp = L.margin_tpex || {}, b = BL.eight_banks || {};
     const totBal = (tw.balance_yi || 0) + (tp.balance_yi || 0);
-    const last5 = rs.slice(-5);
+    const last5 = mRs.slice(-5), blast5 = bRs.slice(-5);
     const m5 = last5.map(r => `${r.d.slice(5)} <b class="${cls(r.margin_total_change_yi)}">${f2(r.margin_total_change_yi)}</b>`).join('　');
-    const b5 = last5.map(r => `${r.d.slice(5)} <b class="${cls(r.eight_banks_total_yi)}">${f2(r.eight_banks_total_yi)}</b>`).join('　');
+    const b5 = blast5.map(r => `${r.d.slice(5)} <b class="${cls(r.eight_banks_total_yi)}">${f2(r.eight_banks_total_yi)}</b>`).join('　');
+    const syncNote = L.d !== BL.d ? `<p class="warn">⚠ 融資資料日 ${L.d}、八大行庫資料日 ${BL.d}，兩邊更新時間不同（融資晚間公布、八大 19:40 出刊），不要把兩邊當同一天對照；管線更新後自動同日。</p>` : '';
     const byBank = Object.entries(b.by_bank_yi || {}).sort((a, c) => a[1] - c[1])
       .map(([k, v]) => `${esc(k)} <b class="${cls(v)}">${f2(v)}</b>`).join('　');
     return `<div id="margin8-cards" style="display:grid;gap:12px">
@@ -96,20 +103,20 @@ const Margin8 = (() => {
 <p><b>做什麼用：</b>看散戶借錢買股的槓桿溫度。<b>看多久：</b>日頻盤後公布，判斷約 1～5 日短線。金額增但張數減＝錢集中高價股、未全面追價；反1／正2 進排行＝散戶押方向極端、容易被軋。</p>
 <div class="scroll"><table class="dt"><thead><tr><th>市場</th><th>融資餘額（億）</th><th>增減（億）</th><th>張數增減</th></tr></thead><tbody>
 <tr><td>上市（含 ETF）</td><td>${tw.balance_yi?.toLocaleString('en-US',{minimumFractionDigits:2}) ?? '–'}</td><td class="${cls(tw.change_yi)}"><b>${arrow(tw.change_yi)}${f2(tw.change_yi)}</b></td><td class="${cls(tw.lots_change)}">${fi(tw.lots_change)}</td></tr>
-<tr><td>上櫃</td><td>${tp.balance_yi?.toLocaleString('en-US',{minimumFractionDigits:2}) ?? '–'}</td><td class="${cls(tp.change_yi)}"><b>${arrow(tp.change_yi)}${f2(tp.change_yi)}</b></td><td class="${cls(tp.lots_change)}">${fi(tp.lots_change)}</td></tr>
+<tr><td>上櫃${tp.balance_yi == null ? '（未更新）' : ''}</td><td>${tp.balance_yi?.toLocaleString('en-US',{minimumFractionDigits:2}) ?? '–'}</td><td class="${cls(tp.change_yi)}"><b>${arrow(tp.change_yi)}${f2(tp.change_yi)}</b></td><td class="${cls(tp.lots_change)}">${fi(tp.lots_change)}</td></tr>
 <tr><td><b>合計</b></td><td><b>${totBal.toLocaleString('en-US',{minimumFractionDigits:2})}</b></td><td class="${cls(L.margin_total_change_yi)}"><b>${arrow(L.margin_total_change_yi)}${f2(L.margin_total_change_yi)}</b></td><td class="${cls((tw.lots_change || 0) + (tp.lots_change || 0))}">${fi((tw.lots_change || 0) + (tp.lots_change || 0))}</td></tr>
 </tbody></table></div>
 <p><b>上市融資增加前5：</b>${rankList(L.margin_twse_top_inc)}<br><b>上市融資減少前5：</b>${rankList(L.margin_twse_top_dec)}</p>
 <p><b>近 ${last5.length} 日合計增減（億）：</b>${m5}</p>
-${marginJudge(rs)}
+${marginJudge(mRs.length ? mRs : rs)}
 <p class="muted">資料：證交所 MI_MARGN（上市 ALL 口徑含 ETF，ETF 算在融資統計內，排行冠軍常是反1／正2）＋櫃買中心融資融券餘額；增減以同表前日餘額定案值計算。每日 21:57 更新。觀察卡，不進燈號。</p></section>
-<section class="sec"><h2>八大行庫買賣超（公股調節／承接・${L.d}）</h2>
+<section class="sec"><h2>八大行庫買賣超（公股調節／承接・${BL.d}）</h2>${syncNote}
 <p><b>做什麼用：</b>看公股行庫券商通路進出，市場拿來猜政府基金穩盤或逢高調節。<b>看多久：</b>日頻，判斷約 1～5 日。大漲日大賣超多是逢高回收銀彈、不必然看空；大跌日大買超是承接穩盤訊號。</p>
-<p style="font-size:20px"><b class="${cls(L.eight_banks_total_yi)}">合計 ${arrow(L.eight_banks_total_yi)}${f2(L.eight_banks_total_yi)} 億</b>　上市 ${f2(b.twse_yi)} 億　上櫃 ${f2(b.tpex_yi)} 億${b.twse_yi != null && b.tpex_yi != null && Math.abs(L.eight_banks_total_yi - b.twse_yi - b.tpex_yi) > 0.005 ? '<small class="muted">（合計與上市＋上櫃差 ' + Math.abs(L.eight_banks_total_yi - b.twse_yi - b.tpex_yi).toFixed(2) + ' 億，是各項四捨五入差）</small>' : ''}</p>
+<p style="font-size:20px"><b class="${cls(BL.eight_banks_total_yi)}">合計 ${arrow(BL.eight_banks_total_yi)}${f2(BL.eight_banks_total_yi)} 億</b>　上市 ${f2(b.twse_yi)} 億　上櫃 ${f2(b.tpex_yi)} 億${b.twse_yi != null && b.tpex_yi != null && Math.abs(BL.eight_banks_total_yi - b.twse_yi - b.tpex_yi) > 0.005 ? '<small class="muted">（合計與上市＋上櫃差 ' + Math.abs(BL.eight_banks_total_yi - b.twse_yi - b.tpex_yi).toFixed(2) + ' 億，是各項四捨五入差）</small>' : ''}</p>
 ${byBank ? `<p><b>各行庫（億）：</b>${byBank}</p>` : ''}
 ${(b.top_buy || []).length ? `<p><b>買超最多：</b>${b.top_buy.map(esc).join('；')}　<b>賣超最多：</b>${(b.top_sell || []).map(esc).join('；')}</p>` : ''}
-<p><b>近 ${last5.length} 日合計（億）：</b>${b5}</p>
-${banksJudge(rs)}
+<p><b>近 ${blast5.length} 日合計（億）：</b>${b5}</p>
+${banksJudge(bRs.length ? bRs : rs)}
 <p class="muted">口徑：八家公股券商（臺銀1040／土銀1030／合庫1020／第一5380／華南9300／彰銀1230／兆豐7000／台企銀1110）上市＋上櫃含 ETF、興櫃不列，CubeLV 八大行庫日報彙整（原始資料證交所＋櫃買中心）；與玩股網同名圖口徑不同、數字不可混用。每日 21:57 更新。觀察卡，不進燈號。</p></section>
 </div>`;
   }

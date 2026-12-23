@@ -220,7 +220,7 @@ ${verdict}
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API；「本盤走勢」盤後無資料顯示「–」，不畫隨機假線。' : c.demo ? '目前是示範資料（後端示範報價），不是真實行情。' : S.src === 'relay' ? '資料來源：中繼資料（群益真報價延遲約數分鐘，手機直連被防火牆擋）' + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
       chipCard(c); spreadCard();
-      if (first && !S.tqEntered) { S.tqEntered = true; setTimeout(toATM, 50) }
+      if (first && !S.tqEntered) { S.tqEntered = true; const w = $('tqscroll'); if (w) w.scrollTop = 0; } // 進頁先看頂卡（籌碼表判讀），價平用「回到價平」鈕跳，不自動捲走首屏
       if (S.openK != null && $('sh').classList.contains('on') && !(window.__userInteracting && window.__userInteracting())) { const r = c.rows.find(x => x.k === S.openK); if (r && $('sbody')) $('sbody').innerHTML = rowExplain(r) }
     },
   };

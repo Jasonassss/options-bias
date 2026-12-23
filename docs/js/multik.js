@@ -886,21 +886,38 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
     const bw = Math.max(1, (W - padR) / slots * .65);
     let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
-    for (const v of [hi, (hi + lo) / 2, lo])
-      g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/><text x="${W - padR + 4}" y="${Y(v) + 4}" font-size="13" fill="#cbb">${fmt(v, dec)}</text>`;
+    const rightLabels = []; // 右軸標籤防重疊：收集後依 y 排序、最小間距 13px 推開
+    for (const v of [hi, (hi + lo) / 2, lo]) {
+      g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/>`;
+      rightLabels.push({ y: Y(v) + 4, txt: fmt(v, dec), col: '#cbb', fs: 13 });
+    }
+    let zoneLabelY = -99;
     A.zones.forEach(z => { const y1 = Y(Math.min(z.hi, hi)), y2 = Y(Math.max(z.lo, lo));
       if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity="${z.opacity ?? 0.13}"/>`
         + (z.strong ? `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="none" stroke="${z.col}" stroke-width="2.5"/>` : '')
-        + (y2 - y1 >= 16 ? `<text x="6" y="${Math.min(y2 - 4, y1 + 17)}" font-size="15" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label}</text>` : ''); });
-    A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots)
-      g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${X(i) + 2}" y="${padT + 12}" font-size="11" fill="${v.col}">${v.label}</text>`; });
+        + (y2 - y1 >= 16 ? (() => { const ly = Math.max(Math.min(y2 - 4, y1 + 17), zoneLabelY + 16); zoneLabelY = ly;
+            return ly <= y2 + 12 ? `<text x="6" y="${ly}" font-size="15" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label}</text>` : ''; })() : ''); });
+    let vLabelRow = 0, lastVX = -999;
+    A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots) {
+      if (X(i) - lastVX < 70) vLabelRow = (vLabelRow + 1) % 3; else vLabelRow = 0;
+      lastVX = X(i);
+      g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${Math.min(X(i) + 2, W - padR - 60)}" y="${padT + 12 + vLabelRow * 13}" font-size="11" fill="${v.col}">${v.label}</text>`; } });
     k.forEach((b, i) => { const col = b.c >= b.o ? '#ff4d4f' : '#35d07f';
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(b.h)}" y2="${Y(b.l)}" stroke="${col}"/><rect x="${X(i) - bw / 2}" y="${Y(Math.max(b.o, b.c))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b.o) - Y(b.c)))}" fill="${col}"><title>${b.d} 開${fmt(b.o, dec)} 高${fmt(b.h, dec)} 低${fmt(b.l, dec)} 收${fmt(b.c, dec)}</title></rect>`; });
     const line = (arr, col, dash = '') => { const pts = arr.map((v, i) => v == null || !isFinite(v) ? null : `${X(i).toFixed(1)},${Y(Math.max(lo, Math.min(hi, v))).toFixed(1)}`).filter(Boolean);
       return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" ${dash}/>` : ''; };
     A.lines.forEach(l => { g += line(l.arr.slice(off, off + slots), l.col, l.dash || ''); });
     A.hlines.forEach(h => { if (h.p < lo || h.p > hi) return;
-      g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/><text x="${W - padR + 4}" y="${Y(h.p) + 4}" font-size="11.5" fill="${h.col}">${h.label}</text>`; });
+      g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/>`;
+      rightLabels.push({ y: Y(h.p) + 4, txt: h.label, col: h.col, fs: 11.5 }); });
+    rightLabels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < rightLabels.length; i++)
+      if (rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i].y = rightLabels[i - 1].y + 13;
+    for (let i = rightLabels.length - 1; i >= 0; i--) {
+      rightLabels[i].y = Math.min(rightLabels[i].y, H - padB);
+      if (i && rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i - 1].y = rightLabels[i].y - 13;
+    }
+    rightLabels.forEach(l => { g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${l.fs}" fill="${l.col}">${l.txt}</text>`; });
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
       g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${X(i)}" y="${Y(m.p) - 6}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
@@ -1004,7 +1021,7 @@ ${groups}
 <input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>
-<p class="multik-sub">三項預設關閉、每個指數各自保存；切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用依週期自動錨點（5分60根/15・30分40根/60分60根/日20日/週20週/月12月，2026-12-22優化），填高低價按儲存就覆寫。</p></div>
+<p class="multik-sub">四項（維加斯/斐波線/斐波色帶/PA）預設關閉、每個指數各自保存；目前這台裝置此指數：維加斯${c.on.vegas ? '開' : '關'}、斐波線${c.on.fibo ? '開' : '關'}、斐波色帶${c.on.fibozone === true ? '開' : '關'}、PA${c.on.pa ? '開' : '關'}（開過會記住，不是預設開啟）。切換上方週期（日K/60分等）隧道與PA就跟著該週期算，意義不同（日K約7個月格局、60分約6天波段）。斐波留空用依週期自動錨點（5分60根/15・30分40根/60分60根/日20日/週20週/月12月，2026-12-22優化），填高低價按儲存就覆寫。</p></div>
 <div class="multik-group"><span class="multik-gname">手動關鍵價位（逗號分隔，存本機；留空用自動支撐壓力）</span>
 <div class="multik-ta"><input type="text" inputmode="decimal" data-mk-levels="${key}" value="${String(c.levels || '').replace(/"/g, '')}" placeholder="例如 39300, 38500" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)"><button type="button" data-mk-levels-save="${key}">儲存關鍵價位</button></div></div>
 <p class="multik-sub">每個商品的開關各自存這台裝置。按鈕下方小字＝資料不足（需幾根／目前幾根），累積夠了會自動能算，不硬算。燈號邏輯不變、不用重開後端。</p></div>`;
@@ -1033,6 +1050,22 @@ ${groups}
     const tx = sessionOf('tx'), tw = sessionOf('taiex');
     return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・富台/摩台/美元台幣海外即時跳動中${liveOf('dxy') ? '' : '・美元指數目前無即時價，顯示延遲日K並標日期'}。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
   };
+  // 加權取最新（2026-12-23）：multik 管線凌晨跑時證交所 OpenAPI 未更新、Yahoo 收盤 null，
+  // 清單停在前一日；market.json 已有較新收盤時補一根「收盤補齊」K（OHLC 待官方、明標），
+  // 清單/詳情/判讀都用最新收盤，不可只改靜態值。
+  function mergeTaiexLatest() {
+    const it = data?.items?.taiex, mk = (typeof S !== 'undefined' && S.market) || null;
+    const tl = mk?.taiex?.[mk.taiex.length - 1];
+    if (!it?.bars?.length || !tl?.d || !(tl.v > 0)) return;
+    const last = it.bars[it.bars.length - 1];
+    if (tl.d <= last.d) return;
+    it.bars = [...it.bars, { d: tl.d, o: tl.v, h: tl.v, l: tl.v, c: tl.v, v: 0, closeOnly: true }];
+    const prev = it.bars[it.bars.length - 2];
+    it.last = tl.v; it.date = tl.d;
+    it.chg = prev ? +(tl.v - prev.c).toFixed(2) : null;
+    it.pct = prev ? +((tl.v / prev.c - 1) * 100).toFixed(2) : null;
+    it.note = `最新收盤 ${tl.d} 由 market.json 補齊（官方 OHLC 待管線更新，該根開高低以收盤暫代）`;
+  }
   // 群益即時價（後端 /api/indices）；拿不到就標延遲，不假裝即時
   const liveOf = key => { const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key]; return q?.live ? q : null; };
   const badge = key => { const sess = sessionOf(key);
@@ -1051,7 +1084,10 @@ ${groups}
     const q = liveOf(key);
     if (!q) { const dd = data?.items[key]?.date;
       const staleRelay = window.__relayStaleAt ? `・中繼停在 ${window.__relayStaleAt} 已過期不用` : '';
-      return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${dd ? '・日K ' + dd + ' 收盤' : ''}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
+      const overseas = !['taiex', 'tpex', 'twvix', 'tx'].includes(key);
+      // 海外今日日K是盤中快照（富台/摩台/美元），未收盤不可標「收盤」
+      const ddTxt = dd ? (overseas && dd === tpToday() ? `・今日 ${dd} 盤中快照（未收盤）` : `・日K ${dd} 收盤`) : '';
+      return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${ddTxt}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
         : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? '・日K ' + dd : ''}${staleRelay}</span>`; }
     if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
@@ -1089,7 +1125,10 @@ ${groups}
     }
     const q = liveOf(key);
     const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
-    const dateTag = !q && it.date && it.date !== tpToday() ? ` <small style="font-size:12px;color:#c9b8b8">${it.date.slice(5).replace('-', '/')}收</small>` : '';
+    const overseas = !['taiex', 'tpex', 'twvix', 'tx'].includes(key);
+    const dateTag = (!q && it.date && it.date !== tpToday() ? ` <small style="font-size:12px;color:#c9b8b8">${it.date.slice(5).replace('-', '/')}收</small>`
+      : !q && overseas && it.date === tpToday() ? ' <small style="font-size:12px;color:#f5c518">今日未收盤</small>' : '')
+      + (key === 'tx' ? ' <small style="font-size:12px;color:#c9b8b8">（對昨收盤；頂欄對昨結算）</small>' : '');
     if (q && pct == null && it.last) { chg = +(q.price - it.last).toFixed(2); pct = +((q.price / it.last - 1) * 100).toFixed(2); }
     const cls = pct == null ? '' : pct >= 0 ? 'r' : 'g';
     return { cls, html: fmt(last, dec) + (pct == null ? '' :
@@ -1302,6 +1341,7 @@ ${groups}
 
   function inject() {
     // 指數清單只放②K線頁（使用者2026-12-21要求）：其他頁一律移除清單/詳情，不注入
+    mergeTaiexLatest();
     if (document.body.dataset.route !== 'kline') {
       document.querySelectorAll('#multik-nav, #multik-detail, #multik-grid').forEach(el => el.remove());
       return;
