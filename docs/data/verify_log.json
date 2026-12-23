@@ -1,7 +1,7 @@
 {
- "updated": "2026-12-21",
+ "updated": "2026-12-22",
  "source": "backtests/daily_settle.py 重算 docs/data/kline_d.json",
- "note": "localStorage 的 txo.sweetlog/txo.vegaslog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
+ "note": "localStorage 的 txo.sweetlog/txo.vegaslog/txo.buarelog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
  "stats": {
   "sweet": {
    "突破區間上緣・待回測": {
@@ -9,12 +9,12 @@
     "d5": {
      "n": 27,
      "win": 48,
-     "avg": 0.43
+     "avg": 0.42
     },
     "d20": {
      "n": 26,
      "win": 58,
-     "avg": 1.15
+     "avg": 1.12
     }
    },
    "區間外整理": {
@@ -44,7 +44,7 @@
     }
    },
    "收破區間下緣・失效警示": {
-    "events": 19,
+    "events": 20,
     "d5": {
      "n": 19,
      "win": 47,
@@ -76,12 +76,12 @@
     "d5": {
      "n": 16,
      "win": 50,
-     "avg": -1.72
+     "avg": -1.75
     },
     "d20": {
      "n": 12,
      "win": 67,
-     "avg": 4.97
+     "avg": 4.91
     }
    },
    "未觸及黃金區": {
@@ -111,7 +111,7 @@
     }
    },
    "觸及黃金區・未確認": {
-    "events": 13,
+    "events": 14,
     "d5": {
      "n": 13,
      "win": 54,
@@ -136,40 +136,63 @@
      "avg": 4.84
     }
    }
+  },
+  "buare": {
+   "量甜蜜區破頸線・順勢確認△": {
+    "events": 1,
+    "d5": {
+     "n": 1,
+     "win": 0,
+     "avg": -6.1
+    },
+    "d20": {
+     "n": 1,
+     "win": 0,
+     "avg": -17.22
+    }
+   },
+   "中性觀察": {
+    "events": 2,
+    "d5": {
+     "n": 2,
+     "win": 0,
+     "avg": -5.08
+    },
+    "d20": {
+     "n": 1,
+     "win": 0,
+     "avg": -10.89
+    }
+   },
+   "布林中軌站不回・反彈未修復警戒": {
+    "events": 3,
+    "d5": {
+     "n": 2,
+     "win": 0,
+     "avg": -3.19
+    },
+    "d20": {
+     "n": 1,
+     "win": 0,
+     "avg": -13.07
+    }
+   },
+   "無量反彈・警戒不追多不做空": {
+    "events": 2,
+    "d5": {
+     "n": 1,
+     "win": 0,
+     "avg": -7.41
+    },
+    "d20": {
+     "n": 0,
+     "win": null,
+     "avg": null
+    }
+   }
   }
  },
  "records": [
-  {
-   "date": "2025-12-09",
-   "close": 28220,
-   "sweet": {
-    "state": "突破區間上緣・待回測",
-    "up": [
-     28553,
-     28635,
-     28594,
-     1
-    ],
-    "dn": [
-     27374,
-     27456,
-     27415,
-     1
-    ]
-   },
-   "fib": {
-    "upSeg": false,
-    "seg": [
-     26397,
-     28594
-    ],
-    "state": "下跌波段・未觸及",
-    "golden": [],
-    "above50": true
-   },
-   "ret5": -2.21,
-   "ret20": 7.83
-  },
   {
    "date": "2025-12-10",
    "close": 28398,
@@ -198,6 +221,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.59,
    "ret20": 7.15
   },
@@ -229,6 +253,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.95,
    "ret20": 9.12
   },
@@ -260,6 +285,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.51,
    "ret20": 9.03
   },
@@ -293,6 +319,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.46,
    "ret20": 10.92
   },
@@ -326,6 +353,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.76,
    "ret20": 12.3
   },
@@ -359,6 +387,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.72,
    "ret20": 13.56
   },
@@ -392,6 +421,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.82,
    "ret20": 14.68
   },
@@ -425,6 +455,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.69,
    "ret20": 13.44
   },
@@ -456,6 +487,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.81,
    "ret20": 10.99
   },
@@ -487,6 +519,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.02,
    "ret20": 12.02
   },
@@ -518,6 +551,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.42,
    "ret20": 12.83
   },
@@ -544,6 +578,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.62,
    "ret20": 12.01
   },
@@ -570,6 +605,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.66,
    "ret20": 12.19
   },
@@ -596,6 +632,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.56,
    "ret20": 13.91
   },
@@ -622,6 +659,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.87,
    "ret20": 12.86
   },
@@ -648,6 +686,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.24,
    "ret20": 9.31
   },
@@ -674,6 +713,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.18,
    "ret20": 4.18
   },
@@ -700,6 +740,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.74,
    "ret20": 5.27
   },
@@ -726,6 +767,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.43,
    "ret20": 6.15
   },
@@ -752,6 +794,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.84,
    "ret20": 4.66
   },
@@ -778,6 +821,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.24,
    "ret20": 4.34
   },
@@ -804,6 +848,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.05,
    "ret20": 6.25
   },
@@ -830,6 +875,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.48,
    "ret20": 7.78
   },
@@ -856,6 +902,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.52,
    "ret20": 8.64
   },
@@ -882,6 +929,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.5,
    "ret20": 9.28
   },
@@ -908,6 +956,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.06,
    "ret20": 10.55
   },
@@ -934,6 +983,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.4,
    "ret20": 11.97
   },
@@ -960,6 +1010,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.54,
    "ret20": 12.31
   },
@@ -986,6 +1037,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.48,
    "ret20": 11.8
   },
@@ -1012,6 +1064,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.79,
    "ret20": 7.65
   },
@@ -1038,6 +1091,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.19,
    "ret20": 2.02
   },
@@ -1064,6 +1118,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.76,
    "ret20": 4.55
   },
@@ -1090,6 +1145,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.86,
    "ret20": 3.58
   },
@@ -1116,6 +1172,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.63,
    "ret20": -3.57
   },
@@ -1142,6 +1199,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.75,
    "ret20": -0.35
   },
@@ -1168,6 +1226,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.46,
    "ret20": 5.29
   },
@@ -1196,6 +1255,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.19,
    "ret20": 5.97
   },
@@ -1222,6 +1282,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.14,
    "ret20": 3.17
   },
@@ -1248,6 +1309,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.81,
    "ret20": 2.45
   },
@@ -1279,6 +1341,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.34,
    "ret20": 5.82
   },
@@ -1312,6 +1375,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 9.39,
    "ret20": 8.53
   },
@@ -1343,6 +1407,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 8.59,
    "ret20": 2.66
   },
@@ -1369,6 +1434,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.8,
    "ret20": 0.66
   },
@@ -1395,6 +1461,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.47,
    "ret20": -3.54
   },
@@ -1421,6 +1488,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.97,
    "ret20": -3.6
   },
@@ -1447,6 +1515,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -5.82,
    "ret20": -3.51
   },
@@ -1473,6 +1542,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -5.32,
    "ret20": -5.88
   },
@@ -1499,6 +1569,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -5.44,
    "ret20": -7.08
   },
@@ -1525,6 +1596,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -9.88,
    "ret20": -7.95
   },
@@ -1551,6 +1623,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -4.85,
    "ret20": -6.93
   },
@@ -1582,6 +1655,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.41,
    "ret20": 1.63
   },
@@ -1615,6 +1689,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.42,
    "ret20": -3.52
   },
@@ -1648,6 +1723,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.25,
    "ret20": -1.72
   },
@@ -1679,6 +1755,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.51,
    "ret20": 10.0
   },
@@ -1713,6 +1790,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.26,
    "ret20": 6.74
   },
@@ -1746,6 +1824,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.57,
    "ret20": 4.55
   },
@@ -1779,6 +1858,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.03,
    "ret20": 5.65
   },
@@ -1812,6 +1892,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.63,
    "ret20": 9.1
   },
@@ -1845,6 +1926,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.26,
    "ret20": 11.11
   },
@@ -1878,6 +1960,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.13,
    "ret20": 11.29
   },
@@ -1909,6 +1992,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.74,
    "ret20": 7.23
   },
@@ -1942,6 +2026,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.44,
    "ret20": 10.93
   },
@@ -1975,6 +2060,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.41,
    "ret20": 13.28
   },
@@ -2008,6 +2094,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.3,
    "ret20": 17.34
   },
@@ -2042,6 +2129,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.52,
    "ret20": 15.47
   },
@@ -2075,6 +2163,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.8,
    "ret20": 16.51
   },
@@ -2109,6 +2198,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.95,
    "ret20": 19.18
   },
@@ -2140,6 +2230,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.02,
    "ret20": 19.92
   },
@@ -2171,6 +2262,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 7.69,
    "ret20": 21.53
   },
@@ -2202,6 +2294,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 9.13,
    "ret20": 22.98
   },
@@ -2235,6 +2328,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.38,
    "ret20": 22.74
   },
@@ -2269,6 +2363,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 9.04,
    "ret20": 26.21
   },
@@ -2302,6 +2397,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 9.62,
    "ret20": 25.06
   },
@@ -2333,6 +2429,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.56,
    "ret20": 20.89
   },
@@ -2364,6 +2461,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 7.67,
    "ret20": 19.95
   },
@@ -2395,6 +2493,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.16,
    "ret20": 17.83
   },
@@ -2426,6 +2525,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.97,
    "ret20": 17.49
   },
@@ -2452,6 +2552,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.48,
    "ret20": 13.89
   },
@@ -2478,6 +2579,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.22,
    "ret20": 12.41
   },
@@ -2504,6 +2606,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.51,
    "ret20": 8.84
   },
@@ -2530,6 +2633,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.67,
    "ret20": 9.94
   },
@@ -2556,6 +2660,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.97,
    "ret20": 7.94
   },
@@ -2582,6 +2687,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.37,
    "ret20": 5.38
   },
@@ -2608,6 +2714,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.26,
    "ret20": 8.45
   },
@@ -2634,6 +2741,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.82,
    "ret20": 11.96
   },
@@ -2660,6 +2768,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.51,
    "ret20": 11.76
   },
@@ -2686,6 +2795,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.78,
    "ret20": 9.94
   },
@@ -2712,6 +2822,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.31,
    "ret20": 12.6
   },
@@ -2738,6 +2849,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 7.12,
    "ret20": 10.92
   },
@@ -2764,6 +2876,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.45,
    "ret20": 14.95
   },
@@ -2790,6 +2903,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.13,
    "ret20": 12.1
   },
@@ -2816,6 +2930,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.51,
    "ret20": 12.21
   },
@@ -2842,6 +2957,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.18,
    "ret20": 12.83
   },
@@ -2868,6 +2984,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.84,
    "ret20": 9.24
   },
@@ -2894,6 +3011,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.31,
    "ret20": 7.71
   },
@@ -2920,6 +3038,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.81,
    "ret20": 2.61
   },
@@ -2946,6 +3065,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.57,
    "ret20": 7.02
   },
@@ -2972,6 +3092,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.32,
    "ret20": 4.61
   },
@@ -3003,6 +3124,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.41,
    "ret20": 3.84
   },
@@ -3034,6 +3156,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.39,
    "ret20": 7.64
   },
@@ -3065,6 +3188,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 7.42,
    "ret20": 11.6
   },
@@ -3096,6 +3220,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 8.96,
    "ret20": 13.62
   },
@@ -3127,6 +3252,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 11.52,
    "ret20": 14.59
   },
@@ -3158,6 +3284,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.61,
    "ret20": 12.67
   },
@@ -3189,6 +3316,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 6.6,
    "ret20": 13.97
   },
@@ -3215,6 +3343,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.82,
    "ret20": 8.01
   },
@@ -3241,6 +3370,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.9,
    "ret20": 5.58
   },
@@ -3267,6 +3397,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.52,
    "ret20": 3.8
   },
@@ -3293,6 +3424,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.49,
    "ret20": 1.11
   },
@@ -3319,6 +3451,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.26,
    "ret20": 0.49
   },
@@ -3345,6 +3478,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -6.52,
    "ret20": 1.41
   },
@@ -3371,6 +3505,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.19,
    "ret20": 2.38
   },
@@ -3397,6 +3532,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -7.45,
    "ret20": -0.67
   },
@@ -3423,6 +3559,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -6.69,
    "ret20": 1.35
   },
@@ -3449,6 +3586,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.36,
    "ret20": 3.6
   },
@@ -3477,6 +3615,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.7,
    "ret20": 6.16
   },
@@ -3506,6 +3645,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.38,
    "ret20": 1.91
   },
@@ -3537,6 +3677,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.91,
    "ret20": 5.1
   },
@@ -3570,6 +3711,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 8.06,
    "ret20": 5.39
   },
@@ -3601,6 +3743,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 9.46,
    "ret20": 1.32
   },
@@ -3632,6 +3775,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.97,
    "ret20": 0.93
   },
@@ -3663,6 +3807,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.24,
    "ret20": -0.26
   },
@@ -3694,6 +3839,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.01,
    "ret20": -7.28
   },
@@ -3725,6 +3871,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -5.22,
    "ret20": -8.93
   },
@@ -3751,6 +3898,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -6.01,
    "ret20": -8.44
   },
@@ -3777,6 +3925,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.59,
    "ret20": -6.01
   },
@@ -3810,6 +3959,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.72,
    "ret20": -3.24
   },
@@ -3843,6 +3993,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.02,
    "ret20": -5.77
   },
@@ -3874,6 +4025,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.74,
    "ret20": -1.15
   },
@@ -3908,6 +4060,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.83,
    "ret20": -8.74
   },
@@ -3941,6 +4094,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.14,
    "ret20": -13.66
   },
@@ -3972,6 +4126,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.63,
    "ret20": -14.84
   },
@@ -4005,6 +4160,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.08,
    "ret20": -6.37
   },
@@ -4038,6 +4194,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.97,
    "ret20": -8.05
   },
@@ -4069,6 +4226,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -4.52,
    "ret20": -7.63
   },
@@ -4102,6 +4260,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.5,
    "ret20": -2.85
   },
@@ -4135,6 +4294,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.2,
    "ret20": -2.92
   },
@@ -4168,6 +4328,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -6.56,
    "ret20": -3.01
   },
@@ -4201,6 +4362,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -6.62,
    "ret20": -1.48
   },
@@ -4234,6 +4396,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.08,
    "ret20": 0.51
   },
@@ -4267,6 +4430,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.18,
    "ret20": -1.23
   },
@@ -4300,6 +4464,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.78,
    "ret20": 0.57
   },
@@ -4331,6 +4496,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.66,
    "ret20": 7.19
   },
@@ -4362,6 +4528,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.87,
    "ret20": 7.51
   },
@@ -4393,6 +4560,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": -6.33,
    "ret20": 1.5
   },
@@ -4426,6 +4594,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": -9.6,
    "ret20": -0.33
   },
@@ -4457,6 +4626,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -10.47,
    "ret20": -0.24
   },
@@ -4488,6 +4658,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": -0.62,
    "ret20": 2.73
   },
@@ -4519,6 +4690,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": -1.64,
    "ret20": 1.85
   },
@@ -4550,6 +4722,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 4.09,
    "ret20": 8.1
   },
@@ -4581,6 +4754,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 10.1,
    "ret20": 13.81
   },
@@ -4612,6 +4786,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 9.86,
    "ret20": 14.32
   },
@@ -4643,6 +4818,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 1.44,
    "ret20": 6.03
   },
@@ -4676,6 +4852,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.96,
    "ret20": 6.27
   },
@@ -4709,6 +4886,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.9,
    "ret20": 8.78
   },
@@ -4742,6 +4920,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.18,
    "ret20": 3.66
   },
@@ -4775,6 +4954,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.8,
    "ret20": 3.42
   },
@@ -4808,6 +4988,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.26,
    "ret20": 5.21
   },
@@ -4839,6 +5020,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.9,
    "ret20": 5.42
   },
@@ -4870,6 +5052,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.11,
    "ret20": 4.09
   },
@@ -4901,6 +5084,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.3,
    "ret20": 3.54
   },
@@ -4932,6 +5116,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.57,
    "ret20": 1.78
   },
@@ -4963,6 +5148,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.61,
    "ret20": 0.72
   },
@@ -4994,6 +5180,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.55,
    "ret20": -0.34
   },
@@ -5025,6 +5212,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.23,
    "ret20": 1.06
   },
@@ -5058,6 +5246,7 @@
     ],
     "above50": false
    },
+   "buare": null,
    "ret5": 3.23,
    "ret20": 3.38
   },
@@ -5089,6 +5278,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.6,
    "ret20": 3.41
   },
@@ -5120,6 +5310,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.58,
    "ret20": 4.93
   },
@@ -5151,6 +5342,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 2.63,
    "ret20": 7.31
   },
@@ -5182,6 +5374,7 @@
     "golden": [],
     "above50": false
    },
+   "buare": null,
    "ret5": 4.75,
    "ret20": 7.04
   },
@@ -5213,6 +5406,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.29,
    "ret20": 4.95
   },
@@ -5244,6 +5438,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.62,
    "ret20": 4.34
   },
@@ -5275,6 +5470,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.65,
    "ret20": 2.94
   },
@@ -5306,6 +5502,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.13,
    "ret20": 5.0
   },
@@ -5337,6 +5534,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -0.59,
    "ret20": 3.03
   },
@@ -5368,6 +5566,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.06,
    "ret20": 5.27
   },
@@ -5399,6 +5598,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.15,
    "ret20": 8.87
   },
@@ -5430,6 +5630,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.14,
    "ret20": 7.09
   },
@@ -5461,6 +5662,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.66,
    "ret20": 5.19
   },
@@ -5492,6 +5694,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.02,
    "ret20": 4.94
   },
@@ -5523,6 +5726,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.45,
    "ret20": 4.4
   },
@@ -5556,6 +5760,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": -1.01,
    "ret20": 3.16
   },
@@ -5589,6 +5794,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 2.5,
    "ret20": 5.47
   },
@@ -5622,6 +5828,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.92,
    "ret20": 2.52
   },
@@ -5655,6 +5862,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 5.68,
    "ret20": 3.48
   },
@@ -5689,6 +5897,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.8,
    "ret20": 1.42
   },
@@ -5722,6 +5931,7 @@
     ],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.51,
    "ret20": -0.23
   },
@@ -5753,6 +5963,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.64,
    "ret20": -1.0
   },
@@ -5784,6 +5995,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.43,
    "ret20": -3.85
   },
@@ -5815,6 +6027,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.82,
    "ret20": -4.58
   },
@@ -5846,6 +6059,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 0.59,
    "ret20": -2.36
   },
@@ -5877,6 +6091,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.69,
    "ret20": -3.31
   },
@@ -5908,6 +6123,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 4.7,
    "ret20": -5.26
   },
@@ -5939,6 +6155,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 3.31,
    "ret20": -6.46
   },
@@ -5970,6 +6187,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.26,
    "ret20": -11.0
   },
@@ -6001,6 +6219,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": 1.21,
    "ret20": -11.33
   },
@@ -6027,6 +6246,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -3.2,
    "ret20": -16.18
   },
@@ -6053,6 +6273,7 @@
     "golden": [],
     "above50": true
    },
+   "buare": null,
    "ret5": -2.63,
    "ret20": -20.62
   },
@@ -6078,6 +6299,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": true
+   },
+   "buare": {
+    "state": "量甜蜜區破頸線・順勢確認△",
+    "ratio": 1.117,
+    "neck": 48602,
+    "mid": 47577,
+    "low60": 39385,
+    "amtDate": "2026-10-07"
    },
    "ret5": -6.1,
    "ret20": -17.22
@@ -6105,6 +6334,14 @@
     "golden": [],
     "above50": true
    },
+   "buare": {
+    "state": "量甜蜜區破頸線・順勢確認△",
+    "ratio": 1.048,
+    "neck": 48602,
+    "mid": 47688,
+    "low60": 39385,
+    "amtDate": "2026-10-08"
+   },
    "ret5": -4.37,
    "ret20": -13.73
   },
@@ -6130,6 +6367,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": true
+   },
+   "buare": {
+    "state": "量甜蜜區破頸線・順勢確認△",
+    "ratio": 1.014,
+    "neck": 48602,
+    "mid": 47794,
+    "low60": 39385,
+    "amtDate": "2026-10-12"
    },
    "ret5": -5.23,
    "ret20": -10.68
@@ -6164,6 +6409,14 @@
     ],
     "above50": true
    },
+   "buare": {
+    "state": "中性觀察",
+    "ratio": 1.356,
+    "neck": 48602,
+    "mid": 47864,
+    "low60": 39385,
+    "amtDate": "2026-10-13"
+   },
    "ret5": -4.27,
    "ret20": -10.89
   },
@@ -6195,6 +6448,14 @@
     "golden": [],
     "above50": true
    },
+   "buare": {
+    "state": "中性觀察",
+    "ratio": 1.076,
+    "neck": 49969,
+    "mid": 47986,
+    "low60": 39385,
+    "amtDate": "2026-10-14"
+   },
    "ret5": -3.79,
    "ret20": -10.26
   },
@@ -6225,6 +6486,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": true
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.561,
+    "neck": 49969,
+    "mid": 48041,
+    "low60": 39385,
+    "amtDate": "2026-10-15"
    },
    "ret5": -1.6,
    "ret20": -13.07
@@ -6259,6 +6528,14 @@
     ],
     "above50": true
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.037,
+    "neck": 49969,
+    "mid": 48121,
+    "low60": 39385,
+    "amtDate": "2026-10-16"
+   },
    "ret5": -2.56,
    "ret20": -15.28
   },
@@ -6289,6 +6566,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.888,
+    "neck": 49969,
+    "mid": 48170,
+    "low60": 39385,
+    "amtDate": "2026-10-19"
    },
    "ret5": 0.89,
    "ret20": -13.92
@@ -6321,6 +6606,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.815,
+    "neck": 49969,
+    "mid": 48170,
+    "low60": 39385,
+    "amtDate": "2026-10-20"
+   },
    "ret5": 0.32,
    "ret20": -16.78
   },
@@ -6351,6 +6644,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": true
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.89,
+    "neck": 49969,
+    "mid": 48155,
+    "low60": 39385,
+    "amtDate": "2026-10-21"
    },
    "ret5": -3.7,
    "ret20": -23.76
@@ -6383,6 +6684,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.963,
+    "neck": 49969,
+    "mid": 48072,
+    "low60": 39385,
+    "amtDate": "2026-10-22"
+   },
    "ret5": -2.3,
    "ret20": -21.05
   },
@@ -6413,6 +6722,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.061,
+    "neck": 49969,
+    "mid": 47986,
+    "low60": 39385,
+    "amtDate": "2026-10-27"
    },
    "ret5": -5.97,
    "ret20": -12.59
@@ -6447,6 +6764,14 @@
     ],
     "above50": true
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.773,
+    "neck": 49969,
+    "mid": 47930,
+    "low60": 39405,
+    "amtDate": "2026-10-28"
+   },
    "ret5": -8.65,
    "ret20": -19.54
   },
@@ -6477,6 +6802,14 @@
     "state": "未觸及黃金區",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.856,
+    "neck": 49969,
+    "mid": 47848,
+    "low60": 41610,
+    "amtDate": "2026-10-29"
    },
    "ret5": -10.11,
    "ret20": -15.39
@@ -6509,6 +6842,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.973,
+    "neck": 49969,
+    "mid": 47727,
+    "low60": 42780,
+    "amtDate": "2026-10-30"
+   },
    "ret5": -12.27,
    "ret20": -13.21
   },
@@ -6539,6 +6880,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.824,
+    "neck": 49969,
+    "mid": 47576,
+    "low60": 42896,
+    "amtDate": "2026-11-02"
    },
    "ret5": -8.57,
    "ret20": -8.88
@@ -6571,6 +6920,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.039,
+    "neck": 49969,
+    "mid": 47323,
+    "low60": 43192,
+    "amtDate": "2026-11-03"
+   },
    "ret5": -1.84,
    "ret20": -4.33
   },
@@ -6601,6 +6958,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.212,
+    "neck": 49969,
+    "mid": 47047,
+    "low60": 41856,
+    "amtDate": "2026-11-04"
    },
    "ret5": 1.95,
    "ret20": -4.83
@@ -6633,6 +6998,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.004,
+    "neck": 49969,
+    "mid": 46640,
+    "low60": 41514,
+    "amtDate": "2026-11-05"
+   },
    "ret5": 2.91,
    "ret20": 0.1
   },
@@ -6663,6 +7036,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.36,
+    "neck": 49969,
+    "mid": 46134,
+    "low60": 37837,
+    "amtDate": "2026-11-06"
    },
    "ret5": 10.07,
    "ret20": 2.17
@@ -6697,6 +7078,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.889,
+    "neck": 49969,
+    "mid": 45727,
+    "low60": 37837,
+    "amtDate": "2026-11-09"
+   },
    "ret5": -1.4,
    "ret20": -6.22
   },
@@ -6728,6 +7117,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.054,
+    "neck": 49969,
+    "mid": 45397,
+    "low60": 37837,
+    "amtDate": "2026-11-10"
+   },
    "ret5": -6.08,
    "ret20": -8.44
   },
@@ -6758,6 +7155,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.889,
+    "neck": 49969,
+    "mid": 45144,
+    "low60": 37837,
+    "amtDate": "2026-11-11"
    },
    "ret5": -8.67,
    "ret20": -12.48
@@ -6792,6 +7197,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.073,
+    "neck": 49969,
+    "mid": 44882,
+    "low60": 37837,
+    "amtDate": "2026-11-12"
+   },
    "ret5": -10.59,
    "ret20": -9.94
   },
@@ -6824,6 +7237,14 @@
      0.5
     ],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.973,
+    "neck": 49969,
+    "mid": 44634,
+    "low60": 37837,
+    "amtDate": "2026-11-13"
    },
    "ret5": -18.26,
    "ret20": -16.71
@@ -6858,6 +7279,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.925,
+    "neck": 49969,
+    "mid": 44338,
+    "low60": 37837,
+    "amtDate": "2026-11-16"
+   },
    "ret5": -10.64,
    "ret20": -9.44
   },
@@ -6888,6 +7317,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.066,
+    "neck": 49969,
+    "mid": 43987,
+    "low60": 37837,
+    "amtDate": "2026-11-17"
    },
    "ret5": 0.53,
    "ret20": -10.35
@@ -6920,6 +7357,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.13,
+    "neck": 49969,
+    "mid": 43656,
+    "low60": 37837,
+    "amtDate": "2026-11-18"
+   },
    "ret5": -5.68,
    "ret20": -8.53
   },
@@ -6950,6 +7395,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.981,
+    "neck": 44525,
+    "mid": 43262,
+    "low60": 37837,
+    "amtDate": "2026-11-19"
    },
    "ret5": 1.99,
    "ret20": -0.41
@@ -6982,6 +7435,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.966,
+    "neck": 44525,
+    "mid": 42720,
+    "low60": 35739,
+    "amtDate": "2026-11-20"
+   },
    "ret5": 9.62,
    "ret20": 7.93
   },
@@ -7012,6 +7473,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.146,
+    "neck": 44525,
+    "mid": 42258,
+    "low60": 35442,
+    "amtDate": "2026-11-23"
    },
    "ret5": 12.77,
    "ret20": 8.91
@@ -7044,8 +7513,16 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.441,
+    "neck": 44525,
+    "mid": 41959,
+    "low60": 35442,
+    "amtDate": "2026-11-24"
+   },
    "ret5": 2.92,
-   "ret20": null
+   "ret20": -3.5
   },
   {
    "date": "2026-11-25",
@@ -7074,6 +7551,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.294,
+    "neck": 44525,
+    "mid": 41517,
+    "low60": 35442,
+    "amtDate": "2026-11-25"
    },
    "ret5": 8.04,
    "ret20": null
@@ -7108,6 +7593,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.867,
+    "neck": 44525,
+    "mid": 41157,
+    "low60": 35442,
+    "amtDate": "2026-11-26"
+   },
    "ret5": 6.35,
    "ret20": null
   },
@@ -7141,6 +7634,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.712,
+    "neck": 44525,
+    "mid": 40861,
+    "low60": 35442,
+    "amtDate": "2026-11-27"
+   },
    "ret5": 3.27,
    "ret20": null
   },
@@ -7172,6 +7673,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "中性觀察",
+    "ratio": 1.084,
+    "neck": 44525,
+    "mid": 40671,
+    "low60": 35442,
+    "amtDate": "2026-11-30"
+   },
    "ret5": -5.9,
    "ret20": null
   },
@@ -7202,6 +7711,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "中性觀察",
+    "ratio": 1.069,
+    "neck": 44525,
+    "mid": 40583,
+    "low60": 35442,
+    "amtDate": "2026-12-01"
    },
    "ret5": -6.05,
    "ret20": null
@@ -7236,6 +7753,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "中性觀察",
+    "ratio": 1.046,
+    "neck": 44525,
+    "mid": 40498,
+    "low60": 35442,
+    "amtDate": "2026-12-02"
+   },
    "ret5": -6.24,
    "ret20": null
   },
@@ -7266,6 +7791,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "無量反彈・警戒不追多不做空",
+    "ratio": 0.808,
+    "neck": 44525,
+    "mid": 40522,
+    "low60": 35442,
+    "amtDate": "2026-12-03"
    },
    "ret5": -7.41,
    "ret20": null
@@ -7301,6 +7834,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "無量反彈・警戒不追多不做空",
+    "ratio": 0.92,
+    "neck": 44525,
+    "mid": 40585,
+    "low60": 35442,
+    "amtDate": "2026-12-04"
+   },
    "ret5": -10.26,
    "ret20": null
   },
@@ -7334,6 +7875,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.737,
+    "neck": 44525,
+    "mid": 40446,
+    "low60": 35442,
+    "amtDate": "2026-12-07"
+   },
    "ret5": -4.78,
    "ret20": null
   },
@@ -7365,6 +7914,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.678,
+    "neck": 44525,
+    "mid": 40259,
+    "low60": 35442,
+    "amtDate": "2026-12-08"
+   },
    "ret5": -8.04,
    "ret20": null
   },
@@ -7395,6 +7952,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.624,
+    "neck": 42655,
+    "mid": 39978,
+    "low60": 35442,
+    "amtDate": "2026-12-09"
    },
    "ret5": -4.55,
    "ret20": null
@@ -7429,6 +7994,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.679,
+    "neck": 42655,
+    "mid": 39767,
+    "low60": 35442,
+    "amtDate": "2026-12-10"
+   },
    "ret5": -1.13,
    "ret20": null
   },
@@ -7459,6 +8032,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.712,
+    "neck": 42655,
+    "mid": 39424,
+    "low60": 35442,
+    "amtDate": "2026-12-11"
    },
    "ret5": 5.93,
    "ret20": null
@@ -7491,6 +8072,14 @@
     "golden": [],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.749,
+    "neck": 42655,
+    "mid": 39224,
+    "low60": 35442,
+    "amtDate": "2026-12-14"
+   },
    "ret5": 7.47,
    "ret20": null
   },
@@ -7522,7 +8111,15 @@
     "golden": [],
     "above50": false
    },
-   "ret5": null,
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.747,
+    "neck": 42655,
+    "mid": 39024,
+    "low60": 35442,
+    "amtDate": "2026-12-15"
+   },
+   "ret5": 8.2,
    "ret20": null
   },
   {
@@ -7552,6 +8149,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.09,
+    "neck": 42655,
+    "mid": 38858,
+    "low60": 34848,
+    "amtDate": "2026-12-16"
    },
    "ret5": null,
    "ret20": null
@@ -7583,6 +8188,14 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.942,
+    "neck": 42655,
+    "mid": 38850,
+    "low60": 34848,
+    "amtDate": "2026-12-17"
    },
    "ret5": null,
    "ret20": null
@@ -7617,6 +8230,14 @@
     ],
     "above50": false
    },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 1.319,
+    "neck": 42655,
+    "mid": 38970,
+    "low60": 34848,
+    "amtDate": "2026-12-18"
+   },
    "ret5": null,
    "ret20": null
   },
@@ -7647,6 +8268,55 @@
     "state": "下跌波段・未觸及",
     "golden": [],
     "above50": false
+   },
+   "buare": {
+    "state": "無量反彈・警戒不追多不做空",
+    "ratio": 0.931,
+    "neck": 42655,
+    "mid": 39105,
+    "low60": 34848,
+    "amtDate": "2026-12-21"
+   },
+   "ret5": null,
+   "ret20": null
+  },
+  {
+   "date": "2026-12-22",
+   "close": 38952,
+   "sweet": {
+    "state": "收破區間下緣・失效警示",
+    "up": [
+     39442,
+     40005,
+     39724,
+     2
+    ],
+    "dn": [
+     37551,
+     37837,
+     37694,
+     1
+    ]
+   },
+   "fib": {
+    "upSeg": true,
+    "seg": [
+     34828,
+     42587
+    ],
+    "state": "觸及黃金區・未確認",
+    "golden": [
+     0.5
+    ],
+    "above50": false
+   },
+   "buare": {
+    "state": "布林中軌站不回・反彈未修復警戒",
+    "ratio": 0.924,
+    "neck": 42655,
+    "mid": 39033,
+    "low60": 34848,
+    "amtDate": "2026-12-22"
    },
    "ret5": null,
    "ret20": null
