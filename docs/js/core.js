@@ -712,6 +712,14 @@ function renderAll(full, force) {
       const p = P[S.route];
       if (full) { p.render(pg); S.lastPageTick = Date.now() }
       else if (p.tick && Date.now() - S.lastPageTick > 2500) { p.tick(pg); S.lastPageTick = Date.now() }
+      // 沒有 tick 的頁也要跟著即時行情重算文字（使用者 2026-12-23：「每個頁面的文字都要即時更新」）：
+      // 預設每 5 秒整頁重繪一次（捲動/打字中照樣跳過，停手後補上）；只讀日K的重頁用 every 放慢，live:false 的頁（iframe）不重繪
+      else if (!p.tick && p.live !== false && Date.now() - S.lastPageTick > (p.every || 5000)) {
+        // 重繪前記下展開中的 <details>，重繪後還原，免得使用者打開的說明被收起來
+        const open = [...pg.querySelectorAll('details')].map(d => d.open);
+        p.render(pg); S.lastPageTick = Date.now();
+        pg.querySelectorAll('details').forEach((d, i) => { if (open[i]) d.open = true });
+      }
     }
   } catch (e) { console.warn('[render]', S.route, e); pipeFail('畫面更新', e) }
   for (const [key, l, t] of keepScroll) {

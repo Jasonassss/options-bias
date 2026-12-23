@@ -452,16 +452,17 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
     el.querySelector('#rf').onsubmit = e => { e.preventDefault(); const np = {}; for (const r of Calc.RULES) for (const [k] of r.params) { const v = +$('r_' + k).value; if (v > 0) np[k] = v } S.params = np; save('txo.params', JSON.stringify(np)); toast('已套用'); rules(el) };
     $('r_reset').onclick = () => { S.params = {}; save('txo.params', '{}'); rules(el) };
   }
-  P.rules = { render: rules };
+  // 即時重算方向徽章；表單有改過還沒套用就不重繪，避免洗掉輸入
+  P.rules = { render: rules, tick: el => { const p = params(), dirty = Calc.RULES.some(r => r.params.some(([k]) => { const x = $('r_' + k); return x && String(x.value) !== String(p[k]) })); if (!dirty) rules(el) } };
   X['page-rules'] = ['規則明細怎麼看', '<ul><li>每條規則都用白話寫出它在判斷什麼。</li><li>數字欄位是參數，例如均線用幾天，可以自己改。</li><li>改完按「套用」，所有用到這些規則的地方都會更新，參數會記在這台裝置。</li></ul>'];
 
   /* ================= ⑤ 我的帳戶 ================= */
   async function account(el) {
-    el.innerHTML = '<p class="empty">載入帳戶中…</p>'; // 先顯示載入，不要停在上一頁畫面
+    if (!el.querySelector('[data-acct]')) el.innerHTML = '<p class="empty">載入帳戶中…</p>'; // 先顯示載入，不要停在上一頁畫面；每30秒重算時不閃回載入中
     await loadAccount(); if (S.route !== 'account') return;
-    const a = S.account; if (!a) { el.innerHTML = '<section class="hero"><h1>我的帳戶</h1><p>尚未連上本機後端，讀不到真實帳戶。電腦後端開好、群益連上後，這頁自動顯示權益數、保證金與未平倉部位（只讀，不下單）。</p></section>'; return }
+    const a = S.account; if (!a) { el.innerHTML = '<section class="hero" data-acct><h1>我的帳戶</h1><p>尚未連上本機後端，讀不到真實帳戶。電腦後端開好、群益連上後，這頁自動顯示權益數、保證金與未平倉部位（只讀，不下單）。</p></section>'; return }
     if (!a.demo && (a.available || a.state)) {  // 群益真實帳戶（只讀）
-      el.innerHTML = `<section class="hero"><h1>我的帳戶（群益只讀）</h1><p>權益數、保證金與未平倉部位，資料只在本機後端與這個瀏覽器顯示，不上傳、不下單。</p></section>
+      el.innerHTML = `<section class="hero" data-acct><h1>我的帳戶（群益只讀）</h1><p>權益數、保證金與未平倉部位，資料只在本機後端與這個瀏覽器顯示，不上傳、不下單。</p></section>
 <section class="sec">${realAccountHTML(a)}</section>
 <p class="muted">每 30 秒由後端自動重新查詢。讀不到時多半是憑證未安裝/未驗證，照上方提示裝好群益 WebCA 憑證後重開後端。</p>`;
       return;
@@ -471,7 +472,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
     const rp = t => (t.close - t.open) * (t.side === '多' ? 1 : -1) * t.qty * t.mult;
     const use = a.margin_used / (a.equity || 1) * 100;
     el.innerHTML = `${a.demo ? '<p class="banner">示範資料：串上券商 API 後，這裡會顯示你真實的帳戶。</p>' : ''}
-<section class="hero"><h1>權益數 ${n(a.equity)} 元，今天 <span class="${cls(a.pnl_today)}">${s(a.pnl_today)} 元</span></h1><p>保證金用了 ${n(use, 0)}%，還有 ${n(a.margin_avail)} 元可以用。</p></section>
+<section class="hero" data-acct><h1>權益數 ${n(a.equity)} 元，今天 <span class="${cls(a.pnl_today)}">${s(a.pnl_today)} 元</span></h1><p>保證金用了 ${n(use, 0)}%，還有 ${n(a.margin_avail)} 元可以用。</p></section>
 <div class="kpis">${kpi('a-eq', '權益數', n(a.equity), '帳戶現在值多少')}${kpi('a-mg', '已用保證金', n(a.margin_used), `佔 ${n(use, 0)}%`)}${kpi('a-mg', '可用保證金', n(a.margin_avail), '還能拿來下單的錢')}${kpi('a-eq', '今日損益', s(a.pnl_today), '含未平倉的漲跌', cls(a.pnl_today))}</div>
 <div class="meter"><i style="width:${Math.min(100, use)}%" class="${use > 70 ? 'hot' : ''}"></i></div><p class="muted">保證金使用率${use > 70 ? '偏高，行情不利時容易被追繳' : '還在安全範圍'}。</p>
 <section class="sec"><h2>未平倉部位</h2><div class="scroll"><table class="dt"><thead><tr><th>商品</th><th>方向</th><th>口數</th><th>均價</th><th>現價</th><th>未實現損益</th></tr></thead><tbody>${pos.map(p => `<tr><td class="tl">${esc(p.name)}</td><td>${esc(p.side)}</td><td>${p.qty}</td><td>${n(p.avg, 1)}</td><td>${n(p.last, 1)}</td><td class="${cls(upnl(p))}">${s(upnl(p))}</td></tr>`).join('')}</tbody></table></div></section>
@@ -480,7 +481,7 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
 <section class="sec"><h2>貸款</h2>${ln.map(l => `<div class="item"><div class="ih"><b>${esc(l.name)}</b><b>${n(l.amount)} 元</b></div><p>年利率 ${n(l.rate, 2)}%・擔保品 ${esc(l.collateral)}</p><p>維持率 <b class="${l.maintenance < 140 ? 'g' : ''}">${n(l.maintenance, 1)}%</b>：${l.maintenance < 130 ? '低於 130%，可能被要求補繳' : '擔保品價值夠，安全'}</p></div>`).join('') || '<p class="muted">沒有貸款</p>'}</section></div>
 <p class="muted">資料來源：${esc(a.source || '')}。</p>`;
   }
-  P.account = { render: account };
+  P.account = { render: account, every: 30000 };
   Object.assign(X, {
     'a-eq': ['權益數', '<p>期貨帳戶現在的總價值＝存進去的錢＋已實現損益＋未平倉部位的漲跌。</p><p>今日損益是今天這些變動的合計。</p>'],
     'a-mg': ['保證金', '<p>下期貨、賣選擇權要先押在帳戶裡的錢。</p><ul><li>已用保證金：目前部位押住的金額。</li><li>可用保證金：還能拿來開新部位的錢。</li><li>如果虧損讓權益數掉到「維持保證金」以下，券商會要求補錢（追繳）。</li></ul>'],

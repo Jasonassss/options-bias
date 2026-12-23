@@ -694,6 +694,6 @@ ${judgeSection(bars, records)}
     if (window.TrendCont) TrendCont.mount(el);  // 中繼訊號預警（data/trendcont.json）
     if (window.BChip) BChip.mount(el);  // 外資多空比風險預警圖（data/bchip.json）
   }
-  P.accuracy = { render };
+  P.accuracy = { render, every: 600000 }; // 日K與每日回測資料，10分鐘重算一次
   X['page-accuracy'] = ['準確度頁怎麼看', '<ul><li><b>不行清單置頂</b>：紅色區是實測無預測力的指標，不要拿來判方向。</li><li><b>實測數字</b>：1/5/20日勝率與平均報酬，要跟頁首基準比，贏基準才算有用。</li><li><b>判斷驗證區</b>：三週期/燈號/溫度每日判斷紀錄與命中率，錯在哪看逐日表。</li><li>每日08:35排程更新分級；能重算的條目開頁即時重算。</li></ul>'];
 })();
