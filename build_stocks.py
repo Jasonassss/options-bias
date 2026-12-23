@@ -17,6 +17,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import time
 
 UA = {"User-Agent": "Mozilla/5.0"}
@@ -86,6 +87,53 @@ def fetch_listed():
                     "ind": ind[code], "close": close, "chg": chg,
                     "pct": round(chg / prev * 100, 2) if prev else 0,
                     "vol": int(vol), "val": int(val or 0)})
+    # openapi STOCK_DAY_ALL 常到隔天早上才換日（上櫃當晚就有），造成上市/上櫃日不一致、熱力圖卡前一日。
+    # 落後台北今日時改抓證交所官網同一份「每日收盤行情」MI_INDEX（約14:30公布），同欄位口徑。
+    today = dt.datetime.now(TW).date().isoformat()
+    if date and date < today:
+        alt, alt_date = fetch_listed_mi_index(today, ind)
+        if alt:
+            return alt, alt_date
+    return out, date
+
+
+def parse_mi_index(js, ind):
+    """證交所 rwd MI_INDEX（type=ALLBUT0999）→ 與 STOCK_DAY_ALL 相同的列格式。"""
+    if not isinstance(js, dict) or js.get("stat") != "OK":
+        return [], None
+    d = str(js.get("date", ""))
+    date = f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 and d.isdigit() else None
+    out = []
+    for t in js.get("tables") or []:
+        f = t.get("fields") or []
+        if "證券代號" not in f or "收盤價" not in f:
+            continue
+        ix = {k: f.index(k) for k in f}
+        for row in t.get("data") or []:
+            code = str(row[ix["證券代號"]]).strip()
+            if code not in ind:
+                continue
+            close = num(row[ix["收盤價"]])
+            diff = num(row[ix["漲跌價差"]])
+            sign = re.sub(r"<[^>]*>", "", str(row[ix["漲跌(+/-)"]])).strip()
+            vol, val = num(row[ix["成交股數"]]), num(row[ix["成交金額"]])
+            if not close or diff is None or not vol or sign not in ("+", "-", ""):
+                continue
+            chg = -diff if sign == "-" else diff
+            prev = close - chg
+            out.append({"code": code, "name": str(row[ix["證券名稱"]]).strip(), "mkt": "上市",
+                        "ind": ind[code], "close": close, "chg": chg,
+                        "pct": round(chg / prev * 100, 2) if prev else 0,
+                        "vol": int(vol), "val": int(val or 0)})
+    return out, (date if out else None)
+
+
+def fetch_listed_mi_index(day_iso, ind):
+    js = get_json("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date="
+                  f"{day_iso.replace('-', '')}&type=ALLBUT0999&response=json")
+    out, date = parse_mi_index(js, ind)
+    if out:
+        print(f"  上市改用證交所 MI_INDEX {date}：{len(out)} 檔")
     return out, date
 
 
