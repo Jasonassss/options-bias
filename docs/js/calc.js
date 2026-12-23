@@ -38,11 +38,19 @@ window.Calc = (() => {
   }
 
   // 距到期（年）。台指選擇權到期日 13:30 收盤
+  // yearsTo 有 0.5 天下限，只給 IV/Gamma 定價用（到期當天 T 太小會讓 IV 爆掉）；
+  // 倒數顯示一律用 daysTo 真實值，不可拿 yearsTo*365（2026-12-23 結算日早上誤顯示 12 小時）。
   function yearsTo(expiryISO, now = new Date()) {
     if (!expiryISO) return 4 / 365;
     const [y, m, d] = expiryISO.split('-').map(Number);
-    const end = new Date(y, m - 1, d, 13, 30);
+    const end = new Date(Date.UTC(y, m - 1, d, 5, 30)); // 台北 13:30 結算（UTC+8），不依裝置時區
     return Math.max(0.5 / 365, (end - now) / 864e5 / 365);
+  }
+  function daysTo(expiryISO, now = new Date()) {
+    if (!expiryISO) return 4;
+    const [y, m, d] = expiryISO.split('-').map(Number);
+    const end = new Date(Date.UTC(y, m - 1, d, 5, 30)); // 台北 13:30 結算（UTC+8），不依裝置時區
+    return Math.max(0, (end - now) / 864e5);
   }
 
   const mid = o => o.px ?? (o.bid != null && o.ask != null ? (o.bid + o.ask) / 2 : null);
@@ -53,11 +61,32 @@ window.Calc = (() => {
     const rows = chain.rows.map(r => {
       const cp = r.k >= F ? 'C' : 'P', o = cp === 'C' ? r.c : r.p;   // 用價外那一邊算 IV 比較準
       const v = iv(F, r.k, T, mid(o), cp);
-      return { k: r.k, iv: v, coi: r.c.oi || 0, poi: r.p.oi || 0 };
+      return { k: r.k, iv: v, ivSide: cp, coi: r.c.oi || 0, poi: r.p.oi || 0 };
     });
     // 沒算出 IV 的用鄰近值補
     const ok = rows.filter(r => r.iv);
     for (const r of rows) if (!r.iv && ok.length) r.iv = ok.reduce((a, b) => Math.abs(b.k - r.k) < Math.abs(a.k - r.k) ? b : a).iv;
+    // IV 異常標記（2026-12-23）：實測斷層在價平兩側——賣權側 IV ~77%、買權側 ~35%
+    // （結算日 T 小＋報價舊），整側都低不是單點異常，不可整片標掉。
+    // 只有「孤立尖峰」（左右鄰居彼此接近、只有自己差 >15 個百分點且 >1.5 倍）才標 ivCliff，
+    // Gamma 改用鄰近中位數估；兩側落差由 atmGap 揭露，Gamma 各用該側 IV。
+    const ascIv = rows.slice().sort((a, b) => a.k - b.k);
+    const med2 = xs => xs.length ? xs.slice().sort((a, b) => a - b)[Math.floor(xs.length / 2)] : null;
+    ascIv.forEach((r, i) => {
+      if (!r.iv) return;
+      const L = med2([ascIv[i - 2], ascIv[i - 1]].filter(x => x && x.iv).map(x => x.iv));
+      const R = med2([ascIv[i + 1], ascIv[i + 2]].filter(x => x && x.iv).map(x => x.iv));
+      if (L == null || R == null || Math.abs(L - R) > 0.10) return;
+      const med = (L + R) / 2;
+      if (Math.abs(r.iv - med) > 0.15 && (r.iv > med * 1.5 || r.iv < med / 1.5)) {
+        r.ivRaw = r.iv; r.ivCliff = true; r.ivNeighbor = med; r.iv = med;
+      }
+    });
+    const putSide = ascIv.filter(r => r.k < F && r.iv).slice(-1)[0];
+    const callSide = ascIv.filter(r => r.k >= F && r.iv)[0];
+    const atmGap = (putSide && callSide)
+      ? { putK: putSide.k, putIv: putSide.iv, callK: callSide.k, callIv: callSide.iv,
+          gap: Math.abs(putSide.iv - callSide.iv) } : null;
     for (const r of rows) {
       r.g = r.iv ? gamma(F, r.k, T, r.iv) : 0;
       const unit = r.g * M * F * F * 0.01;          // 指數動 1% 時，這一口的 Delta 變化換算成元
@@ -70,7 +99,7 @@ window.Calc = (() => {
     const asc = rows.slice().sort((a, b) => a.k - b.k);
     let cum = 0, flip = null;
     for (const r of asc) { const before = cum; cum += r.net; if (flip == null && before !== 0 && Math.sign(cum) !== Math.sign(before)) flip = r.k; }
-    return { F, T, rows, flip, total: rows.reduce((s, r) => s + r.net, 0) };
+    return { F, T, rows, flip, atmGap, total: rows.reduce((s, r) => s + r.net, 0) };
   }
 
   // 最大痛點：結算在哪個價位時，買方拿回的錢最少（賣方最賺）
@@ -159,5 +188,5 @@ window.Calc = (() => {
     return { trades, n: trades.length, win: trades.length ? wins / trades.length * 100 : 0, total, avg: trades.length ? total / trades.length : 0, dd, money: total * mult, curve, now: pos[pos.length - 1] };
   }
 
-  return { ncdf, price, gamma, delta, iv, yearsTo, mid, gammaTable, maxPain, oiSummary, sma, vwap, RULES, backtest };
+  return { ncdf, price, gamma, delta, iv, yearsTo, daysTo, mid, gammaTable, maxPain, oiSummary, sma, vwap, RULES, backtest };
 })();

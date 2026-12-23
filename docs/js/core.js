@@ -19,12 +19,12 @@ const relayOk = () => { pipeOk('中繼資料'); pipeOk('後端chain'); pipeOk('�
 const directOk = () => { pipeOk('中繼資料'); pipeOk('後端chain'); }; // 手機直連後端成功時，中繼過舊是已知狀態（同步已停），不可還跳「管線：中繼資料失敗」（2026-12-22 17:23實測）
 
 /* ---------- 格式 ---------- */
-const n = (v, d = 0) => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true });
+const n = (v, d = 0) => { if (v == null || isNaN(v)) return '–'; const r = Number(Number(v).toFixed(d)); return (Object.is(r, -0) ? 0 : r).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: true }); }; // -0.001 四捨五入後不可顯示 -0
 const s = (v, d = 0) => v == null || isNaN(v) ? '–' : (v > 0 ? '+' : '') + n(v, d);
 const cls = v => v == null ? '' : v > 0 ? 'r' : v < 0 ? 'g' : '';
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (v, m) => v == null ? '–' : Math.round(v * (m ?? S.chain?.multiplier ?? 50)).toLocaleString('en-US');
-const wan = v => v == null ? '–' : Math.abs(v) >= 1e8 ? (v / 1e8).toFixed(2) + ' 億' : Math.abs(v) >= 1e4 ? (v / 1e4).toFixed(1) + ' 萬' : n(v);
+const wan = v => { if (v == null) return '–'; const z = x => Object.is(Number(x), -0) ? '0' : x; return Math.abs(v) >= 1e8 ? z((v / 1e8).toFixed(2)) + ' 億' : Math.abs(v) >= 1e4 ? z((v / 1e4).toFixed(1)) + ' 萬' : n(v); };
 const tickOf = p => p < 10 ? 0.1 : p < 50 ? 0.5 : p < 500 ? 1 : p < 1000 ? 5 : 10;
 const roundT = p => { const t = tickOf(p); return +(Math.round(p / t) * t).toFixed(1) };
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

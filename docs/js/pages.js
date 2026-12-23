@@ -6,7 +6,7 @@
   const U = () => S.chain.underlying.price;
   const params = () => { const p = {}; for (const r of Calc.RULES) for (const [k, , d] of r.params) p[k] = +(S.params[k] ?? d); return p };
   const dirTxt = v => v > 0 ? '<span class="bd up">偏多</span>' : v < 0 ? '<span class="bd dn">偏空</span>' : '<span class="bd">觀望</span>';
-  const daysLeft = () => Calc.yearsTo(S.chain.expiry_date) * 365;
+  const daysLeft = () => Calc.daysTo(S.chain.expiry_date); // 真實倒數，不用 yearsTo 的 0.5 天下限
   const kpi = (x, label, val, sub, c = '') => `<button class="kpi" data-x="${x}"><span>${label}</span><b class="${c}">${val}</b><small>${sub}</small></button>`;
 
   /* ================= ① 總覽 ================= */
@@ -43,7 +43,7 @@
     const sessLbl = quoteSession(c); // 盤後檔標「日期 日盤收盤」，不用現在時間硬標夜盤
     const dayLbl = S.mode === 'live' || S.mode === 'relay' ? (sessLbl.includes('夜盤') ? '夜盤' : '今天') : !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/'); // 中繼/即時漲跌是夜盤對昨結算，data_date是盤後基準日不可拿來標日期
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
-    const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}`}`;
+    const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}（對昨結算）`}`; // ②詳情漲跌對昨收盤，兩口徑差昨結算-昨收，須標明
     const sigDir = x => x.na ? '無資料' : x.v > 0 ? '偏多' : x.v < 0 ? '偏空' : '觀望';
     const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x)}`).join('；');
     // 最後統整一句白話總結（使用者要求）：講整體偏哪邊、誰在反方、現在該怎麼看
@@ -284,29 +284,30 @@ ${[['外資', 'foreign'], ['投信', 'trust'], ['自營商', 'dealer']].map(([t,
   function gammaPage(el) {
     const c = S.chain, g = Calc.gammaTable(c), u = U(), rows = g.rows.slice().sort((a, b) => b.k - a.k);
     const top = rows.reduce((a, b) => b.tot > a.tot ? b : a, rows[0]), atm = rows.find(r => r.k === c.atm);
+    const topNet = rows.reduce((a, b) => Math.abs(b.net) > Math.abs(a.net) ? b : a, rows[0]); // 白話要跟明細表最大淨Gamma一致，不可用總曝險冒充
     const above = g.flip != null && u > g.flip;
     const head = g.flip != null ? `Gamma 翻轉點約 ${n(g.flip)}，指數在它${above ? '上方，波動傾向收斂' : '下方，波動傾向放大'}` : `淨 Gamma ${g.total >= 0 ? '為正，波動傾向收斂' : '為負，波動傾向放大'}`;
     const mxv = Math.max(...rows.map(r => Math.abs(r.net)), 1);
-    el.innerHTML = `<section class="hero"><h1>${head}</h1><p>Gamma 最集中在 ${n(top.k)}，指數靠近這裡時，避險買賣會最頻繁。</p></section>
+    el.innerHTML = `<section class="hero"><h1>${head}</h1><p>明細表裡淨 Gamma 最大在 ${n(topNet.k)}（${wan(topNet.net)} 元）；買＋賣總曝險最大在 ${n(top.k)}。指數靠近淨 Gamma 最大處時，避險買賣會最頻繁。</p></section>
 <div class="kpis">
 ${kpi('g-net', '總淨 Gamma', wan(g.total) + ' 元', '指數每動 1% 的避險金額', cls(g.total))}
 ${kpi('g-flip', '翻轉點', g.flip != null ? n(g.flip) : '–', g.flip != null ? `指數離它 ${s(u - g.flip)} 點` : '這段範圍內沒有翻轉')}
-${kpi('g-iv', '價平隱含波動率', atm?.iv ? n(atm.iv * 100, 1) + '%' : '–', '市場預期的波動大小')}
-${kpi('g-t', '距到期', n(g.T * 365, 1) + ' 天', '越近 Gamma 越集中在價平')}
+${kpi('g-iv', '價平隱含波動率', atm?.iv ? n(atm.iv * 100, 1) + '%' : '–', g.atmGap && g.atmGap.gap > 0.15 ? `⚠兩側斷層：賣權側 ${n(g.atmGap.putK)} 為 ${n(g.atmGap.putIv * 100, 1)}%、買權側 ${n(g.atmGap.callK)} 為 ${n(g.atmGap.callIv * 100, 1)}%（結算日/舊報價），勿只看單一值，Gamma 各用該側 IV 估` : atm?.ivCliff ? `⚠原始反推 ${n(atm.ivRaw * 100, 1)}% 為孤立尖峰，已用鄰近 ${n(atm.ivNeighbor * 100, 1)}% 估` : '市場預期的波動大小')}
+${kpi('g-t', '距到期', Calc.daysTo(c.expiry_date) < 1 ? n(Calc.daysTo(c.expiry_date) * 24, 1) + ' 小時' : n(Calc.daysTo(c.expiry_date), 1) + ' 天', '越近 Gamma 越集中在價平')}
 </div>
 <div class="cols"><section class="sec"><h2>各履約價淨 Gamma</h2>
 <div class="gb">${rows.map(r => `<div class="gr${r.k === c.atm ? ' atm' : ''}${g.flip === r.k ? ' flip' : ''}"><span class="gk">${n(r.k)}</span><span class="gl">${r.net < 0 ? `<i class="neg" style="width:${-r.net / mxv * 100}%"></i>` : ''}</span><span class="gr2">${r.net > 0 ? `<i class="pos" style="width:${r.net / mxv * 100}%"></i>` : ''}</span><b class="${cls(r.net)}">${wan(r.net)}</b></div>`).join('')}</div>
 <p class="muted">紅＝正 Gamma（往右），綠＝負 Gamma（往左）。黃框是價平，藍線是翻轉點。</p></section>
 <section class="sec"><h2>隱含波動率曲線</h2><div class="chart" id="ivc"></div><p>中間低、兩邊高的「微笑」形狀很常見；${(() => { const lo = rows.filter(r => r.k < u && r.iv), hi = rows.filter(r => r.k > u && r.iv); const a = lo.length ? lo.reduce((s, r) => s + r.iv, 0) / lo.length : 0, b = hi.length ? hi.reduce((s, r) => s + r.iv, 0) / hi.length : 0; return a > b ? '下方（賣權那側）比較貴，代表大家比較願意花錢防跌。' : '上方（買權那側）比較貴，代表大家比較願意花錢追漲。' })()}</p></section></div>
 <section class="sec"><h2>明細</h2><div class="scroll"><table class="dt"><thead><tr><th>履約價</th><th>隱含波動率</th><th>每口 Gamma</th><th>買權曝險</th><th>賣權曝險</th><th>淨 Gamma</th></tr></thead><tbody>
-${rows.map(r => `<tr${r.k === c.atm ? ' class="atm"' : ''}><td>${n(r.k)}</td><td>${r.iv ? n(r.iv * 100, 1) + '%' : '–'}</td><td>${r.g ? r.g.toFixed(6) : '–'}</td><td>${wan(r.callG)}</td><td>${wan(-r.putG)}</td><td class="${cls(r.net)}">${wan(r.net)}</td></tr>`).join('')}
+${rows.map(r => `<tr${r.k === c.atm ? ' class="atm"' : ''}><td>${n(r.k)}</td><td>${r.iv ? n(r.iv * 100, 1) + '%（' + (r.ivSide === 'C' ? '買權側' : '賣權側') + '）' + (r.ivCliff ? ` <span class="warn">⚠孤立尖峰（原始 ${n(r.ivRaw * 100, 1)}%，已用鄰近估）</span>` : '') : '–'}</td><td>${r.g ? r.g.toFixed(6) : '–'}</td><td>${wan(r.callG)}</td><td>${wan(-r.putG)}</td><td class="${cls(r.net)}">${wan(r.net)}</td></tr>`).join('')}
 </tbody></table></div></section>
 <p class="muted">用 Black-76 模型從每個履約價的權利金反推隱含波動率，再算 Gamma。淨 Gamma 用常見假設：造市與賣方「買權部位為正、賣權部位為負」。實際的持倉方向沒有公開資料，這只是推估。未平倉${c.oi_date ? '為期交所 ' + c.oi_date + ' 資料' : '為示範資料'}。</p>`;
     // IV 曲線
-    const box = $('ivc'), W = Chart.W(box), H = 200, pts = rows.filter(r => r.iv).sort((a, b) => a.k - b.k);
+    const box = $('ivc'), W = Chart.W(box), H = 200, pts = rows.filter(r => r.iv && !r.ivCliff).sort((a, b) => a.k - b.k); // 斷層點不連線，避免假尖峰
     if (pts.length > 1) {
       const xs = Chart.scale(pts[0].k, pts[pts.length - 1].k, 10, W - 10), lo = Math.min(...pts.map(p => p.iv)), hi = Math.max(...pts.map(p => p.iv)), ys = Chart.scale(lo * .95, hi * 1.05, H - 20, 10);
-      box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="隱含波動率曲線"><line x1="${xs(u)}" x2="${xs(u)}" y1="0" y2="${H - 16}" stroke="#f5c518" stroke-dasharray="4 3"/><text x="${xs(u) + 4}" y="12" class="ax" fill="#f5c518">指數 ${n(u)}</text><polyline points="${pts.map(p => xs(p.k).toFixed(1) + ',' + ys(p.iv).toFixed(1)).join(' ')}" fill="none" stroke="#6c9cff" stroke-width="2"/>${pts.map(p => `<circle cx="${xs(p.k)}" cy="${ys(p.iv)}" r="2.5" fill="#6c9cff"/>`).join('')}<text x="10" y="${H - 2}" class="ax">${n(pts[0].k)}</text><text x="${W - 10}" y="${H - 2}" class="ax" text-anchor="end">${n(pts[pts.length - 1].k)}</text><text x="${W - 10}" y="${ys(hi) - 4}" class="ax" text-anchor="end">${n(hi * 100, 0)}%</text><text x="${W - 10}" y="${ys(lo) + 12}" class="ax" text-anchor="end">${n(lo * 100, 0)}%</text></svg>`;
+      box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="隱含波動率曲線"><line x1="${xs(u)}" x2="${xs(u)}" y1="0" y2="${H - 16}" stroke="#f5c518" stroke-dasharray="4 3"/><text x="${xs(u) + 4}" y="12" class="ax" fill="#f5c518">指數 ${n(u)}</text>${(g.atmGap && g.atmGap.gap > 0.15 ? [pts.filter(p => p.k < u), pts.filter(p => p.k >= u)] : [pts]).map(seg => seg.length > 1 ? `<polyline points="${seg.map(p => xs(p.k).toFixed(1) + ',' + ys(p.iv).toFixed(1)).join(' ')}" fill="none" stroke="#6c9cff" stroke-width="2"/>` : '').join('')}${pts.map(p => `<circle cx="${xs(p.k)}" cy="${ys(p.iv)}" r="2.5" fill="#6c9cff"/>`).join('')}<text x="10" y="${H - 2}" class="ax">${n(pts[0].k)}</text><text x="${W - 10}" y="${H - 2}" class="ax" text-anchor="end">${n(pts[pts.length - 1].k)}</text><text x="${W - 10}" y="${ys(hi) - 4}" class="ax" text-anchor="end">${n(hi * 100, 0)}%</text><text x="${W - 10}" y="${ys(lo) + 12}" class="ax" text-anchor="end">${n(lo * 100, 0)}%</text></svg>`;
     }
   }
   P.gamma = { render: gammaPage, tick: gammaPage };

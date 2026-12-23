@@ -364,13 +364,13 @@ const Stocks = (() => {
       ? `即時更新中（證交所MIS，族群前段 ${n(D.sample_n)} 檔樣本，每20秒刷新，最後更新 ${liveAt ? liveAt.slice(11, 19) : ''}；家數/金額為樣本非全市場）。`
       : D.live
         ? `⚠即時中斷（最後更新 ${liveAt ? liveAt.slice(11, 19) : '未知'}，目前顯示最後一次即時快照、非即時；後端恢復後自動更新）。`
-        : `盤後資料（資料日 ${esc(D.date)}，非即時；後端連上後自動切即時熱力圖）。`;
+        : `盤後資料（熱力圖資料日 ${esc(D.date)}${D.watch_date && D.watch_date > D.date ? `、自選已更新至 ${esc(D.watch_date)}` : ''}，非即時${D.pending ? `；上市 ${esc(D.pending.listed || '')}/上櫃 ${esc(D.pending.otc || '')} 資料日不一致，熱力圖等兩邊到齊才更新、不拿舊資料標新日期` : ''}；後端連上後自動切即時熱力圖）。`;
     el.innerHTML = `<section class="hero"><h1>個股：${fresh ? '即時' : D.live ? '即時中斷（最後快照）' : esc(D.date)} 漲什麼族群？</h1>
 <p>${D.live ? '樣本' : '全市場'} <b class="num">${n(b.n)}</b> 檔普通股（上市＋上櫃），上漲 <b class="r">${n(b.up)}</b> 家、下跌 <b class="g">${n(b.dn)}</b> 家、平盤 ${n(b.flat)} 家；漲停附近 <b class="r">${n(b.lu)}</b> 家、跌停附近 <b class="g">${n(b.ld)}</b> 家；總成交金額 <b class="num">${yi(b.val)}</b>。${liveNote}</p></section>
 ${selfWatchCard()}
 ${tripleCard()}
 
-<section class="sec"><h2>族群熱力圖 <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
+<section class="sec"><h2>族群熱力圖（資料日 ${esc(D.date)}${D.watch_date && D.watch_date > D.date ? `・自選 ${esc(D.watch_date)}` : ''}) <small class="muted">方塊大小＝成交金額，顏色＝族群漲跌幅（金額加權），點方塊看個股</small></h2>
 <div class="heat" role="list" aria-label="族群熱力圖">${boxes.map(x => {
       const s2 = x.item.s, area = x.w * x.h;
       // 字級依方塊寬高縮放（cqw＝熱力圖寬的百分比），小方塊縮字但名稱＋漲跌幅永遠顯示

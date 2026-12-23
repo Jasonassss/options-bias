@@ -269,6 +269,9 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  櫃買 Yahoo 歷史失敗：{ex}")
     # 加權：證交所官方當月覆寫 Yahoo（Yahoo 常慢一天），確保每日最新收盤
+    # 2026-12-23 根因：凌晨跑管線時 MI_5MINS_HIST 還沒更新到前一交易日、Yahoo 收盤 null，
+    # 清單停在 12/21。補兩層備援：FMTQIK 市場成交資訊（收盤）＋同目錄 market.json 的 taiex 收盤，
+    # 補的根標 closeOnly（開高低以收盤暫代、note 明講），官方 OHLC 到齊後自動覆蓋。
     try:
         tw = twse_month()
         if tw and items.get("taiex", {}).get("bars") is not None:
@@ -278,6 +281,44 @@ def main():
             items["taiex"] = item("taiex", "加權指數", "Yahoo ^TWII＋證交所 OpenAPI 當月官方", bars)
     except Exception as ex:  # noqa: BLE001
         print(f"  加權證交所覆寫失敗，沿用 Yahoo：{ex}")
+    try:
+        bars = items.get("taiex", {}).get("bars") or []
+        last_d = bars[-1]["d"] if bars else ""
+        close_bars = []
+        try:
+            import requests
+            yyyymm = now.strftime("%Y%m")
+            r = requests.get("https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK",
+                             params={"date": yyyymm + "01", "response": "json"},
+                             headers=UA, timeout=30)
+            for row in r.json().get("data", []):
+                roc = str(row[0]).split("/")
+                if len(roc) != 3:
+                    continue
+                d = f"{int(roc[0]) + 1911}-{int(roc[1]):02d}-{int(roc[2]):02d}"
+                c = num(row[4])
+                if c and d > last_d:
+                    close_bars.append({"d": d, "o": c, "h": c, "l": c, "c": c, "v": 0, "closeOnly": True})
+        except Exception as ex:  # noqa: BLE001
+            print(f"  加權 FMTQIK 備援失敗：{ex}")
+        if not close_bars:
+            mk_fn = os.path.join(a.out, "market.json")
+            if os.path.exists(mk_fn):
+                mk = json.load(open(mk_fn, encoding="utf-8"))
+                for x in mk.get("taiex", []):
+                    if x.get("d", "") > last_d and x.get("v"):
+                        close_bars.append({"d": x["d"], "o": x["v"], "h": x["v"], "l": x["v"],
+                                           "c": x["v"], "v": 0, "closeOnly": True})
+        if close_bars and bars:
+            merged = {b["d"]: b for b in bars}
+            for b in close_bars:
+                merged[b["d"]] = b
+            bars = [merged[d] for d in sorted(merged)][-KEEP:]
+            items["taiex"] = item("taiex", "加權指數", "Yahoo ^TWII＋證交所 OpenAPI 當月官方",
+                                  bars, note=f"最新收盤 {close_bars[-1]['d']} 先補齊（官方 OHLC 待更新，該根開高低以收盤暫代）")
+            print(f"  加權收盤備援補齊至 {close_bars[-1]['d']}")
+    except Exception as ex:  # noqa: BLE001
+        print(f"  加權收盤備援失敗：{ex}")
 
     try:
         bars = merge(hist, "tpex", tpex_month())
