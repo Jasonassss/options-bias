@@ -306,6 +306,9 @@ class Backend:
             self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
         else:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
+            if self.cfg.get("mis_options", True):  # 群益第 1 頁以外的履約價用期交所公開報價補（約 5 秒延遲）
+                from mis_options import MisOptionFiller
+                MisOptionFiller(self.store, self.eod_chain, self.live_codes).start()
         self._start_chip_alert_thread()
         self._start_wall_push_thread()
         self._start_diag_dump_thread()

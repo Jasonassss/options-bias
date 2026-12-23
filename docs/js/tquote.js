@@ -32,6 +32,7 @@
     if (S.src !== 'live' || !o || o.live == null) return { cls: '', tag: '', tip: '' };
     if (o.live === false) return { cls: ' nolive', tag: '<small class="lt">非即時（盤後值）</small>', tip: '這檔沒收到群益即時報價，顯示的是盤後資料，不是現在的價格' };
     const age = o.t && c.updated ? (Date.parse(c.updated) - Date.parse(o.t)) / 1000 : 0;
+    if (o.src === 'mis' && age <= 60) return { cls: '', tag: '<small class="lt">期交所≈5秒</small>', tip: `群益這檔收不到即時報價，改用期交所公開報價補（約 5 秒延遲）${o.tt ? '，最後成交 ' + o.tt : ''}` };
     if (age > 300) return { cls: ' nolive', tag: `<small class="lt">停 ${esc(String(o.t).slice(11, 16))}</small>`, tip: `這檔報價 ${String(o.t).slice(11, 16)} 後沒再更新（可能很久沒人掛單，或報價中斷）` };
     return { cls: '', tag: '', tip: '' };
   }
@@ -42,7 +43,7 @@
     const mid = o.bid != null && o.ask != null ? (o.bid + o.ask) / 2 : null;
     const out = mid != null && (o.px < o.bid || o.px > o.ask), low = intr != null && intr > 0 && o.px < intr - 1;
     if (!out && !low) return '';
-    const why = [out ? '最後成交在目前買賣價外（成交時間較早）' : '', low ? `低於內含價值 ${n(intr)}（以加權 ${n(spot)} 算）` : ''].filter(Boolean).join('；');
+    const why = [out ? `最後成交在目前買賣價外（${o.tt ? '成交於 ' + o.tt : '成交時間較早'}）` : '', low ? `低於內含價值 ${n(intr)}（以加權 ${n(spot)} 算）` : ''].filter(Boolean).join('；');
     return `<small class="lt w" title="${why}">${mid != null ? '參考中價 ' + n(mid, 1) : '低於內含 ' + n(intr)}</small>`;
   }
   const trendCell = (o, up, dim) => S.src === 'eod' ? '<span class="muted" title="盤後資料沒有本盤走勢，不畫隨機假線">–</span>' : spark(o.trend, up, dim);
