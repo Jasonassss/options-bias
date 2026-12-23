@@ -446,6 +446,24 @@ def trend_alert(j=None):
     return "\n".join(L)
 
 
+def combo_alert(j=None):
+    """籌碼×價格組合預警（⑦準確度頁「組合測試」）：只推 backtests/combo_chip.py 分級「有效」（建模/驗證分段＋BH 校正＋
+    全期≥20段＋≥2年一致）且今天亮的組合；觀察中不推。"""
+    j = j if j is not None else js(RAW + "docs/data/combo_chip.json")
+    if not j or j.get("updated") != TODAY:
+        return ""
+    L = []
+    for r in j.get("rows", []):
+        if r.get("grade") != "good" or not r.get("on"):
+            continue
+        f = r.get("full") or {}
+        what = ("10 天內再創20日新" + ("高" if r["side"] > 0 else "低")) if r["use"] == "cont" else \
+            ("10 天內反彈≥3%" if r["side"] > 0 else "10 天內回檔≥3%")
+        L.append(f"⚠️ 組合預警（{r['kind']}）：「{r['name']}」同時成立。過去{what} {f.get('hit', 0):.0f}%"
+                 f"（同樣位置沒亮 {f.get('hit_o', 0):.0f}%），{f.get('ep')} 段樣本。")
+    return "\n".join(L)
+
+
 def evening():
     if holiday():
         raise NoPush("今天休市")
@@ -459,6 +477,10 @@ def evening():
     try:
         al.append(trend_alert())
     except Exception:  # noqa: BLE001 中繼預警抓不到不影響盤後總整理
+        pass
+    try:
+        al.append(combo_alert())
+    except Exception:  # noqa: BLE001 組合預警抓不到不影響盤後總整理
         pass
     try:
         al.append(us_alert())
