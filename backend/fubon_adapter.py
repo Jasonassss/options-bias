@@ -197,6 +197,46 @@ def bars_from_candles(resp):
     return out
 
 
+# ---------------- 選擇權專用 store 外層 ----------------
+class FubonOptionsStore:
+    """mode=fubon：富邦只負責選擇權，其他（期貨、指數、個股、海外、帳戶、歷史K）全部群益。
+
+    - put：只放行選擇權代碼（照常算報價時間、餵 OP 籌碼流）
+    - set_status：寫到 status["fubon_options"]，不蓋群益的 state/detail/diag；
+      訂閱成功時把 status["option_provider"] 標成富邦，T 字報價來源列會寫「群益＋富邦（選擇權）」
+    - set_kline／consume_kline_refresh：不用（分K、日K都是群益的）
+    """
+
+    def __init__(self, store):
+        self._s = store
+
+    def __getattr__(self, name):
+        return getattr(self._s, name)
+
+    @property
+    def status(self):
+        return self._s.status
+
+    def put(self, code, q, primary=True):
+        if OPT_RE.match(str(code)):
+            return self._s.put(code, q, primary)
+        return None
+
+    def set_status(self, **kw):
+        cur = dict(self._s.status.get("fubon_options") or {})
+        cur.update(kw)
+        cur["role"] = "選擇權報價"
+        cur["at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        live = cur.get("state") in ("subscribed", "connected")
+        self._s.set_status(fubon_options=cur, option_provider=PROVIDER if live else None)
+
+    def set_kline(self, *a, **k):
+        return None
+
+    def consume_kline_refresh(self, *a, **k):
+        return False
+
+
 # ---------------- 轉接層 ----------------
 class FubonAdapter:
     """富邦 Neo SDK 真連線。sdk_loader 可注入假 SDK 做離線測試。"""
@@ -205,8 +245,9 @@ class FubonAdapter:
     CODES_EVERY = 60         # 每 60 秒依最新價平重排訂閱
     KLINE_EVERY = 600        # 分K每 10 分鐘重抓（或前端按需）
 
-    def __init__(self, store, cfg, codes, fallback=None, sdk_loader=None, clock=None):
+    def __init__(self, store, cfg, codes, fallback=None, sdk_loader=None, clock=None, options_only=False):
         self.store, self.cfg = store, cfg
+        self.options_only = options_only   # 只訂選擇權：不連現貨 websocket、不抓分K
         self.codes_fn = codes if callable(codes) else (lambda c=list(codes): c)
         self.fallback = fallback
         self.sdk_loader = sdk_loader or self._load_sdk
@@ -324,12 +365,15 @@ class FubonAdapter:
                 self._close()
                 self._stop.wait(min(60, 5 * n))
 
+    def _kinds(self):
+        return ("futopt",) if self.options_only else ("futopt", "stock")
+
     def _ws(self, kind):
         return getattr(self.sdk.marketdata.websocket_client, kind)
 
     def _connect(self):
         self.subs.clear()
-        for kind in ("futopt", "stock"):
+        for kind in self._kinds():
             ws = self._ws(kind)
             if kind not in self._handlers:       # 事件只註冊一次，重連不重複
                 ws.on("message", lambda raw, k=kind: self._on_message(k, raw))
@@ -342,7 +386,7 @@ class FubonAdapter:
         self._resubscribe()
 
     def _close(self):
-        for kind in ("futopt", "stock"):
+        for kind in self._kinds():
             try:
                 self._ws(kind).disconnect()
             except Exception:  # noqa: BLE001
@@ -373,6 +417,8 @@ class FubonAdapter:
                 last_codes = time.time()
                 self._resubscribe()
             self._fill_refs(limit=8)
+            if self.options_only:
+                continue
             if self.store.consume_kline_refresh() or time.time() - last_kline > self.KLINE_EVERY:
                 last_kline = time.time()
                 self._klines()
@@ -415,6 +461,8 @@ class FubonAdapter:
         codes = list(self.codes_fn())
         items, mapping, unsupported = [], {}, []
         for c in codes:
+            if self.options_only and not OPT_RE.match(c):
+                continue                      # 期貨／指數／個股由群益負責
             r = self._resolve(c, now)
             if not r:
                 unsupported.append(c)
