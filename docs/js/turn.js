@@ -39,6 +39,7 @@ const Turn = (() => {
     return `<div class="sig"><div><b>${esc(a.title)}</b><span class="bd ${kc}">${kname}</span></div>
 <p>${esc(a.plain)}</p>
 ${a.detail ? `<p class="muted">${esc(a.date)}：${esc(a.detail)}${a.strong ? '（Call 同時增加，訊號較強）' : ''}</p>` : `<p class="muted">${esc(a.date)}</p>`}
+${a.regime_note ? `<p class="warn">⚠️ ${esc(a.regime_note)}</p>` : ''}
 <p class="muted">看多久：${esc(a.horizon)}・${esc(GRADE[a.grade] || '')}</p></div>`;
   };
 
