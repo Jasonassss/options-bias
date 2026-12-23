@@ -34,7 +34,7 @@
     el.style.cssText = 'max-width:1240px;margin:8px auto';
     el.innerHTML = `<h2>價差單試算</h2>
 <div class="form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px">
-<label>做哪一種<select data-c="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v.t}</option>`).join('')}</select></label>
+<label style="grid-column:1/-1">做哪一種<select data-c="type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}">${v.t}</option>`).join('')}</select></label>
 <label><span data-l="near"></span><select data-c="near"></select></label>
 <label><span data-l="far"></span><select data-c="far"></select></label>
 <label>組數<input data-c="lots" type="number" inputmode="numeric" min="1" max="999" step="1"></label></div><div data-out></div>`;
