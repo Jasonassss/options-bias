@@ -6,7 +6,7 @@
 backend/data/watch_minute.json（2330/2412 分K）用 gh api 一次 commit 到 main 的 docs/data/。
 只在開盤時段（日盤 08:40–13:50、夜盤 14:55–隔天 05:05，週一到週六清晨）、後端檔 5 分鐘內有更新、
 而且報價內容真的有變時才推；watch_minute 至少隔 15 分鐘才推一次。GitHub Pages 每小時約 10 次部署上限，故每 10 分鐘一次。
-不讀 config.json、不碰帳密；gh 用使用者本機登入。紀錄寫 backend/data/relay_sync.log（只留最後 300 行）。
+同步本身不讀 config.json；另呼叫 alert_channel.run()（預警頻道，只讀 alert_bot_token／telegram_chat_id，不印不記）。gh 用使用者本機登入。紀錄寫 backend/data/relay_sync.log（只留最後 300 行）。
 用法：pythonw relay_sync.py（排程）／python relay_sync.py --force（忽略時段與內容未變，手動測試）
 """
 import base64, datetime as dt, hashlib, json, os, subprocess, sys
@@ -63,6 +63,11 @@ def commit(files, msg):
 
 def main(force=False):
     now = dt.datetime.now(TW)
+    try:   # 預警專用 TG 頻道（2026-12-24）：每次排程都看一次，和同步互不影響；沒設定 alert_bot_token 就什麼都不做
+        import alert_channel
+        alert_channel.run(log)
+    except Exception as ex:  # noqa: BLE001  只記錯誤類型，不記內容
+        log(f"預警頻道失敗：{type(ex).__name__}")
     if not force and not in_session(now):
         return
     st = json.load(open(STATE, encoding="utf-8")) if os.path.exists(STATE) else {}
