@@ -347,6 +347,54 @@ def erge(cache, n=80):
     return {"source": "期交所盤後：小台散戶比反推＋三大法人選擇權未平倉賣方壓代理",
             "days": days[-n:]} if days else None
 
+
+def haruto(cache, n=80):
+    """haruto11d 代理（觀察層、不進燈號）：A/B 兩讀數逐日＋近250日百分位。
+    原版公式未公開。A 疑似代理＝三大法人選擇權未平倉 Call(BC+SC)÷Put(BP+SP)，
+    高＝Call 擁擠警戒、低＝Put 恐慌；B 精神代理（非本體）＝外資臺股期貨
+    空方未平倉÷多方未平倉，只借外資空單擁擠度精神。百分位用含當日的近250日
+    （不足250用全部，至少60日才給百分位）。浮動轉折價 (VWAP20+MA20)/2 在前端
+    由 kline 計算，不進本函式。"""
+    per = {}
+    for fn_ in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        if not H or "買方未平倉口數" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or ("臺指" not in r[H["商品名稱"]] and "台指" not in r[H["商品名稱"]]):
+                continue
+            cp = "call" if "CALL" in r[H["買賣權別"]].upper() or "買" in r[H["買賣權別"]] else "put"
+            d = iso(r[H["日期"]])
+            x = per.setdefault(d, {"bc": 0, "sc": 0, "bp": 0, "sp": 0})
+            x["bc" if cp == "call" else "bp"] += int(num(r[H["買方未平倉口數"]]) or 0)
+            x["sc" if cp == "call" else "sp"] += int(num(r[H["賣方未平倉口數"]]) or 0)
+    bf = {}
+    for fn_ in sorted(glob.glob(os.path.join(cache, "inst_TXF_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        if "多方未平倉口數" not in H or "空方未平倉口數" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or not r[H["身份別"]].strip().startswith("外資"):
+                continue
+            lo = num(r[H["多方未平倉口數"]]); sh = num(r[H["空方未平倉口數"]])
+            if lo and sh:
+                bf[iso(r[H["日期"]])] = (int(lo), int(sh))
+    days = []
+    for d in sorted(set(per) & set(bf)):
+        x = per[d]; call = x["bc"] + x["sc"]; put = x["bp"] + x["sp"]
+        lo, sh = bf[d]
+        if put and lo:
+            days.append({"d": d, "a": round(call / put, 4), "b": round(sh / lo, 4),
+                         "call_oi": call, "put_oi": put, "f_long": lo, "f_short": sh})
+    for i, x in enumerate(days):
+        w = days[max(0, i - 249):i + 1]
+        if len(w) >= 60:
+            x["a_pct"] = round(sum(y["a"] < x["a"] for y in w) / len(w) * 100, 1)
+            x["b_pct"] = round(sum(y["b"] < x["b"] for y in w) / len(w) * 100, 1)
+    days = [x for x in days if "a_pct" in x]
+    return {"source": "期交所盤後：法人Call/Put未平倉比(A疑似代理)＋外資大台空/多(B精神代理非本體)",
+            "days": days[-n:]} if days else None
+
 def taiex(cache, start, today):
     """加權指數每日收盤（證交所 FMTQIK，每月一包），算期現貨價差用。"""
     import requests
@@ -1170,6 +1218,13 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  二哥不接刀代理失敗：{ex}")
         EG = None
+    print("haruto11d 代理 A/B（觀察層）")
+    try:
+        monthly("inst_TXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "TXF"}, start, today, a.cache, today, must="身份別")
+        HR = haruto(a.cache)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  haruto11d 代理失敗：{ex}")
+        HR = None
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -1177,7 +1232,7 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "linhou": linhou(a.cache), "erge": EG, "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
+        "opt_oi": O[-a.days:], "linhou": linhou(a.cache), "erge": EG, "haruto": HR, "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
         "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "otc_rs": "yahoo-proxy" if RS else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
