@@ -43,7 +43,7 @@
     const sessLbl = quoteSession(c); // 盤後檔標「日期 日盤收盤」，不用現在時間硬標夜盤
     const dayLbl = S.mode === 'live' || S.mode === 'relay' ? (sessLbl.includes('夜盤') ? '夜盤' : '今天') : !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/'); // 中繼/即時漲跌是夜盤對昨結算，data_date是盤後基準日不可拿來標日期
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
-    const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點${pct != null ? `（${s(pct, 2)}%）` : ''}（對昨結算）`}`; // ②詳情漲跌對昨收盤，兩口徑差昨結算-昨收，須標明
+    const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點<span style="white-space:nowrap">${pct != null ? `（${s(pct, 2)}%）` : ''}<small style="font-size:.55em;font-weight:400;opacity:.8">（對昨結算）</small></span>`}`; // ②詳情漲跌對昨收盤，兩口徑差昨結算-昨收，須標明
     const sigDir = x => x.na ? '無資料' : x.v > 0 ? '偏多' : x.v < 0 ? '偏空' : '觀望';
     const sigList = sigs.map((x, i) => `${i + 1}. ${x.name}（${x.period}）：${sigDir(x)}`).join('；');
     // 最後統整一句白話總結（使用者要求）：講整體偏哪邊、誰在反方、現在該怎麼看
@@ -68,8 +68,8 @@
     const tDay = tl ? '今天' : tEod[1] ? tEod[1].d.slice(5).replace('-', '/') : '';
     const tVol = tl?.vol > 0 ? `成交量 ${n(tl.vol)}（即時累計，群益${tl.stale ? '・⚠停滯 ' + (tl.updated || '').slice(11, 19) : ''}）。`
       : tTurn?.amt ? `成交金額 ${n(tTurn.amt / 1e8)} 億元（${tTurn.d.slice(5)} 盤後）。` : '成交量暫無資料。';
-    const taiexHero = tPx ? `<section class="hero"><h1 class="${cls(tCh)}">加權指數 ${n(tPx, 2)}，${tDay}${tCh >= 0 ? '漲' : '跌'} ${n(Math.abs(tCh), 2)} 點${tPct != null ? `（${s(tPct, 2)}%）` : ''}</h1><p><b>${tVol}</b>${tl ? '群益即時' + (tl.updated ? ' ' + tl.updated.slice(11, 19) : '') + '。' : '後端未連上，顯示盤後資料。'}</p></section>` : '';
-    return `${taiexHero}<section class="hero"><h1 class="${cls(ch)}">${head}</h1><p><b>${volTxt}</b>${sub}</p></section>
+    const taiexHero = tPx ? `<section class="hero" data-noguide><h1 class="${cls(tCh)}">加權指數 ${n(tPx, 2)}，${tDay}${tCh >= 0 ? '漲' : '跌'} ${n(Math.abs(tCh), 2)} 點${tPct != null ? `（${s(tPct, 2)}%）` : ''}</h1><p><b>${tVol}</b>${tl ? '群益即時' + (tl.updated ? ' ' + tl.updated.slice(11, 19) : '') + '。' : '後端未連上，顯示盤後資料。'}</p></section>` : '';
+    return `${taiexHero}<section class="hero" data-noguide><h1 class="${cls(ch)}">${head}</h1><p><b>${volTxt}</b>${sub}</p></section>
 ${typeof Global !== 'undefined' ? Global.ovBanner() : ''}
 ${typeof Turn !== 'undefined' ? Turn.ovCard() : ''}
 ${typeof Edge !== 'undefined' ? Edge.ovCard() : ''}
