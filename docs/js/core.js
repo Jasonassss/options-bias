@@ -176,11 +176,23 @@ async function loadMarketInner() {
     if (!S.market.vix?.length) { try { const sm = await getJSON('sample_market.json'); S.market.vix = sm.vix; (S.market.flags ||= {}).vix = sm.flags?.vix; if (S.market.vix?.length) pipeOk('VIX') } catch (e) {} }
     if (!S.market.vix?.length) pipeFail('VIX', '後端與快照都無資料'); else pipeOk('VIX')
     // CB均價/櫃買相對強弱/融資計時器是每日盤後自動資料，後端即時 market 沒有這些欄，要從盤後 market.json 補上，不然CB頁空白
-    if (!S.market.cb || !S.market.otc_rs || !S.market.margin?.timer) { try { const eod = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 60000), 8000);
-      if (eod?.cb && !S.market.cb) { S.market.cb = eod.cb; (S.market.flags ||= {}).cb = eod.flags?.cb || 'tpex+yahoo' }
-      if (eod?.otc_rs && !S.market.otc_rs) { S.market.otc_rs = eod.otc_rs; (S.market.flags ||= {}).otc_rs = eod.flags?.otc_rs || 'yahoo-proxy' }
-      if (eod?.margin?.timer && !S.market.margin?.timer) S.market.margin = eod.margin;
-      pipeOk('CB盤後') } catch (e) { pipeFail('CB盤後', e) } }
+    // 後端即時 market 只有即時欄位；turnover（量價確認/W底量能）、chips、linhou、erge、haruto 等盤後欄位一律從 market.json 補，
+    // 只補即時版沒有的欄，不覆蓋即時值。盤後檔10分鐘內重用，不每分鐘重抓。
+    try {
+      if (!S.eodMarket || Date.now() - (S.eodMarketAt || 0) > 600000) { const fresh = await getJSON('data/market.json?t=' + Math.floor(Date.now() / 600000), 8000); if (fresh && typeof fresh === 'object') { S.eodMarket = fresh; S.eodMarketAt = Date.now() } }
+      const eod = S.eodMarket;
+      if (eod) {
+        const fl = (S.market.flags ||= {});
+        for (const k of Object.keys(eod)) {
+          if (k === 'source' || k === 'updated' || k === 'flags' || k === 'live' || k === 'eod') continue;
+          const cur = S.market[k];
+          const empty = cur == null || (Array.isArray(cur) && !cur.length) || (k === 'margin' && !cur?.timer && eod.margin?.timer);
+          if (empty && eod[k] != null) { S.market[k] = eod[k]; if (eod.flags?.[k] && !fl[k]) fl[k] = eod.flags[k] }
+        }
+        if (S.market.cb && !fl.cb) fl.cb = 'tpex+yahoo';
+        if (S.market.otc_rs && !fl.otc_rs) fl.otc_rs = 'yahoo-proxy';
+      }
+      pipeOk('CB盤後') } catch (e) { pipeFail('CB盤後', e) }
   }
 }
 async function loadAccount() {
