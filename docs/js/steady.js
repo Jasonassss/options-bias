@@ -88,7 +88,43 @@
     return out;
   };
   const capture = () => { anchor = isK() ? chainAt() : []; };
+  // 2b. 按開關時：被按的那顆按鈕留在手指原位（2026-12-23）。開關會重畫圖、圖例多一行少一行、
+  //     整排按鈕重建，舊版只固定畫面頂端那塊，按鈕本身會被推走幾十到幾百 px。
+  //     按下後 1.5 秒內（內容還在變就延長，最多 3 秒）每次版面變動都用同一顆按鈕（重建後重新找）把捲動量補回；
+  //     使用者再碰螢幕、或按鈕自己要捲動（跳到某段、返回清單）就立刻放手。
+  let pin = null;
+  const PINQ = 'button,input,select,label,summary,[role=button],[data-x]';
+  const pinKey = el => { const sel = [...el.attributes].filter(a => /^data-|^id$|^name$|^value$/.test(a.name))
+    .map(a => `[${a.name}="${CSS.escape(a.value)}"]`).join('');
+    return { tag: el.tagName.toLowerCase(), sel, text: sel ? '' : el.textContent.trim().slice(0, 40) }; };
+  const pinFind = () => { const p = pin, pg = page(); if (!pg) return null;
+    if (p.el.isConnected && p.el.getClientRects().length) return p.el;
+    const all = [...pg.querySelectorAll(p.k.tag + p.k.sel)].filter(n => n.getClientRects().length && (p.k.sel || n.textContent.trim().slice(0, 40) === p.k.text));
+    if (!all.length) return null;
+    const near = all.sort((a, b) => Math.abs(a.getBoundingClientRect().top - p.top) - Math.abs(b.getBoundingClientRect().top - p.top))[0];
+    p.el = near; return near; };
+  const unpin = () => { if (!pin) return; pin = null; capture(); };
+  function pinFix() {
+    const v = view(), now = Date.now();
+    if (!pin || !v || !isK()) return false;
+    if (now > pin.until || Math.abs(v.scrollTop - pin.st) > 1) { unpin(); return false; } // 時間到，或別的程式／使用者捲動了
+    const el = pinFind(); if (!el) return true;
+    const d = el.getBoundingClientRect().top - pin.top;
+    if (Math.abs(d) >= 1) { selfAt = now; v.scrollTop += d; pin.st = v.scrollTop; pin.until = Math.min(pin.end, Math.max(pin.until, now + 600)); }
+    return true;
+  }
+  const pinLoop = () => { if (pin) { pinFix(); requestAnimationFrame(pinLoop); } };
+  function pinStart(e) {
+    const v = view(), pg = page(), el = e?.target?.closest?.(PINQ);
+    if (!isK() || !v || !pg || !el || !pg.contains(el) || (pin && Date.now() - pin.at < 80)) return;
+    const now = Date.now(), wasPinned = pin;
+    pin = { el, k: pinKey(el), top: el.getBoundingClientRect().top, st: v.scrollTop, at: now, until: now + 1500, end: now + 3000 };
+    if (!wasPinned) requestAnimationFrame(pinLoop);
+  }
+  ['touchstart', 'wheel', 'keydown'].forEach(t => addEventListener(t, () => { pin = null; }, { passive: true, capture: true })); // 再碰螢幕就放手
+
   function settle(force) {
+    if (pinFix()) return;
     if (!isK() || !anchor.length) return;
     if (force !== true && busy()) { queueMicrotask(capture); return; }
     const v = view();
@@ -139,7 +175,8 @@
   }
   const act = e => { if (e.isTrusted === false) return; actAt = Date.now(); };
   const acted = e => { actAt = Date.now(); // 只放開點到的那一塊，並先把位置補回，再讓按鈕自己的動作執行
-    const top = e?.target?.closest?.('#pg > *'); capture(); release(e?.target ? top || document.createElement('i') : null); settle(true);
+    if (e?.type === 'click') pinStart(e);
+    const top = e?.target?.closest?.('#pg > *'); if (!pin) capture(); release(e?.target ? top || document.createElement('i') : null); settle(true);
     setTimeout(capture, 1250); };
   ['touchstart', 'pointerdown', 'wheel', 'keydown'].forEach(t => addEventListener(t, act, { passive: true, capture: true }));
   ['click', 'change', 'submit'].forEach(t => addEventListener(t, acted, { capture: true }));

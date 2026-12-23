@@ -50,7 +50,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
-- 2026-12-23 Muse 修今日 9 項 bug（分支 bugfix-20261223-9items，燈號邏輯未動、backend 不用重開）：
+- 2026-12-23 Claude 修②K線頁按指標開關畫面跳動（使用者「開啟指標和關閉指標時，畫面都會一直被移動」；分支 claude/kline-toggle-pin，Claude 自行合併，待 Muse 事後檢查）：
+  - 原因：開關會重畫圖（圖例多一行少一行、整排按鈕重建），按鈕在圖下方所以被推走；steady.js 按下後 1.2 秒內刻意不補位，且只固定畫面頂端那塊、不是手指按的那顆。
+  - 做了什麼：只改 docs/js/steady.js（＋index.html 版本號 v=3）。按下後 1.5 秒內（內容還在變就延長、最多 3 秒）每次版面變動都用被按的那顆按鈕（重建後依 data-* 重新找）補回捲動量；使用者再碰螢幕或按鈕自己要捲動（跳到某段、返回清單）就立刻放手。**燈號、數字、backend、config 都沒動**。
+  - 證據（headless Chrome 390×844 觸控模擬，乾淨設定檔，每顆開＋關各一次，量按鈕中心位移）：加權詳情 22 顆（均線 5～240、斐波組、維加斯+斐波+PA、5/15分、60/120根）修前 18 次位移、最大 51/64/67 px，切 5 分 −421 px；修後 44 次全部 0 px。富台詳情 24 顆修前切 5 分 −307 px，修後 48 次全 0。返回清單、清單點進詳情的捲動位置修前修後一致。
+  - 未驗真機：Android Chrome 實機手感、iPhone Safari。- 2026-12-23 Muse 修今日 9 項 bug（分支 bugfix-20261223-9items，燈號邏輯未動、backend 不用重開）：
   - ①結算倒數改 Calc.daysTo 真實值（台北 13:30 明確時區），yearsTo 0.5 天下限只留 IV 定價。②加權清單：build_multik 補 FMTQIK/market.json 收盤備援（closeOnly 明標）、前端 mergeTaiexLatest 用 market.json 補最新收盤；multik 已更新 12/22 收 38,667.49。③新增 build_margin8.py 管線（上市 MI_MARGN、上櫃張數 OpenAPI＋CubeLV 融資維持率日報金額、八大 CubeLV 日報），margin8 已同日 12/22：融資合計 5,565.93 億 +10.83 億、八大 +53.8 億；前端融資/八大分開標日期、不同日警告。④build_stocks 日期不一致寫 pending 誠實標示，熱力圖已同步 12/22（1,951 檔）；workflow 新增 multik/stocks/global/margin8 排程步驟。⑤guide 專屬規則＋配對前移除「不進燈號」＋只認第一層標題；End Young 改「已登記主張至 12/21」並明示待補登。⑥台指漲跌標口徑：頂欄/總覽對昨結算、②詳情對昨收盤。⑦Gamma 白話改明細表最大淨 Gamma（40,000、+7.40 億）；IV 斷層實為價平兩側落差（賣權側 79.8% vs 買權側 36.0%），KPI 兩側揭露、曲線價平斷開、孤立尖峰才標異常；-0 全域正規化。⑧富台等海外今日標「盤中快照（未收盤）」；Abby 文案改四項預設關＋動態顯示本機開關（開過會記住）。⑨nav 九分頁等寬不切邊、標題字距、圖標籤防重疊、T字進頁停頂卡。
   - 證據：backtests/bugcheck_20261223.test.js 46 項全過（jsdom nav 390/1280、倒數 5.43h、Gamma/IV、guide 11 標題、資料新鮮度）；三條資料管線實跑成功。
   - **待補**：.github/workflows/update.yml 新增 multik/stocks/global/margin8 排程步驟的修改，GitHub integration 無 workflows 權限（403）推不上去，本地 commit bd376e1 有完整 diff；請 Claude 或使用者電腦把該檔推上 main（或在 GitHub 網頁編輯），在那之前 Actions 排程仍只跑舊步驟，靠前端 mergeTaiexLatest 與手動/外部排程補資料。
