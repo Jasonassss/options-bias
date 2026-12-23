@@ -752,7 +752,8 @@ class CapitalAdapter:
                         out.append(["stocks", 2 + i // SUB_PAGE, repr(r)])
                 elif mode == "auto":
                     for i in range(0, len(rest), SUB_PAGE):
-                        r = quote.SKQuoteLib_RequestStocks(-1, ",".join(rest[i:i + SUB_PAGE]))
+                        auto_page = -1  # 群益自動配頁（實測 3006，帳號上限 100 檔；保留作對照）
+                        r = quote.SKQuoteLib_RequestStocks(auto_page, ",".join(rest[i:i + SUB_PAGE]))
                         out.append(["stocks", -1, repr(r)])
                 elif mode == "ticks":
                     ticked = far.setdefault("ticked", set())

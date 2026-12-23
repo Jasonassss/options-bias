@@ -54,8 +54,14 @@ def classify(price, bid, ask, prev_price):
 class OpFlowTracker:
     """累積當日 BC/SC/BP/SP 與每分鐘序列。code_map: 商品代碼 -> 'c'/'p'。"""
 
-    def __init__(self, code_map, persist_path=None, history_path=None, demo=False):
+    def __init__(self, code_map, persist_path=None, history_path=None, demo=False,
+                 archive_dir=None, under_code=None):
         self.code_map = dict(code_map)
+        # 前測存檔（2026-12-23）：每日逐履約價外盤/內盤口數＋每分鐘 CALL/PUT 淨量與台指期價，
+        # 供 backtests/opflow_cross.py 驗證「CALL、PUT 淨量兩線交叉」與整期累積淨量。
+        self.archive_dir = archive_dir
+        self.under_code = under_code
+        self._last_archive = 0.0
         self.persist_path = persist_path
         self.history_path = history_path  # 每日尾盤訊號紀錄（JSON 陣列）
         self.demo = demo  # 示範模式：尾盤段以示範流量模擬，且不寫入正式紀錄
@@ -72,7 +78,8 @@ class OpFlowTracker:
                     for k in ("BC", "SC", "BP", "SP", "unknown")}
         self.tail = {k: {"premium": 0.0, "contracts": 0}
                      for k in ("BC", "SC", "BP", "SP", "unknown")}  # 13:00–13:45 尾盤段
-        self.minutes = {}  # "HH:MM" -> {call, put, cp}（權利金淨流，分鐘增量）
+        self.minutes = {}  # "HH:MM" -> {call, put, cp}（權利金淨流）＋cn/pn（CALL/PUT 外盤-內盤口數），分鐘增量
+        self.under = {}  # "HH:MM" -> 台指期最後價（前測用）
         self.by_code = {}  # code -> {buy, sell, unknown, buy_premium, sell_premium}（籌碼表/牆偵測）
         self.first_at = None
         self.last_at = None
@@ -92,6 +99,7 @@ class OpFlowTracker:
             if d.get("tail"):
                 self.tail = d["tail"]
             self.minutes = d.get("minutes", {})
+            self.under = d.get("under", {})
             self.first_at = d.get("first_at")
             self.last_at = d.get("last_at")
             self.ticks = d.get("ticks", 0)
@@ -108,10 +116,34 @@ class OpFlowTracker:
             tmp = self.persist_path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"day": self.day, "tot": self.tot, "tail": self.tail, "by_code": self.by_code,
-                           "minutes": self.minutes,
+                           "minutes": self.minutes, "under": self.under,
                            "first_at": self.first_at, "last_at": self.last_at,
                            "ticks": self.ticks}, f, ensure_ascii=False)
             os.replace(tmp, self.persist_path)
+        except OSError:
+            pass
+        self._archive(now_ts)
+
+    def _archive(self, now_ts, force=False):
+        """前測存檔：data/opflow_days/YYYY-MM-DD.json（每 60 秒覆寫；demo 不寫）。"""
+        if not self.archive_dir or self.demo or (not force and now_ts - self._last_archive < 60):
+            return
+        if not self.by_code:
+            return
+        self._last_archive = now_ts
+        codes = {}
+        for c, v in self.by_code.items():
+            side, strike = self._meta(c)
+            codes[c] = {"side": side, "k": strike, "buy": v.get("buy", 0), "sell": v.get("sell", 0),
+                        "unknown": v.get("unknown", 0)}
+        try:
+            os.makedirs(self.archive_dir, exist_ok=True)
+            fn = os.path.join(self.archive_dir, self.day + ".json")
+            with open(fn + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"day": self.day, "codes": codes, "minutes": self.minutes,
+                           "under": self.under, "first_at": self.first_at,
+                           "last_at": self.last_at}, f, ensure_ascii=False)
+            os.replace(fn + ".tmp", fn)
         except OSError:
             pass
 
@@ -123,6 +155,13 @@ class OpFlowTracker:
         return m, None
 
     def observe(self, code, q, now=None):
+        if self.under_code and code == self.under_code:
+            if q.get("price"):
+                now = now or dt.datetime.now(TW)
+                with self._lock:
+                    if now.date().isoformat() == self.day:
+                        self.under[now.strftime("%H:%M")] = q["price"]
+            return
         side, _strike = self._meta(code)
         if side not in ("c", "p"):
             return
@@ -165,6 +204,8 @@ class OpFlowTracker:
                 m["call" if side == "c" else "put"] += signed
                 # C-P 淨多空：買 Call/賣 Put 偏多、賣 Call/買 Put 偏空
                 m["cp"] += signed if side == "c" else -signed
+                n = delta if direction == "buy" else -delta
+                m["cn" if side == "c" else "pn"] = m.get("cn" if side == "c" else "pn", 0) + n
             self.ticks += 1
             self.first_at = self.first_at or now.isoformat(timespec="seconds")
             self.last_at = now.isoformat(timespec="seconds")
@@ -277,6 +318,7 @@ class OpFlowTracker:
 
     def _finalize_history(self, now=None):
         """把當日尾盤方向與強度存入紀錄（同日覆寫、保留最近 60 天）；demo 不寫。"""
+        self._archive(dt.datetime.now().timestamp())  # 前測存檔：收盤後/跨日補寫（60 秒節流）
         if self.demo or not self.history_path:
             return
         s = self._tail_summary(now or dt.datetime.now(TW))

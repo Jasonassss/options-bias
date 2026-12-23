@@ -265,7 +265,9 @@ class Backend:
         self.opflow = OpFlowTracker(
             code_map, persist_path=os.path.join(HERE, "data", "opflow.json"),
             history_path=os.path.join(HERE, "data", "tail_history.json"),
-            demo=cfg.get("mode") == "mock")
+            demo=cfg.get("mode") == "mock",
+            archive_dir=os.path.join(HERE, "data", "opflow_days"),
+            under_code=cfg.get("tx_code", "TX00"))
         self.store.listener = self.opflow.observe
         self.access_log = []  # 最近連入紀錄（時間/來源IP/路徑/耗時），進 diag 遠端診斷手機有沒有連進來
         self.twvix_official = None  # {price, updated} 期交所MIS官方盤中值

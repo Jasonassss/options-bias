@@ -226,6 +226,29 @@ class TestHttp(unittest.TestCase):
 
 
 class TestOpFlow(unittest.TestCase):
+    def test_forward_archive(self):
+        """前測存檔：逐履約價外盤/內盤、每分鐘 CALL/PUT 淨口數、台指期分鐘價。"""
+        import tempfile
+        tz = dt.timezone(dt.timedelta(hours=8))
+        with tempfile.TemporaryDirectory() as d:
+            tr = OpFlowTracker({"C1": {"side": "c", "strike": 100}, "P1": "p"},
+                               archive_dir=os.path.join(d, "days"), under_code="TX00")
+            t0 = dt.datetime(2026, 12, 23, 10, 0, tzinfo=tz)
+            tr.day = "2026-12-23"
+            tr.observe("TX00", {"price": 28000}, t0)
+            tr.observe("C1", {"vol": 10, "price": 5, "bid": 4, "ask": 5}, t0)
+            tr.observe("C1", {"vol": 15, "price": 5, "bid": 4, "ask": 5}, t0)
+            tr.observe("P1", {"vol": 1, "price": 5, "bid": 5, "ask": 6}, t0)
+            tr.observe("P1", {"vol": 4, "price": 5, "bid": 5, "ask": 6}, t0)
+            tr._archive(1e12)
+            with open(os.path.join(d, "days", "2026-12-23.json"), encoding="utf-8") as f:
+                a = json.load(f)
+            self.assertEqual(a["minutes"]["10:00"]["cn"], 5)
+            self.assertEqual(a["minutes"]["10:00"]["pn"], -3)
+            self.assertEqual(a["under"]["10:00"], 28000)
+            self.assertEqual(a["codes"]["C1"]["k"], 100)
+            self.assertEqual(a["codes"]["P1"]["sell"], 3)
+
     def test_classify(self):
         self.assertEqual(classify(101, 99, 101, 100), "buy")    # 成交在賣價=外盤
         self.assertEqual(classify(99, 99, 101, 100), "sell")    # 成交在買價=內盤
