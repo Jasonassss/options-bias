@@ -129,6 +129,48 @@ def buare_of(to, bars, date):
             "low60": round(low60), "amtDate": last["d"]}
 
 
+
+def cta_upcont(d):
+    """CTA翻多上漲中繼每日結算（2026-12-24加入，觀察層不進燈號）。
+    與 docs/js/cta.js 同分數定義，用 kline_d.json 全段重算：
+    早期訊號=分數5日升>=3；翻多確認=5日內<=3->>=6。
+    事件20日去重，前向結算10日再創20日新高與10/20日報酬。"""
+    c, h, dates = d["c"], d["h"], d["d"]
+    def ma(n, i):
+        return sum(c[i-n+1:i+1]) / n
+    def score(i):
+        return sum([c[i] > ma(20, i), c[i] > ma(50, i), c[i] > ma(100, i),
+                    c[i] > ma(200, i), ma(20, i) > ma(50, i), ma(50, i) > ma(200, i),
+                    c[i] > c[i-21], c[i] > c[i-63], c[i] > c[i-126], c[i] > c[i-252]])
+    n = len(c)
+    scores = [score(i) if i >= 252 else None for i in range(n)]
+    def settle(idxs):
+        ev, last = [], -999
+        for i in idxs:
+            if i - last >= 20:
+                ev.append(i); last = i
+        out = {"events": len(ev), "last": [dates[i] for i in ev[-6:]]}
+        for k in (10, 20):
+            rs = [(c[i+k]/c[i] - 1) * 100 for i in ev if i + k < n]
+            out[f"d{k}"] = {"n": len(rs),
+                            "win": round(100*sum(r > 0 for r in rs)/len(rs)) if rs else None,
+                            "avg": round(statistics.mean(rs), 2) if rs else None}
+        nh = [i for i in ev if i + 10 < n]
+        out["newHigh10"] = (round(100*sum(1 for i in nh
+                            if max(h[i+1:i+11]) > max(h[i-19:i+1]))/len(nh))
+                            if nh else None)
+        return out
+    flip = [i for i in range(257, n) if scores[i-5] <= 3 and scores[i] >= 6]
+    rise = [i for i in range(257, n) if scores[i] - scores[i-5] >= 3]
+    i = n - 1
+    return {"date": dates[i], "score": scores[i], "score5dAgo": scores[i-5],
+            "ma20": round(ma(20, i)), "aboveMa20": c[i] > ma(20, i),
+            "flipUpNow": scores[i-5] <= 3 and scores[i] >= 6,
+            "rise3Now": scores[i] - scores[i-5] >= 3,
+            "flipUp": settle(flip), "rise3": settle(rise),
+            "note": "事件20日去重；每日08:35 daily_settle重算，前向結算10日再創20日新高與10/20日報酬；觀察層不進燈號"}
+
+
 def main():
     d = json.loads(KL.read_text())
     mkt = json.loads((ROOT / "docs/data/market.json").read_text())
@@ -171,7 +213,7 @@ def main():
             stats[key][st] = row
     out = {"updated": recs[-1]["date"], "source": "backtests/daily_settle.py 重算 docs/data/kline_d.json",
            "note": "localStorage 的 txo.sweetlog/txo.vegaslog/txo.buarelog 排程讀不到，結算以本檔為準；狀態只用當日以前資料",
-           "stats": stats, "records": recs}
+           "stats": stats, "cta_upcont": cta_upcont(d), "records": recs}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1))
     print(f"verify_log.json: {len(recs)} 筆，最新 {recs[-1]['date']} "
           f"sweet={recs[-1]['sweet']['state']} fib={recs[-1]['fib']['state']} "
