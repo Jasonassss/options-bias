@@ -101,9 +101,14 @@
     walk(el);
     return out.replace(/\s+/g, ' ').trim();
   }
+  const today = () => { const d = new Date(Date.now() + 8 * 3600e3); return d.toISOString().slice(0, 10); }; // 台北日期
   function pickNow(text, title) {
     const sents = text.split(/(?<=[。；])|\n/).map(s => s.trim())
-      .filter(s => s.length >= 12 && s.length <= 190 && !s.startsWith(title.slice(0, 12)));
+      .filter(s => s.length >= 12 && s.length <= 190 && !s.startsWith(title.slice(0, 12)))
+      // 清單裡的單一項（「5. 選擇權主動買賣…：偏多」）不能代表整張卡，挑出來會跟總結相反、看起來像沒更新（2026-12-23 使用者截圖）
+      .filter(s => !/^\d{1,2}[.、]\s/.test(s) && !/分別是/.test(s) && !/^這個(指標|觀察)做什麼用/.test(s))
+      // 以前日期開頭的事件紀錄（例「2026-12-18 …」）不是目前行情，只收今天的
+      .filter(s => { const m = s.match(/^(\d{4}-\d{2}-\d{2})/); return !m || m[1] === today(); });
     let best = '', bestScore = -1;
     for (const s of sents) {
       let sc = 0;
@@ -111,6 +116,8 @@
       if (/偏多|偏空|站上|跌破|突破|轉強|轉弱|觸發|失效|觀望|警戒/.test(s)) sc += 3;
       if (/[0-9][0-9,，.．%]/.test(s)) sc += 2;
       if (/回測|歷史|勝率|樣本|公式|算法/.test(s)) sc -= 3;
+      if (/^(總結|結論|判讀|目前)/.test(s)) sc += 2;   // 卡片自己的總結句優先（同分時舊版取第一句，常是清單開頭）
+      if (/追繳|斷頭|損失會|不是買賣建議|免責/.test(s)) sc -= 4;   // 風險聲明不是行情判讀
       if (sc > bestScore) { bestScore = sc; best = s; }
     }
     return bestScore >= 3 ? best : '';
@@ -138,7 +145,7 @@
     const sel = window.getSelection && window.getSelection();
     if (sel && !sel.isCollapsed && String(sel).trim()) return; // 選字複製中不動 DOM，避免選取跳掉
     document.querySelectorAll('.sec,.hero,.lvbox').forEach(el => {
-      if (el.closest('#card')) return;
+      if (el.closest('#card') || el.dataset.noguide != null) return; // 總覽報價標題列是數字不是指標卡，不配導引（舊版把夜盤標題配到海外規則）
       const head = el.querySelector(':scope>h2,:scope>h1'); // 只認自己第一層標題，巢狀卡各自配對、不可拿子卡標題配父卡
       if (!head) return;
       const title = head.textContent.replace(/隱藏\s*▾|打開\s*▸/g, '').trim();
