@@ -84,6 +84,8 @@ class OpFlowTracker:
         self.first_at = None
         self.last_at = None
         self.ticks = 0  # 有成交量增量的快照數
+        # 資料源切換紀錄（前測分段用）：[{"at": ISO 時間, "source": "群益 API 快照"/"富邦 Neo API 逐筆"}]
+        self.sources = []
 
     # ---------- 持久化（當日，後端重啟可接續；跨日自動歸零） ----------
     def _load(self):
@@ -103,6 +105,7 @@ class OpFlowTracker:
             self.first_at = d.get("first_at")
             self.last_at = d.get("last_at")
             self.ticks = d.get("ticks", 0)
+            self.sources = d.get("sources", [])
             # prev 不還原：重啟後第一筆快照只當基準，避免把停機期間的量誤判方向
         except Exception:  # noqa: BLE001
             pass
@@ -118,7 +121,7 @@ class OpFlowTracker:
                 json.dump({"day": self.day, "tot": self.tot, "tail": self.tail, "by_code": self.by_code,
                            "minutes": self.minutes, "under": self.under,
                            "first_at": self.first_at, "last_at": self.last_at,
-                           "ticks": self.ticks}, f, ensure_ascii=False)
+                           "ticks": self.ticks, "sources": self.sources}, f, ensure_ascii=False)
             os.replace(tmp, self.persist_path)
         except OSError:
             pass
@@ -142,10 +145,20 @@ class OpFlowTracker:
             with open(fn + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"day": self.day, "codes": codes, "minutes": self.minutes,
                            "under": self.under, "first_at": self.first_at,
-                           "last_at": self.last_at}, f, ensure_ascii=False)
+                           "last_at": self.last_at, "sources": self.sources}, f, ensure_ascii=False)
             os.replace(fn + ".tmp", fn)
         except OSError:
             pass
+
+    def set_source(self, source, now=None):
+        """記錄資料源（換源才新增一筆）；前測 backtests/opflow_cross.py 依此分段統計。"""
+        now = now or dt.datetime.now(TW)
+        with self._lock:
+            if now.date().isoformat() != self.day:
+                return
+            if self.sources and self.sources[-1].get("source") == source:
+                return
+            self.sources.append({"at": now.isoformat(timespec="seconds"), "source": source})
 
     # ---------- 主入口：QuoteStore 每收到一筆報價就呼叫 ----------
     def _meta(self, code):
@@ -399,6 +412,7 @@ class OpFlowTracker:
                 "day": self.day,
                 "first_at": self.first_at, "last_at": self.last_at,
                 "ticks": self.ticks,
+                "sources": list(self.sources),
                 "totals": {k: {"premium": round(v["premium"]), "contracts": v["contracts"]}
                            for k, v in t.items()},
                 "call_net": round(call_net), "put_net": round(put_net),

@@ -171,15 +171,50 @@ def apply_data(state, channel, d):
     return state != before
 
 
-def plan_subscriptions(items, max_subs=200, books=60):
+def plan_subscriptions(items, max_subs=300, books=60, reserve_books=0):
     """items：[(code, kind, symbol)]（已依優先序：期貨→價平附近選擇權）。
     每檔先給 trades（成交價、量、成交當下買賣價），額度有剩再給前 books 檔 books（即時最佳買賣價）。
+    reserve_books：檔數超過額度時，先保留這幾格給價平附近的 books（其餘全給 trades）。
+    富邦實測（2026-12-23 夜盤）：每條連線最多 300 個訂閱，第 301 個回 Subscription limit exceeded。
     回傳 (trades 清單, books 清單, 沒排到的代碼)。"""
-    trades = items[:max_subs]
+    keep = max(0, min(reserve_books, books, max_subs))
+    cap = max_subs - keep if len(items) > max_subs - keep else max_subs
+    trades = items[:cap]
     left = max_subs - len(trades)
     bk = [it for it in trades if it[1] == "futopt"][:max(0, min(books, left))]
-    skipped = [it[0] for it in items[max_subs:]]
+    skipped = [it[0] for it in items[cap:]]
     return trades, bk, skipped
+
+
+OPT_PARTS_RE = re.compile(r"^(TXO|TX[1-5]|TX[UVXYZ])(\d{4,5})([A-X])(\d)$")
+
+
+def option_side_strike(code):
+    """TXY38750L6 → ('c', 38750)；買權月份碼 A–L、賣權 M–X。不是選擇權回 (None, None)。"""
+    m = OPT_PARTS_RE.match(str(code))
+    if not m:
+        return None, None
+    return ("c" if m.group(3) <= "L" else "p"), int(m.group(2))
+
+
+def same_expiry_symbols(codes, tickers):
+    """從富邦 tickers 找出與 codes 同一期（同根碼、同月份碼對、同年碼）的全部履約價，
+    回傳 codes 裡沒有的，依離價平（codes 第一檔履約價）由近到遠排。"""
+    parts = [OPT_PARTS_RE.match(c) for c in codes]
+    parts = [m for m in parts if m]
+    if not parts:
+        return []
+    root, year = parts[0].group(1), parts[0].group(4)
+    letters = {m.group(3) for m in parts if m.group(1) == root and m.group(4) == year}
+    atm = int(parts[0].group(2))
+    have = set(codes)
+    extra = []
+    for x in tickers or []:
+        s = str((x or {}).get("symbol") or "")
+        m = OPT_PARTS_RE.match(s)
+        if m and s not in have and m.group(1) == root and m.group(4) == year and m.group(3) in letters:
+            extra.append((abs(int(m.group(2)) - atm), m.group(3) > "L", s))
+    return [s for _, _, s in sorted(set(extra))]
 
 
 def bars_from_candles(resp):
@@ -245,9 +280,14 @@ class FubonAdapter:
     CODES_EVERY = 60         # 每 60 秒依最新價平重排訂閱
     KLINE_EVERY = 600        # 分K每 10 分鐘重抓（或前端按需）
 
-    def __init__(self, store, cfg, codes, fallback=None, sdk_loader=None, clock=None, options_only=False):
+    def __init__(self, store, cfg, codes, fallback=None, sdk_loader=None, clock=None, options_only=False,
+                 on_extra=None):
         self.store, self.cfg = store, cfg
         self.options_only = options_only   # 只訂選擇權：不連現貨 websocket、不抓分K
+        # options_only 時另外補訂同一期 T 字報價以外的履約價（主動買賣淨量用），新代碼交給 on_extra
+        self.on_extra = on_extra
+        self.extra_codes = []
+        self._tickers_cache = {}
         self.codes_fn = codes if callable(codes) else (lambda c=list(codes): c)
         self.fallback = fallback
         self.sdk_loader = sdk_loader or self._load_sdk
@@ -459,6 +499,16 @@ class FubonAdapter:
         now = self.clock()
         sess = session_of(now)
         codes = list(self.codes_fn())
+        if self.options_only and self.cfg.get("fubon_full_expiry", True):
+            extra = self._expiry_extras(codes, sess)
+            if extra != self.extra_codes:
+                self.extra_codes = extra
+                if self.on_extra:
+                    try:
+                        self.on_extra(list(extra))
+                    except Exception as e:  # noqa: BLE001
+                        self._err("on_extra", e)
+            codes = codes + [c for c in extra if c not in set(codes)]
         items, mapping, unsupported = [], {}, []
         for c in codes:
             if self.options_only and not OPT_RE.match(c):
@@ -474,8 +524,10 @@ class FubonAdapter:
             mapping[sym] = c
         fut_items = [(c, conn, sym) for c, conn, sym, _ in items if conn == "futopt"]
         stk_items = [(c, conn, sym) for c, conn, sym, _ in items if conn == "stock"]
-        trades, books, skipped = plan_subscriptions(fut_items, int(self.cfg.get("fubon_max_subs", 200)),
-                                                    int(self.cfg.get("fubon_books", 60)))
+        trades, books, skipped = plan_subscriptions(fut_items, int(self.cfg.get("fubon_max_subs", 300)),
+                                                    int(self.cfg.get("fubon_books", 60)),
+                                                    int(self.cfg.get("fubon_books_reserved", 10))
+                                                    if self.options_only else 0)
         want = {("futopt", "trades", s) for _, _, s in trades} | {("futopt", "books", s) for _, _, s in books}
         kinds = {sym: kind for _, _, sym, kind in items}
         want |= {("stock", "indices" if kinds.get(s) == "index" else "trades", s) for _, _, s in stk_items}
@@ -501,7 +553,32 @@ class FubonAdapter:
         self._status(state="subscribed" if want else "connected", subscribed=len({k[2] for k in want}),
                      invalid_codes=[], detail=f"富邦即時行情（{'夜盤' if after else '日盤' if sess else '休市'}）訂閱 "
                      f"{len(trades)} 檔成交＋{len(books)} 檔五檔"
-                     + (f"；額度外 {len(skipped)} 檔由期交所公開報價補" if skipped else ""))
+                     + self._skipped_note(skipped))
+
+    def _skipped_note(self, skipped):
+        if not skipped:
+            return ""
+        extra = set(self.extra_codes)
+        far = [c for c in skipped if c in extra]
+        shown = len(skipped) - len(far)
+        return ((f"；額度外 {shown} 檔（T 字報價）由期交所公開報價補" if shown else "")
+                + (f"；最遠的 {len(far)} 檔履約價超過富邦 300 檔上限未訂" if far else ""))
+
+    def _expiry_extras(self, codes, sess):
+        """同一期 T 字報價以外的履約價（富邦 tickers，每天每盤別查一次）。查不到就回空，不影響主訂閱。"""
+        key = (self.clock().date().isoformat(), sess)
+        if key not in self._tickers_cache:
+            rows = []
+            try:
+                r = self.sdk.marketdata.rest_client.futopt.intraday.tickers(
+                    type="OPTION", exchange="TAIFEX", session="AFTERHOURS" if sess == "night" else "REGULAR")
+                rows = (r or {}).get("data") if isinstance(r, dict) else r
+            except Exception as e:  # noqa: BLE001
+                self._err("tickers OPTION", e)
+            self._tickers_cache = {key: rows or []}
+        extra = same_expiry_symbols([c for c in codes if OPT_RE.match(c)], self._tickers_cache[key])
+        self.diag["expiry_extra"] = len(extra)
+        return extra
 
     def _unsub(self, key):
         sid = self.subs.pop(key, None)

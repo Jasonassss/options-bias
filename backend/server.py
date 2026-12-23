@@ -116,7 +116,7 @@ from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
                              chain_root, in_domestic_session, merge_live_chain,
                              option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
-from fubon_adapter import OPT_RE as FUBON_OPT_RE, FubonAdapter, FubonOptionsStore  # noqa: E402
+from fubon_adapter import OPT_RE as FUBON_OPT_RE, FubonAdapter, FubonOptionsStore, option_side_strike  # noqa: E402
 
 LIVE_MODES = ("capital", "fubon")  # 有真即時報價的模式（富邦主、群益備援）
 from op_flow import OpFlowTracker  # noqa: E402
@@ -346,9 +346,16 @@ class Backend:
             split["fubon_options"] = False
             self.store.set_status(option_provider=None)
 
+        def on_extra(codes):
+            # 富邦補訂的同一期遠端履約價：讓主動買賣淨量（OP 籌碼流）也認得
+            for c in codes:
+                side, strike = option_side_strike(c)
+                if side:
+                    self.opflow.code_map.setdefault(c, {"side": side, "strike": strike})
+
         capital_cls(self.store, self.cfg, capital_codes).start()
         fubon_cls(FubonOptionsStore(self.store), self.cfg, fubon_codes,
-                  fallback=to_capital, options_only=True).start()
+                  fallback=to_capital, options_only=True, on_extra=on_extra).start()
 
     @staticmethod
     def _public_status(status):
@@ -672,6 +679,16 @@ class Backend:
                {"side": side, "strike": r["k"]}
                for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
+        # 前測分段：選擇權逐筆來自富邦（mode=fubon 且富邦已訂閱）或群益快照
+        mode = self.cfg.get("mode")
+        if mode == "capital":
+            self.opflow.set_source("群益 API 快照")
+        elif mode == "fubon" and hasattr(self, "store"):
+            if self.store.status.get("option_provider"):
+                self.opflow.set_source("富邦 Neo API 逐筆")
+            elif not (getattr(self, "option_split", None) or {}).get("fubon_options", True):
+                self.opflow.set_source("群益 API 快照")   # 富邦失敗、群益接回選擇權
+            # 富邦登入中／重連中：不記（這段沒有逐筆資料）
         # 價平優先（2026-12-23）：群益第 2 頁只拿到開機快照、收不到即時跳動，
         # 舊版從高履約價往低排，行情一跌，價平附近剛好落在第 2 頁停住。
         # 改成離現價近的先訂，轉接層每分鐘依最新台指期重排，價平附近一定在第 1 頁。
