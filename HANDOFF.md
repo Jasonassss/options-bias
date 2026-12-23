@@ -50,7 +50,12 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
-- 2026-12-23 Claude 富邦／群益混合模式（使用者直接指示：「富邦模式還是需要摩台、富台、美元指數這些海外報價…台指期、選擇權、指數、個股報價走富邦，群益同時保持連線，只負責富邦沒有的項目…群益斷線時其他功能照常跑」；分支 claude/fubon-hybrid，Claude 自行合併，待 Muse 事後檢查）：
+- 2026-12-23 Claude 修正富邦分工：**富邦只負責選擇權報價**，其他全部照舊群益（使用者：「那就富邦專門選擇權的部分」，取代下一條 PR #230 的混合模式；分支 claude/fubon-options-only，Claude 自行合併，待 Muse 事後檢查）：
+  - 移除 PR #230 的 CapitalExtrasStore／extras_only／promote，capital_adapter.py 回到 PR #229 版本，只多 merge_live_chain 讀 status.option_provider（來源字「群益 API＋富邦 Neo API（選擇權）」）。config 的 capital_extras 拿掉。
+  - fubon_adapter.py 新增 FubonOptionsStore（只放行選擇權代碼；set_status 寫 status.fubon_options，訂閱成功才設 option_provider；不寫K線、不吃K線重抓旗標）與 options_only（只連 futopt websocket、只訂選擇權、不抓分K、不查期貨近月）。
+  - server._start_fubon：群益用真 store＋代碼清單去掉選擇權（期貨三檔、加權櫃買、2330/2412、VIX 候選，海外／帳戶／歷史K跟 capital 模式一樣）；富邦用外層＋只給選擇權。富邦啟動失敗 fallback 只把旗標切掉，群益 refresh_codes 每分鐘重讀清單就加訂選擇權，不重開。indices() 改回原樣（全部標群益）。
+  - 驗證：test_fubon_adapter 22（新增 5：外層過濾／狀態隔離／options_only 訂閱與 merge 來源字／server 分工／富邦失敗群益接回選擇權）、test_backend 63、test_wall_push 20（1 跳過）、test_telegram_control 26 全過。**未驗證**：真富邦 SDK（開通後實測）。
+- 2026-12-23（已被上一條取代）Claude 富邦／群益混合模式（使用者直接指示：「富邦模式還是需要摩台、富台、美元指數這些海外報價…台指期、選擇權、指數、個股報價走富邦，群益同時保持連線，只負責富邦沒有的項目…群益斷線時其他功能照常跑」；分支 claude/fubon-hybrid，Claude 自行合併，待 Muse 事後檢查）：
   - capital_adapter.py 新增 CapitalExtrasStore（store 外層）：put 只放行 OS:* 且不算 last_quote_at（不掩蓋富邦停滯）；set_status 改寫進 status.capital_extras（群益斷線／重連／例外不蓋富邦 state/detail/diag）；set_account 照常；set_kline 日K照常、國內分K（tx/taiex/tpex/s2330/s2412）富邦已有就不覆蓋；consume_kline_refresh 用獨立的 extras 旗標（QuoteStore.request_kline_refresh 同時設兩份，富邦與群益各消費一次）。
   - CapitalAdapter：extras_only（看 store 是不是外層）時不訂國內、斷線重連後不重訂國內、不跑 domestic_stale_check／index_stale_poll／option_stale_poll／refresh_codes（否則沒國內事件會一直重連）；海外 SKOSQuoteLib、帳戶只讀查詢、歷史K照舊。promote()：富邦失敗時同一個群益連線就地升級成全功能（主迴圈看到後訂國內＋補抓K），不開第二個 SKCOM；running 旗標在 _run 結束時歸 False，附屬線沒起來才另開全功能群益。mode="capital" 行為不變。
   - server.py：fubon 分支抽成 _start_fubon()，config capital_extras（預設 true）時先起群益附屬線再起富邦；indices() 合併 capital_extras.diag 的海外診斷（1074 同意書等提示照常），來源字國內寫「富邦即時」、海外「群益即時」。config.example.json 加 capital_extras、FUBON.md 改寫限制段。

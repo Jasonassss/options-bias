@@ -1,8 +1,9 @@
-# 富邦新一代 API（Fubon Neo SDK）當主要報價
+# 富邦新一代 API（Fubon Neo SDK）負責選擇權報價
 
-後端 `mode: "fubon"` 時用富邦 Neo SDK 拿台指期、選擇權、加權／櫃買指數、2330／2412 即時報價；
-群益程式完全保留，`mode: "capital"` 就切回群益。富邦登入失敗（權限還沒開通、沒裝 SDK、帳密沒填）時，
-`fubon_fallback: "capital"`（預設）會**自動改用群益**，網站不會斷。只讀行情，不下單、不查帳務。
+後端 `mode: "fubon"` 時：**富邦只負責選擇權報價**；台指期／小台／微台、加權／櫃買指數、個股、
+富台／摩台／美元指數／美元台幣等海外報價、帳戶權益、歷史K**全部照舊由群益提供**（群益帳密照樣要填）。
+`mode: "capital"` 就是全部群益。富邦登入失敗（權限還沒開通、沒裝 SDK、帳密沒填）時，
+`fubon_fallback: "capital"`（預設）會**讓群益把選擇權也接回來**，網站不會斷。只讀行情，不下單、不查帳務。
 
 ## 1. 安裝 SDK（一次）
 1. 到富邦「新一代 API」網站下載 Python 版 SDK（檔名像 `fubon_neo-x.x.x-cp37-abi3-win_amd64.whl`）。
@@ -37,18 +38,14 @@ py -3 fubon_check.py
 ```
 應該看到「登入結果：成功」、台指期近月 REST 報價、以及「收到 N 筆即時資料」（盤中或夜盤時段；休市收不到成交是正常的）。
 確認後把 `config.json` 的 `"mode"` 改成 `"fubon"`，重開後端（關掉後端視窗讓 watchdog 重開，或重新雙擊 run_backend.bat）。
-狀態頁 `/api/health` 的 `capital.provider` 會顯示「富邦 Neo API」，T 字報價來源列會寫「富邦 Neo API 即時報價」。
-要切回群益：`"mode": "capital"` 再重開。
+狀態頁 `/api/health` 的 `capital.option_provider` 會顯示「富邦 Neo API」、`capital.fubon_options` 是富邦連線狀態；
+`capital.state`／`detail` 仍是群益的。T 字報價來源列會寫「群益 API＋富邦 Neo API（選擇權） 即時報價」。
+要切回全部群益：`"mode": "capital"` 再重開。
 
 ## 細節
-- 訂閱：期貨三檔（台指 TXF／小台 MXF／微台 TMF 近月）＋這一期選擇權價平優先，先給每檔「成交」頻道，額度（`fubon_max_subs`，預設 200）有剩再給前 `fubon_books`（預設 60）檔即時五檔；額度外的履約價照舊由期交所公開報價補（約 5 秒）。
+- 分工：富邦只訂這一期選擇權（價平優先），先給每檔「成交」頻道，額度（`fubon_max_subs`，預設 200）有剩再給前 `fubon_books`（預設 60）檔即時五檔；額度外的履約價照舊由期交所公開報價補（約 5 秒）。富邦這條線不連現貨 websocket、不抓分K。
+- 群益：訂台指期／小台／微台、加權／櫃買、2330／2412、台股 VIX 候選代碼，加上海外報價、帳戶權益、歷史日K與分K，跟 `mode: "capital"` 一樣，只是不訂選擇權。
+- 富邦的狀態寫在 `status.fubon_options`，不會蓋掉群益的連線狀態；富邦斷線只影響選擇權（期交所公開報價照常補），群益斷線不影響富邦選擇權。
+- 富邦登入失敗時群益下一輪（1 分鐘內）重讀代碼清單就把選擇權加訂回來，不用重開後端。
 - 夜盤自動改訂 afterHours，日夜盤切換時重連；盤中 120 秒沒行情自動重連。
-- 分K：台指期、加權、櫃買、2330、2412 每 10 分鐘用富邦 REST 重抓。
-- **混合模式**（`capital_extras: true`，預設）：富邦模式下群益**同時保持連線**，只負責富邦沒有的項目——
-  富台／摩台／美元指數／美元台幣海外報價、帳戶權益（只讀）、群益歷史日K（分K富邦還沒抓到時才用群益的補）。
-  群益這條線不訂國內報價、不跑國內停滯重連；它的狀態寫在 `/api/health` 的 `capital.capital_extras`，
-  **群益斷線或登入失敗只影響這幾項**，台指期／選擇權／指數／個股照樣走富邦。沒填群益帳密時這幾項顯示延遲，富邦不受影響。
-- 富邦失敗（`fubon_fallback: "capital"`）時，同一個群益連線就地升級成全功能（不會開第二個群益元件）；
-  群益附屬那條線沒起來時才另外開一個群益。`capital_extras: false` 可關掉群益附屬連線。
-- 指數卡來源標示：國內項目寫「富邦即時」，海外項目寫「群益即時」。
-- 程式：`fubon_adapter.py`（轉接層）、`fubon_check.py`（連線測試）、`test_fubon_adapter.py`（假 SDK 離線測試）。
+- 程式：`fubon_adapter.py`（轉接層，`FubonOptionsStore`＝只放行選擇權的 store 外層）、`fubon_check.py`（連線測試）、`test_fubon_adapter.py`（假 SDK 離線測試）。
