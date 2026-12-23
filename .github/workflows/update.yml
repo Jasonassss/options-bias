@@ -7,7 +7,7 @@ on:
   workflow_dispatch: {}       # 可在 Actions 頁面手動執行
   push:                       # 改了程式或排程就馬上跑一次
     branches: [main]
-    paths: [build_market.py, build_cb.py, build_kbars.py, build_signals.py, build_edges.py, build_multik.py, build_stocks.py, build_global.py, build_margin8.py, backtests/daily_settle.py, backtests/combo_chip.py, options_bias_monitor.py, .github/workflows/update.yml]
+    paths: [build_market.py, build_cb.py, build_kbars.py, build_signals.py, build_edges.py, build_multik.py, build_stocks.py, build_global.py, build_margin8.py, backtests/daily_settle.py, backtests/combo_chip.py, backtests/regime_fix.py, options_bias_monitor.py, .github/workflows/update.yml]
 permissions:
   contents: write
 concurrency:
@@ -56,6 +56,9 @@ jobs:
         continue-on-error: true     # 失敗不影響其他資料更新
       - name: 籌碼×價格組合預警（docs/data/combo_chip.json；只算凍結組合今天亮不亮＋凍結後新樣本）
         run: python backtests/combo_chip.py live
+        continue-on-error: true     # 失敗不影響其他資料更新
+      - name: 台指高點預警觀察中（docs/data/regime_fix.json watch_alert；達有效門檻 push.py 才推）
+        run: python backtests/regime_fix.py live
         continue-on-error: true     # 失敗不影響其他資料更新
       - name: 加權/櫃買/台指 多週期K（docs/data/multik.json；cache/multik_hist.json 累積）
         run: python build_multik.py --out docs/data
