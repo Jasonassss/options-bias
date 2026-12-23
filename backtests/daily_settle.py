@@ -184,3 +184,11 @@ def main():
 
 if __name__ == "__main__":
     main()
+    # 脆弱反彈觀察每日結算（2026-12-24 加入，觀察層不進燈號）：
+    # 重算分數/成分與後1/3/5日大跌事件，寫 docs/data/fragile.json。
+    # 失敗不影響上面的 verify_log 結算。
+    try:
+        import fragile_rebound
+        fragile_rebound.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"脆弱反彈觀察結算失敗（不影響 verify_log）：{ex}")
