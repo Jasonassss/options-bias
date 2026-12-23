@@ -117,6 +117,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>區間撐壓互換觀察卡（sweet 規則版・預設關・不進燈號）</h2>`
       + `<div class="sw-row"><b>這個指標做什麼用：</b>把前高前低密集的位置畫成「區間色帶」（不是一條線），看價格突破區間後回測守不守得住——守住代表舊壓力變新支撐（撐壓互換），是 sweet 緩衝帶/中繼站的規則版。<b>看多久：</b>60分K區間看數日、日K區間看數週波段。</div>`
+      + `<div class="sw-row"><b>sweet 最新主張（12/22 22:08，附圖已讀：台指近全60分K現價38,195，紅圈圈現價）：</b>前一條 39,153 未站回、價格跌出緩衝帶，這條方向結算正確。新線是 <b>38,353</b>：看 60 分K（約數日短線），三根 60 分K 內站回 38,353 才算假跌破、重回區間，之後才有機會先回中繼 <b>39,153</b>、再看頂 <b>39,655</b>；三根內站不回 38,353，就不是假跌破、偏真跌破，反彈先當壓力、不要預設會回頂。觀察模式、不進燈號。</div>`
       + `<div class="sw-row"><button type="button" data-sw-toggle="sweetzone">區間撐壓互換：關</button></div>`
       + `<div class="sw-row" data-sw-reading>日K資料載入中…</div>`
       + `<div class="sw-row" data-sw-zones></div>`
