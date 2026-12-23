@@ -50,6 +50,10 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Muse 差距翻轉警戒＋本盤30分鐘斜率觀察卡（學自別人的「選擇權買賣量監控」站，使用者同意加入；分支 muse/gapflip-slope-card，待合併後確認正式站）：
+  - 做了什麼：①每日決策 OP 區新增整合觀察卡（decision.js v17，gapCard）：本盤 CALL/PUT 累積淨量口數、差距（CALL−PUT）、金叉/死叉、最近30分鐘迴歸斜率（口/分）、整期累積近似、翻邊提醒＋gaplog 前向驗證紀錄；白話寫明累積看格局、本盤+斜率看當天、PUT淨賣不保證不跌、12/22與12/23實例。②backend/op_flow.py snapshot series 加 cn/pn/cc/pc、prior_cum（存檔舊日合計，近似、換約不切分）；**使用者電腦需同步 op_flow.py 並重開後端，斜率才有資料**（差距用既有 totals 口數、舊後端也能顯示）。③backtests/opflow_cross.py 擴充斜率訊號驗證＋selftest；⑦準確度新增待驗證條目（accuracy.js v56）、guide.js v8 加白話條目。
+  - 證據：opflow_cross selftest 過、合成資料斜率訊號可跑；gapCompute 以12/23實例（CALL-12,126 vs PUT-11,088）正確判強空+斜率強空；gapCard 渲染模擬過；backend test_backend/test_wall_push/test_telegram_control 全過（1跳過）。
+  - 限制：樣本極少（來源站2/2、12/22混合），滿30次翻邊才評分級；08:35排程讀 gaplog 前向結算。**燈號未動**、config/帳密未動。
 - 2026-12-23 Claude 修正富邦分工：**富邦只負責選擇權報價**，其他全部照舊群益（使用者：「那就富邦專門選擇權的部分」，取代下一條 PR #230 的混合模式；分支 claude/fubon-options-only，Claude 自行合併，待 Muse 事後檢查）：
   - 移除 PR #230 的 CapitalExtrasStore／extras_only／promote，capital_adapter.py 回到 PR #229 版本，只多 merge_live_chain 讀 status.option_provider（來源字「群益 API＋富邦 Neo API（選擇權）」）。config 的 capital_extras 拿掉。
   - fubon_adapter.py 新增 FubonOptionsStore（只放行選擇權代碼；set_status 寫 status.fubon_options，訂閱成功才設 option_provider；不寫K線、不吃K線重抓旗標）與 options_only（只連 futopt websocket、只訂選擇權、不抓分K、不查期貨近月）。

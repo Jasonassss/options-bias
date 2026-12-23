@@ -584,6 +584,90 @@ ${chart}
   }
 
   window.__txoPurple.card = purpleCard;
+
+  // 差距翻轉警戒＋本盤30分鐘斜率（學自「選擇權買賣量監控」站，2026-12-23 加入，觀察卡不進燈號）：
+  // CALL/PUT 本盤淨量口數（外盤-內盤）兩條累積線，差距 = CALL累積 − PUT累積。
+  // CALL 累積淨賣突然大擴、超過 PUT 淨賣（差距翻負）＝強空警訊；反向差距翻正擴大＝偏多。
+  // PUT 大量淨賣是長期部位、不保證當天不跌（12/22 PUT累積-11,800 仍跌853點）；
+  // 當天方向看本盤＋最近30分鐘斜率（迴歸，口/分），累積只看格局。
+  // 實例：12/23 盤前 CALL累積-12,126 vs PUT-11,088 差距翻負，當日加權跌1,396點。
+  let gapPrev = ld('txo.gapPrev.v1', null);
+  function slope30(pts, key) {
+    const w = pts.slice(-30);
+    if (w.length < 10 || w.some(x => x[key] == null)) return null;
+    const mx = (w.length - 1) / 2, my = w.reduce((a, x) => a + x[key], 0) / w.length;
+    let num = 0, den = 0;
+    w.forEach((x, i) => { num += (i - mx) * (x[key] - my); den += (i - mx) ** 2 });
+    return den ? num / den : null;
+  }
+  function gapCompute(d) {
+    if (!d?.available) return null;
+    const cc = d.call_net_contracts, pc = d.put_net_contracts;
+    if (cc == null || pc == null) return null;
+    const ser = (d.series || []).filter(x => x.cc != null && x.pc != null);
+    const gap = cc - pc;
+    const state = cc < 0 && gap < 0 ? 'strongBear'
+      : cc > 0 && gap > 0 ? 'bull'
+      : pc < 0 && gap > 0 ? 'calmBull' : 'mixed';
+    let cross = null;
+    for (let i = 1; i < ser.length; i++) {
+      const a = ser[i - 1].cc - ser[i - 1].pc, b = ser[i].cc - ser[i].pc;
+      if (a <= 0 && b > 0) cross = { t: ser[i].t, kind: '金叉（差距翻正）', up: true };
+      else if (a >= 0 && b < 0) cross = { t: ser[i].t, kind: '死叉（差距翻負）', up: false };
+    }
+    const sc = slope30(ser, 'cc'), sp = slope30(ser, 'pc');
+    const slopeState = sc == null || sp == null ? null
+      : sc < 0 && sp > 0 ? 'strongBear' : sc > 0 && sp < 0 ? 'strongBull'
+      : sc > sp ? 'leanBull' : sc < sp ? 'leanBear' : 'flat';
+    const prior = d.prior_cum;
+    return { cc, pc, gap, state, cross, sc, sp, slopeState, n: ser.length,
+             whole: prior ? { cc: prior.call + cc, pc: prior.put + pc, days: prior.days } : null };
+  }
+  window.__txoGap = { compute: gapCompute, slope30 };
+  async function gapLog(rec) {
+    try { const log = await Store.load('gaplog');
+      if (log.some(r => r.key === rec.key)) return;
+      log.push(rec); Store.save('gaplog', log.slice(-500)); } catch (e) {}
+  }
+  const GAP = {
+    strongBear: ['🚨 差距翻負・強空警戒', '#35d07f', 'CALL 賣壓已經超過 PUT 賣壓：賣 Call 壓上方的人比賣 Put 撐下方的人還積極，這是這站最值得學的警訊。反彈容易被壓、跌破支撐容易加速，先守紀律、別接刀；差距翻回正才解除警戒'],
+    bull: ['差距為正・偏多格局', '#ff4d4f', 'CALL 買盤累積贏過 PUT，資金偏多；拉回守支撐偏多看，追高仍看 SC 壓力牆'],
+    calmBull: ['PUT 淨賣撐盤・不看跌格局', '#ff8a8a', 'PUT 賣方守下方、CALL 賣壓還沒擴大，格局不看跌；但 PUT 淨賣是長期部位、不保證今天不跌（12/22 就是這樣跌 853 點），當天方向看下面斜率'],
+    mixed: ['差距拉扯・方向未定', '#f5c518', 'CALL 與 PUT 累積互相拉扯，沒有一邊明顯贏；等差距翻邊或斜率同向再判，不猜'] };
+  const SLOPE = {
+    strongBear: ['CALL 降＋PUT 升・短線強空', '#35d07f', '最近30分鐘買 Call 的在退、買 Put 避險的在進，短線賣壓正在加速'],
+    strongBull: ['CALL 升＋PUT 降・短線強多', '#ff4d4f', '最近30分鐘買 Call 的在進、PUT 被賣掉，短線買盤正在加速'],
+    leanBull: ['斜率偏多', '#ff8a8a', '最近30分鐘 CALL 累積走得比 PUT 強，短線動能偏多但不是強多組合'],
+    leanBear: ['斜率偏空', '#7fe8a8', '最近30分鐘 CALL 累積走得比 PUT 弱，短線動能偏空但不是強空組合'],
+    flat: ['斜率持平', '#f5c518', '最近30分鐘兩邊速度差不多，短線沒方向'] };
+  function gapCard(d, px) {
+    const head = `<div><b style="color:#ffb020;font-size:17px">差距翻轉警戒＋本盤斜率（觀察卡）</b><span class="bd">待驗證・不進燈號</span></div>`;
+    const teach = `<p class="muted"><b>怎麼看（白話）</b>：這張卡看「賣 Call 壓上方」和「賣 Put 撐下方」哪邊贏。差距＝CALL累積淨量−PUT累積淨量（口）。<b class="g">CALL 賣壓突然大擴、超過 PUT（差距翻負）＝強空警訊</b>；差距翻正擴大＝偏多。<b>累積看格局、本盤＋30分鐘斜率看當天方向</b>：PUT 大量淨賣是好幾天累積的長期部位，不保證今天不跌——12/22 PUT累積 −11,800 口，當天照樣跌 853 點；12/23 盤前 CALL累積 −12,126 超過 PUT −11,088 差距翻負，當天大跌 1,396 點。看多久：本盤是今天這一盤、斜率是最近30分鐘、整期累積是這組結算前格局。觸發：差距由正翻負（死叉）或 CALL 斜率轉負且 PUT 斜率轉正；失效：差距翻回正、斜率轉回 CALL 升＋PUT 降。</p>`;
+    const G = gapCompute(d);
+    if (!G) return `<div class="sig" style="margin-top:12px;border-top:4px solid #ffb020">${head}
+<p><b>接上即時報價後啟用。</b>目前沒有本盤 CALL/PUT 淨量口數，不編造。</p>${teach}</div>`;
+    const [label, col, desc] = GAP[G.state];
+    const day = d.day || todayISO(), hm = (d.last_at || '').slice(11, 16);
+    // 翻邊提醒＋前向驗證紀錄（量太少不判，避免開盤噪音）
+    if (gapPrev?.day === day && gapPrev.state !== G.state && (d.classified_contracts || 0) >= 200) {
+      const text = `⚖️ 差距翻邊：${GAP[gapPrev.state][0]} → ${label}（CALL累積 ${s(G.cc)} 口、PUT累積 ${s(G.pc)} 口、差距 ${s(G.gap)} 口）`;
+      gapLog({ key: `gap-${day}-${hm}-${G.state}`, date: day, time: hm, type: 'flip',
+               from: gapPrev.state, to: G.state, cc: G.cc, pc: G.pc, gap: G.gap,
+               slope_call: G.sc, slope_put: G.sp, px, text });
+      if (!d.demo) Alerts.fire(`gap-flip-${day}-${G.state}-${hm.slice(0, 2)}`, text, G.state === 'bull' || G.state === 'calmBull');
+    }
+    if ((d.classified_contracts || 0) >= 200) { gapPrev = { day, state: G.state }; sv('txo.gapPrev.v1', gapPrev); }
+    const slopeHtml = G.slopeState
+      ? `<p><b style="color:${SLOPE[G.slopeState][1]};font-size:19px">${SLOPE[G.slopeState][0]}</b>　CALL 斜率 <b class="${cls(G.sc)}" style="font-size:18px">${s(G.sc, 1)} 口/分</b>・PUT 斜率 <b class="${cls(-G.sp)}" style="font-size:18px">${s(G.sp, 1)} 口/分</b>（最近${Math.min(30, G.n)}分鐘迴歸）。${SLOPE[G.slopeState][2]}。</p>`
+      : `<p class="muted">30分鐘斜率：${G.n < 10 ? `本盤分鐘資料只有 ${G.n} 分鐘，滿10分鐘才判` : '後端還沒送每分鐘口數（需重開新版後端），先只看差距'}，不編造。</p>`;
+    return `<div class="sig" style="margin-top:12px;border-top:4px solid ${col}">${head}
+<p><b style="color:${col};font-size:24px">${label}</b></p>
+<p>本盤 CALL 累積淨量 <b class="${cls(G.cc)}" style="font-size:20px">${s(G.cc)} 口</b>（負＝賣Call較多）・PUT 累積淨量 <b class="${cls(-G.pc)}" style="font-size:20px">${s(G.pc)} 口</b>（負＝賣Put較多、不看跌）・差距 <b class="${cls(G.gap)}" style="font-size:22px">${s(G.gap)} 口</b>${G.cross ? `・本盤最近交叉：<b class="${G.cross.up ? 'r' : 'g'}">${G.cross.t} ${G.cross.kind}</b>` : '・本盤尚未交叉'}${G.whole ? `・整期累積（存檔${G.whole.days}日＋本盤，近似）CALL <b class="${cls(G.whole.cc)}">${s(G.whole.cc)} 口</b>／PUT <b class="${cls(-G.whole.pc)}">${s(G.whole.pc)} 口</b>` : ''}</p>
+<p>${desc}。</p>${slopeHtml}${teach}
+<p class="muted">口徑：快照內外盤分類估算口數（非逐筆、遠端履約價期交所補價不計），學自「選擇權買賣量監控」站的判讀邏輯、數字是本站自己算的。樣本還少（該站驗證 2/2、12/22 混合），翻邊自動記錄供每日08:35前向驗證（翻邊後當日/隔日方向與幅度），滿30次翻邊才評分級；不改燈號、不是買賣建議。</p></div>`;
+  }
+  window.__txoGap.card = gapCard;
+
   async function opflow(el, bars, temp) {
     const box = el.querySelector('#opflow'); if (!box) return;
     const px = S.chain.underlying.price, g = gates(bars, px), iv = atmIV();
@@ -601,7 +685,7 @@ ${chart}
     if (!d?.available) {
       box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
 <p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
-<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${bcspCard(d, px)}${purpleCard(d, px)}${histHtml}${gateHtml}`;
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${gapCard(d, px)}${bcspCard(d, px)}${purpleCard(d, px)}${histHtml}${gateHtml}`;
       bindPurple(el, bars, temp); return;
     }
     const tl = d.tail || {}, tt = tl.totals || {};
@@ -635,7 +719,7 @@ ${chart}
 <div class="sig"><div><b>Put 淨流</b><span class="bd">BP−SP</span></div><p><b class="${cls(-d.put_net)}" style="font-size:24px">${wanS(d.put_net)}</b></p><p class="muted">買 Put（BP）${wan(t.BP.premium)} 元／${n(t.BP.contracts)} 口・賣 Put（SP）${wan(t.SP.premium)} 元／${n(t.SP.contracts)} 口；淨 ${s(d.put_net_contracts)} 口（Put 淨流為負＝賣 Put 較多，偏多）</p></div>
 <div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
 </div>
-<p><b>${verdict}</b>${align}。</p>${bcspCard(d, px)}${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
+<p><b>${verdict}</b>${align}。</p>${gapCard(d, px)}${bcspCard(d, px)}${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
 <p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
     bindPurple(el, bars, temp);
   }
