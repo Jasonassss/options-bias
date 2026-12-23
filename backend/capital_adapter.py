@@ -132,13 +132,16 @@ class QuoteStore:
         with self._lock:
             self.account.update(kw)
 
-    def put(self, code, q):
+    def put(self, code, q, primary=True):
+        """primary=False：備援來源（期交所公開報價）補的值，不算群益最後報價時間、不餵 OP 籌碼流，
+        避免群益斷線時被備援資料蓋住而看不出來。"""
         q = dict(q)
         q["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
         with self._lock:
             self._q[code] = q
-            self.status["last_quote_at"] = q["updated"]
-        if self.listener:
+            if primary:
+                self.status["last_quote_at"] = q["updated"]
+        if primary and self.listener:
             try:
                 self.listener(code, q)
             except Exception:  # noqa: BLE001
@@ -222,11 +225,23 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
             code = option_code(root, row["k"], expiry, side, template)
             q = store.get(code)
             o = row.setdefault(side, {})
+            if q and q.get("price") is None and (q.get("bid") is not None or q.get("ask") is not None):
+                # 今天還沒成交、只有即時掛單：成交欄留空（不拿昨天結算價冒充今天成交），掛單照即時
+                o.update(px=None, last=None, chg=None, pct=None, bid=q.get("bid"), ask=q.get("ask"),
+                         live=True, t=q.get("updated"))
+                if q.get("src"):
+                    o["src"] = q["src"]
+                hit += 1
+                continue
             if not q or q.get("price") is None:
                 o["live"] = False  # 沒收到即時成交價：這格是盤後值，前端要反灰標示
                 continue
             o["live"] = True
             o["t"] = q.get("updated")  # 這檔最後一次收到報價的時間，前端判斷停住沒
+            if q.get("src"):
+                o["src"] = q["src"]          # mis＝期交所公開報價補的（約 5 秒延遲）
+            if q.get("trade_time"):
+                o["tt"] = q["trade_time"]    # 最後成交時間（期交所才有）
             o["px"] = o["last"] = q["price"]
             if q.get("bid") is not None:
                 o["bid"] = q["bid"]
@@ -1172,8 +1187,9 @@ class CapitalAdapter:
                 core = [c for c in self.codes if OPT_CODE_RE.match(c)][:OPT_CORE]
                 stale = []
                 for code in core:
-                    age = quote_age_sec((store.get(code) or {}).get("updated"))
-                    if age is None or age > 90:
+                    cq = store.get(code) or {}
+                    age = quote_age_sec(cq.get("updated"))
+                    if age is None or age > 90 or cq.get("src") == "mis":  # 期交所備援補的不算群益有在跳
                         stale.append(code)
                 diag["option_stale"] = len(stale)
                 diag["option_stale_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
