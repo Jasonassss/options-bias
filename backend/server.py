@@ -635,9 +635,21 @@ class Backend:
                {"side": side, "strike": r["k"]}
                for r in chain.get("rows", []) for side in ("c", "p")}
         self.opflow.code_map.update(opt)  # 只加不刪：舊合約當天累積的流量照樣認得
+        # 價平優先（2026-12-23）：群益第 2 頁只拿到開機快照、收不到即時跳動，
+        # 舊版從高履約價往低排，行情一跌，價平附近剛好落在第 2 頁停住。
+        # 改成離現價近的先訂，轉接層每分鐘依最新台指期重排，價平附近一定在第 1 頁。
+        ref = None
+        for code in (self.cfg["tx_code"], "TSEA"):
+            q = self.store.get(code) if hasattr(self, "store") else None
+            if q and q.get("price"):
+                ref = q["price"]
+                break
+        if ref is None:
+            ref = (chain.get("underlying") or {}).get("price") or 0
+        opt_codes = sorted(opt, key=lambda c: (abs(opt[c]["strike"] - ref), opt[c]["side"]))
         return [self.cfg["tx_code"], self.cfg.get("mtx_code", "MTX00"),
                 self.cfg.get("tmf_code", "TM0000"), "2330", "2412"] + DOMESTIC_INDEX_CODES \
-            + DOMESTIC_VIX_CANDIDATES + list(opt)  # 台股VIX候選擴大再試訂；驗不過只記diag不顯示頂欄
+            + DOMESTIC_VIX_CANDIDATES + opt_codes  # VIX候選驗不過的會被濾掉、不佔頁；驗過的（TAIWANVIX）留第 1 頁
 
 
     def atm_iv_approx(self):
