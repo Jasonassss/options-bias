@@ -192,3 +192,10 @@ if __name__ == "__main__":
         fragile_rebound.live()
     except Exception as ex:  # noqa: BLE001
         print(f"脆弱反彈觀察結算失敗（不影響 verify_log）：{ex}")
+    # 皓角護盤背離觀察每日結算（2026-12-24 加入，觀察層不進燈號）：
+    # 重算背離讀數與事件後1/5/20日，寫 docs/data/haojiao.json。
+    try:
+        import haojiao_divergence
+        haojiao_divergence.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"皓角護盤背離結算失敗（不影響 verify_log）：{ex}")
