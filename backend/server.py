@@ -116,6 +116,9 @@ from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
                              chain_root, in_domestic_session, merge_live_chain,
                              option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
+from fubon_adapter import FubonAdapter  # noqa: E402
+
+LIVE_MODES = ("capital", "fubon")  # 有真即時報價的模式（富邦主、群益備援）
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
 import wall_push  # noqa: E402
@@ -306,8 +309,15 @@ class Backend:
             MockAdapter(self.store, chain, self.template).start()
         elif mode == "off":
             self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
+        elif mode == "fubon":
+            # 富邦主：登入失敗／沒裝 SDK／沒填帳密時，fubon_fallback="capital"（預設）自動改用群益
+            def to_capital():
+                self.store.set_status(provider="群益 API（富邦備援）")
+                CapitalAdapter(self.store, self.cfg, self.live_codes).start()
+            FubonAdapter(self.store, self.cfg, self.live_codes, fallback=to_capital).start()
         else:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
+        if mode in LIVE_MODES:
             if self.cfg.get("mis_options", True):  # 群益第 1 頁以外的履約價用期交所公開報價補（約 5 秒延遲）
                 from mis_options import MisOptionFiller
                 MisOptionFiller(self.store, self.eod_chain, self.live_codes).start()
@@ -876,7 +886,7 @@ class Backend:
             while True:
                 _time.sleep(5)
                 try:
-                    if self.cfg.get("mode") == "capital" and self.store.status.get("state") != "subscribed":
+                    if self.cfg.get("mode") in LIVE_MODES and self.store.status.get("state") != "subscribed":
                         continue
                     self.chip_alerts.evaluate(self.chain())
                 except Exception:  # noqa: BLE001
@@ -892,7 +902,7 @@ class Backend:
         self.wall_push_status = "關閉（config wall_push=false）"
         # 使用者 2026-12-23：Windows 也先不用跳；config "wall_push_windows": true 才開
         self.wall_outlet = wall_push.LocalOutlet(windows_notify if self.cfg.get("wall_push_windows") is True else None)
-        if self.cfg.get("mode") != "capital":
+        if self.cfg.get("mode") not in LIVE_MODES:
             return
 
         def fetch():
@@ -1016,7 +1026,7 @@ class Backend:
                 b["l"] = min(b["l"], tx["price"])
                 b["live"] = True
             m["source"] = ("示範報價（後端 mock）＋期交所盤後籌碼" if self.cfg.get("mode") == "mock"
-                           else "群益 API 即時報價（本機後端）＋期交所盤後籌碼")
+                           else f"{self.store.status.get('provider') or '群益 API'} 即時報價（本機後端）＋期交所盤後籌碼")
             m["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
         return m
 
@@ -1235,6 +1245,15 @@ def config_problems(cfg, config_path):
         elif not uid or not pwd:
             problems.append("config.json 的 capital_id / capital_password 還沒填，"
                             "填好存檔後重新啟動才會連群益（目前先顯示盤後資料）。")
+    elif cfg.get("mode") == "fubon":
+        from fubon_adapter import missing_fields
+        if not os.path.exists(config_path):
+            problems.append("找不到 config.json，已用範本幫你建立，請填富邦欄位後存檔再重新啟動。")
+        else:
+            miss = missing_fields(cfg)
+            # 有群益備援時不算問題（不跳記事本，watchdog 重開才不會一直開視窗），狀態頁會標「富邦未填、改用群益」
+            if miss and str(cfg.get("fubon_fallback", "capital")).lower() != "capital":
+                problems.append("config.json 的 " + " / ".join(miss) + " 還沒填（富邦），目前先顯示盤後資料。")
     return problems
 
 
@@ -1256,7 +1275,7 @@ def ensure_config_file(config_path):
 def main():
     ap = argparse.ArgumentParser(description="options-bias 本機後端（群益 API 轉接）")
     ap.add_argument("--config", default=os.path.join(HERE, "config.json"))
-    ap.add_argument("--mode", choices=["capital", "mock", "off"],
+    ap.add_argument("--mode", choices=["fubon", "capital", "mock", "off"],
                     help="覆寫 config 的 mode（mock=示範報價，只供測試）")
     ap.add_argument("--port", type=int)
     ap.add_argument("--open", action="store_true",
