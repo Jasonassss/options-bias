@@ -50,6 +50,13 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 主動買賣淨量改用富邦逐筆、擴大涵蓋（使用者：「實測富邦」→「三項都做」；分支 claude/fubon-opflow，Claude 自行合併，待 Muse 事後檢查）：
+  - 實測（夜盤，另開連線不影響後端）：富邦每條連線最多 300 個訂閱（同一期 338 檔訂到第 301 個回 Subscription limit exceeded）；每筆成交訊息都附成交當下買賣價（65 秒 291 筆全有），可直接分外盤／內盤。群益：選擇權約 92 檔、逐筆約 4 檔。
+  - 使用者 18:43 已把電腦 mode 切成 fubon（富邦只負責選擇權），OP 籌碼流從那時起吃富邦逐筆（store.listener 本來就接主報價）。
+  - (1) 擴大涵蓋：fubon_adapter options_only 時用富邦 tickers 補訂同一期 T 字報價以外的履約價（same_expiry_symbols，離價平由近到遠，每天每盤別查一次），on_extra 回呼讓 server 把新代碼加進 opflow.code_map（option_side_strike 解析買賣權與履約價）。真 SDK 實測：290 檔成交＋10 檔五檔、300 個訂閱都拿到伺服器 id、價平移動重排 0 錯誤。T 字報價那幾十檔一定在，MIS 補價範圍不變。
+  - (2) 上限：fubon_max_subs 預設 200→300；plan_subscriptions 加 reserve_books（options_only 時預設 fubon_books_reserved=10，檔數超過上限才保留給價平五檔）；狀態字分開寫「T 字報價額度外由期交所補」與「最遠的 N 檔超過 300 上限未訂」。
+  - (3) 前測分段：OpFlowTracker 加 sources（set_source 換源才記一筆，存進 opflow.json 與 opflow_days/*.json、snapshot 也帶），server.live_codes 每分鐘依 mode／option_provider 記「群益 API 快照」或「富邦 Neo API 逐筆」（富邦登入中／重連中不記）；backtests/opflow_cross.py 加 KNOWN_SOURCES（2026-12-23 12:14 群益、18:43 富邦）與交叉訊號依資料源分段；accuracy.js 主動買賣淨量卡註明切換（v=57）。
+  - 驗證：test_fubon_adapter 27（新增 5）、test_backend 64、test_wall_push 20（1 跳過）、test_telegram_control 26、opflow_cross selftest 全過。
 - 2026-12-23 Muse 差距翻轉警戒＋本盤30分鐘斜率觀察卡（學自別人的「選擇權買賣量監控」站，使用者同意加入；分支 muse/gapflip-slope-card，待合併後確認正式站）：
   - 做了什麼：①每日決策 OP 區新增整合觀察卡（decision.js v17，gapCard）：本盤 CALL/PUT 累積淨量口數、差距（CALL−PUT）、金叉/死叉、最近30分鐘迴歸斜率（口/分）、整期累積近似、翻邊提醒＋gaplog 前向驗證紀錄；白話寫明累積看格局、本盤+斜率看當天、PUT淨賣不保證不跌、12/22與12/23實例。②backend/op_flow.py snapshot series 加 cn/pn/cc/pc、prior_cum（存檔舊日合計，近似、換約不切分）；**使用者電腦需同步 op_flow.py 並重開後端，斜率才有資料**（差距用既有 totals 口數、舊後端也能顯示）。③backtests/opflow_cross.py 擴充斜率訊號驗證＋selftest；⑦準確度新增待驗證條目（accuracy.js v56）、guide.js v8 加白話條目。
   - 證據：opflow_cross selftest 過、合成資料斜率訊號可跑；gapCompute 以12/23實例（CALL-12,126 vs PUT-11,088）正確判強空+斜率強空；gapCard 渲染模擬過；backend test_backend/test_wall_push/test_telegram_control 全過（1跳過）。

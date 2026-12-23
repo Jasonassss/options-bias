@@ -368,6 +368,83 @@ class OptionsOnly(unittest.TestCase):
         self.assertIn("富邦", src)
 
 
+class FullExpiry(unittest.TestCase):
+    """富邦補訂同一期全部履約價（主動買賣淨量涵蓋約 290 檔）、上限 300、前測資料源分段。"""
+
+    def test_side_strike(self):
+        self.assertEqual(F.option_side_strike("TXY38750L6"), ("c", 38750))
+        self.assertEqual(F.option_side_strike("TXY38750X6"), ("p", 38750))
+        self.assertEqual(F.option_side_strike("TXO9800A7"), ("c", 9800))
+        self.assertEqual(F.option_side_strike("TX00"), (None, None))
+
+    def test_same_expiry_symbols(self):
+        have = ["TXY38000L6", "TXY38000X6", "TXY38100L6"]
+        tick = [{"symbol": s} for s in ("TXY38000L6", "TXY39000L6", "TXY37000X6", "TXY38200X6",
+                                        "TX538200L6", "TXY38200A7", "TXFA7", "TXY38200L5")]
+        # 依離價平（38000）由近到遠；同距離買權在前。不同根碼／月份碼／年碼／期貨都不算
+        self.assertEqual(F.same_expiry_symbols(have, tick), ["TXY38200X6", "TXY39000L6", "TXY37000X6"])
+        self.assertEqual(F.same_expiry_symbols([], tick), [])
+
+    def test_plan_reserve(self):
+        items = [(f"c{i}", "futopt", f"s{i}") for i in range(338)]
+        tr, bk, sk = F.plan_subscriptions(items, 300, 60, reserve_books=10)
+        self.assertEqual((len(tr), len(bk), len(sk)), (290, 10, 48))
+        self.assertEqual(len(tr) + len(bk), 300)
+        tr, bk, sk = F.plan_subscriptions(items[:122], 300, 60, reserve_books=10)
+        self.assertEqual((len(tr), len(bk), len(sk)), (122, 60, 0))      # 沒超過額度：五檔照舊 60
+
+    def test_adapter_subscribes_full_expiry(self):
+        chain = [f"TXY{k}{s}6" for k in range(37500, 38110, 50) for s in "LX"]     # 26 檔（T 字報價）
+        allk = [{"symbol": f"TXY{k}{s}6"} for k in range(33000, 43050, 50) for s in "LX"]   # 402 檔
+
+        class Intra(FakeIntraday):
+            def tickers(self, **kw):
+                self.calls.append(("tickers", kw))
+                return {"data": allk} if kw.get("type") == "OPTION" else super().tickers(**kw)
+        store, got = QuoteStore(), []
+        a = F.FubonAdapter(F.FubonOptionsStore(store), dict(SECRET), lambda: chain, sdk_loader=lambda: FAKE_MOD,
+                           clock=lambda: at("2026-12-23T21:00"), options_only=True, on_extra=got.append)
+        a.mod = FAKE_MOD
+        a.sdk, _ = a.login()
+        a.sdk.marketdata.rest_client.futopt.intraday = Intra("futopt")
+        a._connect()
+        subs = a.sdk.marketdata.websocket_client.futopt.subs
+        trades = [s["symbol"] for s in subs if s["channel"] == "trades"]
+        books = [s["symbol"] for s in subs if s["channel"] == "books"]
+        self.assertEqual(len(subs), 300)                                     # 富邦上限 300
+        self.assertEqual((len(trades), len(books)), (290, 10))
+        self.assertTrue(set(chain) <= set(trades))                          # T 字報價那 26 檔一定在
+        self.assertEqual(len(got[0]), 402 - 26)
+        self.assertTrue(all(s.get("afterHours") for s in subs))
+        dist = lambda s: abs(int(s[3:8]) - 37500)  # noqa: E731
+        far = [s for s in trades if s not in chain]
+        left = [s for s in got[0] if s not in trades]
+        self.assertLessEqual(max(map(dist, far)), min(map(dist, left)))     # 補的是離價平近的，沒排到的是最遠的
+        a._resubscribe()                                                    # 再排一次不重訂、不重查 tickers
+        self.assertEqual(len(a.sdk.marketdata.websocket_client.futopt.subs), 300)
+        self.assertEqual(len([c for c in a.sdk.marketdata.rest_client.futopt.intraday.calls if c[0] == "tickers"]), 1)
+
+    def test_opflow_sources_persist_and_archive(self):
+        import tempfile
+        from op_flow import OpFlowTracker
+        with tempfile.TemporaryDirectory() as tmp:
+            now = dt.datetime.now(TW)
+            t = OpFlowTracker({"TXY38000L6": {"side": "c", "strike": 38000}},
+                              persist_path=os.path.join(tmp, "of.json"), archive_dir=os.path.join(tmp, "days"))
+            t.set_source("群益 API 快照", now)
+            t.set_source("群益 API 快照", now)
+            t.set_source("富邦 Neo API 逐筆", now)
+            self.assertEqual([s["source"] for s in t.sources], ["群益 API 快照", "富邦 Neo API 逐筆"])
+            t.observe("TXY38000L6", {"price": 100, "bid": 99, "ask": 100, "vol": 1}, now)
+            t.observe("TXY38000L6", {"price": 100, "bid": 99, "ask": 100, "vol": 3}, now)
+            t._save(1e12)
+            day = json.load(open(os.path.join(tmp, "days", t.day + ".json"), encoding="utf-8"))
+            self.assertEqual(len(day["sources"]), 2)
+            t2 = OpFlowTracker({}, persist_path=os.path.join(tmp, "of.json"))
+            self.assertEqual(len(t2.sources), 2)                              # 重開後端接續
+            self.assertEqual(len(t.snapshot()["sources"]), 2)
+
+
 class OptionsOnlyServer(unittest.TestCase):
     OPTS = ["TX438000L6", "TX438000X6"]
     REST = ["TX00", "MTX00", "TM0000", "TSEA", "OTCA", "2330", "2412"]
@@ -390,8 +467,9 @@ class OptionsOnlyServer(unittest.TestCase):
                 return True
 
         class Fub:
-            def __init__(s, store, cfg, codes, fallback=None, options_only=False):
+            def __init__(s, store, cfg, codes, fallback=None, options_only=False, on_extra=None):
                 made["fub"] = (store, codes, options_only)
+                made["on_extra"] = on_extra
                 s.fallback = fallback
 
             def start(s):
@@ -411,6 +489,9 @@ class OptionsOnlyServer(unittest.TestCase):
         self.assertIsInstance(fstore, F.FubonOptionsStore)
         self.assertTrue(only)
         self.assertEqual(fub_codes(), self.OPTS)
+        made["on_extra"](["TXY42000X6", "TX00"])                            # 富邦補訂的遠端履約價進 OP 籌碼流
+        self.assertEqual(be.opflow.code_map["TXY42000X6"], {"side": "p", "strike": 42000})
+        self.assertNotIn("TX00", be.opflow.code_map)
 
     def test_fubon_fail_capital_takes_options(self):
         be = self._backend()
