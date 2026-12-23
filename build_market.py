@@ -284,6 +284,69 @@ def linhou(cache, n=40):
             and not (per[d]["call_oi"] == 0 and per[d]["put_oi"] == 0)]
     return {"source": "期交所三大法人選擇權買賣權分計（全到期月合計）", "days": days[-n:]} if days else None
 
+
+def erge(cache, n=80):
+    """二哥不接刀警戒代理（觀察層、不進燈號）：散戶做多高＋賣方壓同時極端亮黃燈。
+    來源：二哥 2026-12-23 盤後「BP/SC 賣方壓、微台散戶一路做多，掉下來的刀子不接」。
+    原版是盤中主動買賣分類（BPSC）＋微台散戶即時值，公開盤後資料沒有盤中分類、
+    微台法人歷史本站未建，本站代理：①散戶比＝小台指 −三大法人淨未平倉÷全市場未平倉
+    （與 build_signals.mtx_retail 同口徑）②賣方壓＝三大法人選擇權未平倉
+    (SC+BP)÷(BC+SC+BP+SP)。兩者近250日百分位皆>=80 亮黃燈；百分位用含當日
+    的近250日（不足250用全部，至少60日才給百分位）。"""
+    oi, inst = {}, {}
+    for fn_ in sorted(glob.glob(os.path.join(cache, "fut_MTX_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        if "未沖銷契約數" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) - 2 or r[H["契約"]].strip() != "MTX" or r[H["交易時段"]].strip() != "一般":
+                continue
+            v = num(r[H["未沖銷契約數"]])
+            if v:
+                d = iso(r[H["交易日期"]])
+                oi[d] = oi.get(d, 0) + v
+    for fn_ in sorted(glob.glob(os.path.join(cache, "inst_MXF_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        c = next((i for h, i in H.items() if "未平倉" in h and "口數" in h and "淨額" in h), None)
+        if c is None:
+            continue
+        for r in rows:
+            if len(r) <= c:
+                continue
+            v = num(r[c])
+            if v is not None:
+                d = iso(r[H["日期"]])
+                inst[d] = inst.get(d, 0) + v
+    retail = {d: -inst[d] / oi[d] * 100 for d in oi if d in inst and oi[d]}
+    per = {}
+    for fn_ in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        if not H or "買方未平倉口數" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or ("臺指" not in r[H["商品名稱"]] and "台指" not in r[H["商品名稱"]]):
+                continue
+            cp = "call" if "CALL" in r[H["買賣權別"]].upper() or "買" in r[H["買賣權別"]] else "put"
+            d = iso(r[H["日期"]])
+            x = per.setdefault(d, {"bc": 0, "sc": 0, "bp": 0, "sp": 0})
+            x["bc" if cp == "call" else "bp"] += int(num(r[H["買方未平倉口數"]]) or 0)
+            x["sc" if cp == "call" else "sp"] += int(num(r[H["賣方未平倉口數"]]) or 0)
+    days = []
+    for d in sorted(set(retail) & set(per)):
+        x = per[d]
+        tot = x["bc"] + x["sc"] + x["bp"] + x["sp"]
+        if tot:
+            days.append({"d": d, "retail": round(retail[d], 2),
+                         "seller": round((x["sc"] + x["bp"]) / tot * 100, 2), **x})
+    for i, x in enumerate(days):
+        w = days[max(0, i - 249):i + 1]
+        if len(w) >= 60:
+            x["retail_pct"] = round(sum(y["retail"] < x["retail"] for y in w) / len(w) * 100, 1)
+            x["seller_pct"] = round(sum(y["seller"] < x["seller"] for y in w) / len(w) * 100, 1)
+    days = [x for x in days if "retail_pct" in x]
+    return {"source": "期交所盤後：小台散戶比反推＋三大法人選擇權未平倉賣方壓代理",
+            "days": days[-n:]} if days else None
+
 def taiex(cache, start, today):
     """加權指數每日收盤（證交所 FMTQIK，每月一包），算期現貨價差用。"""
     import requests
@@ -1099,6 +1162,14 @@ def main():
     except Exception as ex:  # noqa: BLE001
         print(f"  櫃買相對強弱失敗：{ex}")
         RS = None
+    print("小台散戶比＋賣方壓（二哥不接刀代理）")
+    try:
+        monthly("fut_MTX", "/cht/3/futDataDown", lambda s, e: {"down_type": "1", "commodity_id": "MTX", "commodity_id2": "", **q(s, e)}, start, today, a.cache, today, must="契約")
+        monthly("inst_MXF", "/cht/3/futContractsDateDown", lambda s, e: {**q(s, e), "commodityId": "MXF"}, start, today, a.cache, today, must="身份別")
+        EG = erge(a.cache)
+    except Exception as ex:  # noqa: BLE001
+        print(f"  二哥不接刀代理失敗：{ex}")
+        EG = None
     if not K:
         raise SystemExit("沒有抓到台指期日 K，可能是期交所網站異常，這次不更新")
 
@@ -1106,7 +1177,7 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "linhou": linhou(a.cache), "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
+        "opt_oi": O[-a.days:], "linhou": linhou(a.cache), "erge": EG, "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
         "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "otc_rs": "yahoo-proxy" if RS else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
