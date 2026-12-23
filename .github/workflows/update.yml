@@ -48,6 +48,9 @@ jobs:
       - name: 未平倉牆每日結算（docs/data/oiwall_live.json；cache/oi_walls.json 只補新的一天）
         run: python backtests/oi_wall.py live
         continue-on-error: true     # 失敗不影響其他資料更新
+      - name: 外資多空比風險預警（docs/data/bchip.json，⑦準確度頁圖表）
+        run: python backtests/bchip.py live
+        continue-on-error: true     # 失敗不影響其他資料更新
       - run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
