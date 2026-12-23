@@ -169,12 +169,14 @@ class QuoteStore:
                 return False
             self._kline_refresh_at = now
             self._kline_refresh_pending = True
+            self._kline_refresh_extras = True   # 混合模式：群益附屬連線（海外K）另外消費一份
             return True
 
-    def consume_kline_refresh(self):
+    def consume_kline_refresh(self, slot="main"):
+        attr = "_kline_refresh_extras" if slot == "extras" else "_kline_refresh_pending"
         with self._lock:
-            pending = self._kline_refresh_pending
-            self._kline_refresh_pending = False
+            pending = getattr(self, attr, False)
+            setattr(self, attr, False)
             return pending
 
     def set_kline(self, key, kind, bars=None, source="", note="", error=""):
@@ -192,6 +194,58 @@ class QuoteStore:
         import copy
         with self._lock:
             return copy.deepcopy(self.klines)
+
+
+DOMESTIC_MINUTE_KEYS = ("tx", "taiex", "tpex", "s2330", "s2412")
+
+
+class CapitalExtrasStore:
+    """混合模式（mode=fubon）給群益用的 store 外層。
+
+    富邦負責台指期／選擇權／指數／個股；群益同時連線，只補富邦沒有的：
+    海外報價（OS:*）、帳戶權益、群益歷史日K（分K富邦沒抓到才補）。
+    - put：只放行 OS:* 代碼，且不算主報價時間（不掩蓋富邦停滯）
+    - set_status：寫到 status["capital_extras"]，群益斷線/重連不會蓋掉富邦狀態
+    - set_account：照常
+    富邦失敗改由群益全接手時 promote()：extras_only=False，之後全部直通。
+    """
+
+    def __init__(self, store):
+        self._s = store
+        self.extras_only = True
+
+    def __getattr__(self, name):          # get/snapshot/kline_snapshot/listener…直接轉給真 store
+        return getattr(self._s, name)
+
+    @property
+    def status(self):
+        return self._s.status
+
+    def put(self, code, q, primary=True):
+        if not self.extras_only:
+            return self._s.put(code, q, primary)
+        if str(code).startswith("OS:"):
+            return self._s.put(code, q, primary=False)
+        return None                       # 國內報價由富邦負責，群益的丟掉
+
+    def set_status(self, **kw):
+        if not self.extras_only:
+            return self._s.set_status(**kw)
+        cur = dict(self._s.status.get("capital_extras") or {})
+        cur.update(kw)
+        cur["role"] = "海外報價／帳戶權益／歷史日K"
+        cur["at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        self._s.set_status(capital_extras=cur)
+
+    def set_kline(self, key, kind, bars=None, source="", note="", error=""):
+        if self.extras_only and kind == "minute" and key in DOMESTIC_MINUTE_KEYS:
+            old = (self._s.klines.get(key) or {}).get("minute") or {}
+            if old.get("bars") and "富邦" in (old.get("source") or ""):
+                return None               # 富邦分K已在，不用群益的覆蓋
+        return self._s.set_kline(key, kind, bars, source=source, note=note, error=error)
+
+    def consume_kline_refresh(self, slot="extras"):
+        return self._s.consume_kline_refresh("extras")
 
 
 def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_digit}",
@@ -522,6 +576,22 @@ class CapitalAdapter:
         self.store, self.cfg = store, cfg
         self.codes_fn = codes if callable(codes) else (lambda c=list(codes): c)
         self.codes = list(self.codes_fn())
+        self.running = False
+        self._promote_pending = False
+
+    @property
+    def extras_only(self):
+        """混合模式附屬連線：不訂國內報價、不跑國內停滯自救，只做海外/帳戶/歷史K。"""
+        return bool(getattr(self.store, "extras_only", False))
+
+    def promote(self):
+        """富邦失敗：附屬連線改為全功能（訂國內報價），不另開第二個 SKCOM。"""
+        if hasattr(self.store, "extras_only"):
+            self.store._s.set_status(capital_extras={
+                **(self.store._s.status.get("capital_extras") or {}),
+                "state": "promoted", "detail": "富邦未連上，群益已接手全部報價"})
+            self.store.extras_only = False
+        self._promote_pending = True
 
     def start(self):
         if platform.system() != "Windows":
@@ -534,8 +604,15 @@ class CapitalAdapter:
             self.store.set_status(state="unconfigured",
                                   detail="尚未填群益帳密（backend/config.json），顯示盤後資料")
             return False
-        threading.Thread(target=self._run, args=(uid, pwd), daemon=True).start()
+        self.running = True
+        threading.Thread(target=self._run_guarded, args=(uid, pwd), daemon=True).start()
         return True
+
+    def _run_guarded(self, uid, pwd):
+        try:
+            self._run(uid, pwd)
+        finally:
+            self.running = False   # 執行緒結束（登入失敗等）：富邦備援改開新的全功能群益
 
     # 以下 COM 流程無法在 Linux 驗證，欄位讀取採防禦式 getattr；
     # 第一次在 Windows 跑若欄位名不同，看 backend.log 的 status detail 調整。
@@ -1154,7 +1231,13 @@ class CapitalAdapter:
                 store.set_status(diag=diag)
                 return state
 
-            subscribe(codes)
+            if self.extras_only:
+                # 混合模式：國內報價富邦負責，群益只保留連線做海外/帳戶/歷史K
+                store.set_status(state="connected",
+                                 detail="群益附屬連線就緒（只負責海外報價／帳戶權益／歷史日K）")
+            else:
+                self._promote_pending = False
+                subscribe(self.codes)
             overseas = start_overseas()
 
             # 國內歷史K：加權/櫃買/台積電/中華電信/台指期 日K（補長歷史）＋分K（前端合成5-180分）
@@ -1235,7 +1318,10 @@ class CapitalAdapter:
                 if ready.is_set() and not lost.is_set():
                     reconnect["attempts"] = 0
                     diag["last_reconnect_ok"] = dt.datetime.now(TW).isoformat(timespec="seconds")
-                    subscribe(self.codes, note="（斷線後已自動重連）")
+                    if self.extras_only:
+                        store.set_status(state="connected", detail="群益附屬連線已自動重連")
+                    else:
+                        subscribe(self.codes, note="（斷線後已自動重連）")
                     queue_domestic_klines()  # 重連後分K可能缺一段，立刻補抓
                     if overseas.get("kline_queue_fn"):
                         overseas["kline_queue_fn"]()
@@ -1604,13 +1690,23 @@ class CapitalAdapter:
                     if overseas.get("poll_fn"):
                         overseas["poll_fn"]()
                     next_os_poll = now + 5
+                if self._promote_pending and not self.extras_only \
+                        and ready.is_set() and not lost.is_set():
+                    # 富邦失敗：附屬連線就地升級成全功能，訂國內報價
+                    self._promote_pending = False
+                    self.codes = list(self.codes_fn())
+                    subscribe(self.codes, note="（富邦未連上，群益接手國內報價）")
+                    if not kline_state.get("current"):
+                        queue_domestic_klines()
                 if now >= next_stale_check:
-                    domestic_stale_check()
-                    index_stale_poll()
-                    option_stale_poll()
+                    if not self.extras_only:   # 附屬模式沒訂國內，不做國內停滯自救（否則會一直重連）
+                        domestic_stale_check()
+                        index_stale_poll()
+                        option_stale_poll()
                     next_stale_check = now + 5
                 if now >= next_codes:
-                    refresh_codes()
+                    if not self.extras_only:
+                        refresh_codes()
                     next_codes = time.time() + 60
                 if acct_ok and time.time() >= next_acct:
                     account_query()

@@ -50,6 +50,11 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-23 Claude 富邦／群益混合模式（使用者直接指示：「富邦模式還是需要摩台、富台、美元指數這些海外報價…台指期、選擇權、指數、個股報價走富邦，群益同時保持連線，只負責富邦沒有的項目…群益斷線時其他功能照常跑」；分支 claude/fubon-hybrid，Claude 自行合併，待 Muse 事後檢查）：
+  - capital_adapter.py 新增 CapitalExtrasStore（store 外層）：put 只放行 OS:* 且不算 last_quote_at（不掩蓋富邦停滯）；set_status 改寫進 status.capital_extras（群益斷線／重連／例外不蓋富邦 state/detail/diag）；set_account 照常；set_kline 日K照常、國內分K（tx/taiex/tpex/s2330/s2412）富邦已有就不覆蓋；consume_kline_refresh 用獨立的 extras 旗標（QuoteStore.request_kline_refresh 同時設兩份，富邦與群益各消費一次）。
+  - CapitalAdapter：extras_only（看 store 是不是外層）時不訂國內、斷線重連後不重訂國內、不跑 domestic_stale_check／index_stale_poll／option_stale_poll／refresh_codes（否則沒國內事件會一直重連）；海外 SKOSQuoteLib、帳戶只讀查詢、歷史K照舊。promote()：富邦失敗時同一個群益連線就地升級成全功能（主迴圈看到後訂國內＋補抓K），不開第二個 SKCOM；running 旗標在 _run 結束時歸 False，附屬線沒起來才另開全功能群益。mode="capital" 行為不變。
+  - server.py：fubon 分支抽成 _start_fubon()，config capital_extras（預設 true）時先起群益附屬線再起富邦；indices() 合併 capital_extras.diag 的海外診斷（1074 同意書等提示照常），來源字國內寫「富邦即時」、海外「群益即時」。config.example.json 加 capital_extras、FUBON.md 改寫限制段。
+  - 驗證：test_fubon_adapter 29（新增 12：外層過濾／狀態隔離／K線／refresh 兩份／promote／群益未設定不影響富邦／假 SKCOM 實跑 _run：附屬模式不送 RequestStocks、3002 斷線重連後富邦 detail 不變、promote 後送第 1 頁含 TX00 且主 status 變群益接手／server 接線 4 種／指數來源與海外診斷）、test_backend、test_wall_push、test_telegram_control 全過。**未驗證**：真實富邦 SDK 與真群益附屬模式並行（開通後實測）。
 - 2026-12-23 Claude 主要報價改串富邦新一代 API（Fubon Neo SDK），群益保留當備援（使用者直接指示：富邦 e點通線上簽署 API 已完成，簽署後要完成一次 API 連線測試、測試隔天才開通；分支 claude/fubon-neo，Claude 自行合併，待 Muse 事後檢查）：
   - 新增 backend/fubon_adapter.py：mode="fubon" 時登入富邦 → init_realtime → futopt／stock websocket。期貨三檔（TXF/MXF/TMF 近月，REST tickers 判斷、失敗用第三個週三推算）、這一期選擇權（價平優先）、加權 IX0001／櫃買 IX0043、2330／2412，寫進同一個 QuoteStore、沿用群益代碼（TX00/MTX00/TM0000/TSEA/OTCA/期交所選擇權代碼），網站其他部分不用改。訂閱額度 fubon_max_subs（預設 200）先給每檔成交、剩的給前 fubon_books（60）檔五檔，額度外由期交所 MIS 補；夜盤自動 afterHours、日夜切換重連、盤中 120 秒沒行情重連；參考價／高低用 REST quote 慢慢補；分K（tx/taiex/tpex/s2330/s2412）每 10 分鐘 REST 重抓。
   - 備援：富邦沒填帳密／沒裝 SDK／登入失敗（含【無簽署完成API】）時，fubon_fallback="capital"（預設）自動啟動 CapitalAdapter，status.provider 標「群益 API（富邦備援）」，diag.fubon_detail 留富邦原因。mode="capital" 照舊純群益；CapitalAdapter 程式沒改。

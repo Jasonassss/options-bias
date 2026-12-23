@@ -112,7 +112,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
-                             CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
+                             CapitalAdapter, CapitalExtrasStore, MockAdapter, QuoteStore,  # noqa: E402
                              chain_root, in_domestic_session, merge_live_chain,
                              option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
@@ -310,11 +310,7 @@ class Backend:
         elif mode == "off":
             self.store.set_status(state="off", detail="後端設定 mode=off，只提供盤後資料")
         elif mode == "fubon":
-            # 富邦主：登入失敗／沒裝 SDK／沒填帳密時，fubon_fallback="capital"（預設）自動改用群益
-            def to_capital():
-                self.store.set_status(provider="群益 API（富邦備援）")
-                CapitalAdapter(self.store, self.cfg, self.live_codes).start()
-            FubonAdapter(self.store, self.cfg, self.live_codes, fallback=to_capital).start()
+            self._start_fubon()
         else:
             CapitalAdapter(self.store, self.cfg, self.live_codes).start()
         if mode in LIVE_MODES:
@@ -327,6 +323,25 @@ class Backend:
         self._start_relay_thread()
         self._start_twvix_thread()
 
+    def _start_fubon(self, fubon_cls=None, capital_cls=None):
+        """混合模式：富邦負責台指期／選擇權／指數／個股；群益同時連線（capital_extras，預設開），
+        只負責富邦沒有的海外報價、帳戶權益、群益歷史日K。群益斷線只影響這幾項。
+        富邦登入失敗／沒裝 SDK／沒填帳密時，fubon_fallback="capital"（預設）由群益接手全部。"""
+        fubon_cls = fubon_cls or FubonAdapter
+        capital_cls = capital_cls or CapitalAdapter
+        extras = None
+        if self.cfg.get("capital_extras", True):
+            extras = capital_cls(CapitalExtrasStore(self.store), self.cfg, self.live_codes)
+            extras.start()
+        self.capital_extras = extras
+
+        def to_capital():
+            self.store.set_status(provider="群益 API（富邦備援）")
+            if extras is not None and extras.running:
+                extras.promote()      # 同一個群益連線就地升級，不開第二個 SKCOM
+            else:
+                capital_cls(self.store, self.cfg, self.live_codes).start()
+        fubon_cls(self.store, self.cfg, self.live_codes, fallback=to_capital).start()
 
     @staticmethod
     def _public_status(status):
@@ -833,7 +848,10 @@ class Backend:
                 ("tpex", "櫃買指數", "OTCA"), ("dxy", "美元指數", "OS:dxy"),
                 ("usdtwd", "美元/台幣", "OS:usdtwd")]
         invalid = set(self.store.status.get("invalid_codes") or [])
-        diag = self.store.status.get("diag") or {}
+        # 混合模式群益的海外診斷在 status.capital_extras.diag；主 diag（富邦或群益）優先
+        diag = dict((self.store.status.get("capital_extras") or {}).get("diag") or {})
+        diag.update(self.store.status.get("diag") or {})
+        provider = self.store.status.get("provider") or ""
         items = {}
         for key, label, code in spec:
             q = self.store.get(code) or {}
@@ -846,10 +864,11 @@ class Backend:
             closed = code in ("TSEA", "OTCA") and (_now.weekday() >= 5 or _mins > 13 * 60 + 35 or _mins < 8 * 60 + 40)
             if closed:
                 stale = False
+            who = "富邦" if provider.startswith("富邦") and not code.startswith("OS:") else "群益"
             item = {"label": label, "code": code, "live": price is not None,
                     "price": price, "ref": ref, "updated": q.get("updated"),
                     "stale": stale, "age_sec": int(age) if age is not None else None,
-                    "source": "群益停滯" if stale else "群益收盤" if closed and price is not None else "群益即時" if price is not None else "延遲"}
+                    "source": f"{who}停滯" if stale else f"{who}收盤" if closed and price is not None else f"{who}即時" if price is not None else "延遲"}
             if price is not None and ref:
                 item["chg"] = round(price - ref, 3)
                 item["pct"] = round((price - ref) / ref * 100, 2)
