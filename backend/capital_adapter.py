@@ -600,9 +600,74 @@ class CapitalAdapter:
                     return
                 q = _stock_to_quote(stock)
                 if q and q.get("code"):
+                    code = q.pop("code")
+                    if q.get("price") is None and q.get("bid") is None and q.get("ask") is None \
+                            and (store.get(code) or {}).get("price") is not None:
+                        return  # 空快照（逐筆訂閱的代碼快照沒有價格）不可蓋掉已有報價
                     diag["domestic_quote_events"] = diag.get("domestic_quote_events", 0) + 1
                     diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
-                    store.put(q.pop("code"), q)
+                    store.put(code, q)
+
+            def _tick_target(self, market_no, index):
+                """逐筆/五檔事件 → (代碼, 價格除數)。代碼與小數位數用快照取，價格用事件本身的數字。"""
+                try:
+                    stock, rc = _call_stock(quote, sk, "SKQuoteLib_GetStockByIndexLONG", market_no, index)
+                except Exception:  # noqa: BLE001
+                    return None, 1
+                code = getattr(stock, "bstrStockNo", None) or getattr(stock, "StockNo", None)
+                dec = getattr(stock, "sDecimal", 0) or 0
+                return (str(code).strip() if code else None), 10 ** int(dec)
+
+            def OnNotifyTicksLONG(self, *a):
+                # 逐筆成交（第 1 頁以外的履約價用 RequestTicks 訂）：
+                # (市場, 索引, nPtr, 日期, 時間, 毫秒微秒, 買價, 賣價, 成交價, 單量, 是否試撮)
+                diag["tick_events"] = diag.get("tick_events", 0) + 1
+                if len(a) < 10:
+                    return
+                code, div = self._tick_target(a[0], a[1])
+                if not code:
+                    return
+                if len(a) > 10 and a[10]:
+                    return  # 試撮不算
+                px = lambda v: v / div if v and v > 0 else None  # noqa: E731
+                old = store.get(code) or {}
+                q = {k: old.get(k) for k in ("price", "bid", "ask", "ref", "open", "high", "low", "vol")}
+                q.pop("src", None)
+                if px(a[8]) is not None:
+                    q["price"] = px(a[8])
+                if px(a[6]) is not None:
+                    q["bid"] = px(a[6])
+                if px(a[7]) is not None:
+                    q["ask"] = px(a[7])
+                if a[9] and old.get("src") != "mis":
+                    q["vol"] = (old.get("vol") or 0) + int(a[9])
+                t = int(a[4] or 0)
+                q["trade_time"] = f"{t // 10000:02d}:{t // 100 % 100:02d}:{t % 100:02d}" if t else None
+                diag["domestic_last_event_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+                store.put(code, q)
+
+            def OnNotifyBest5LONG(self, *a):
+                # 逐筆訂閱附帶的最佳五檔：(市場, 索引, 買1價, 買1量, …買5, 延伸買, 賣1價(a[14]), …)
+                diag["best5_events"] = diag.get("best5_events", 0) + 1
+                if len(a) < 15:
+                    return
+                code, div = self._tick_target(a[0], a[1])
+                try:
+                    ticked = far.get("ticked", ())
+                except NameError:
+                    return
+                if not code or code not in ticked:
+                    return  # 第 1 頁的代碼由 OnNotifyQuoteLONG 處理
+                px = lambda v: v / div if v and v > 0 else None  # noqa: E731
+                old = store.get(code) or {}
+                bid, ask = px(a[2]), px(a[14])
+                if (bid, ask) == (old.get("bid"), old.get("ask")) and old.get("src") != "mis":
+                    return
+                q = {k: old.get(k) for k in ("price", "bid", "ask", "ref", "open", "high", "low", "vol", "trade_time")}
+                q["bid"], q["ask"] = bid, ask
+                if old.get("src") == "mis":
+                    q["vol"] = old.get("vol")
+                store.put(code, q)
 
             def OnNotifyKLineData(self, *a):
                 cur = kline_state.get("current")
@@ -671,6 +736,60 @@ class CapitalAdapter:
             if not ready.is_set():
                 store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
                 return
+            # 第 1 頁以外的代碼怎麼訂（2026-12-23 實測舊做法 RequestStocks 第 2 頁完全收不到）：
+            # pages＝舊做法；auto＝頁碼 -1 讓群益自動配置；ticks＝逐筆成交 RequestTicks 一檔一頁。
+            # 2026-12-23 盤中實測：pages 第2頁 rc=3006、auto(-1) rc=3006，ticks 每檔 rc=0 → 預設 ticks。
+            far = {"mode": "ticks", "tick_pages": {}}  # 實測 RequestStocks 第 2 頁回 3006（超過 100 檔），逐筆訂閱 rc=0
+
+            def request_rest(rest):
+                out = []
+                if not rest:
+                    return out
+                mode = far["mode"]
+                if mode == "pages":
+                    for i in range(0, len(rest), SUB_PAGE):
+                        r = quote.SKQuoteLib_RequestStocks(2 + i // SUB_PAGE, ",".join(rest[i:i + SUB_PAGE]))
+                        out.append(["stocks", 2 + i // SUB_PAGE, repr(r)])
+                elif mode == "auto":
+                    for i in range(0, len(rest), SUB_PAGE):
+                        r = quote.SKQuoteLib_RequestStocks(-1, ",".join(rest[i:i + SUB_PAGE]))
+                        out.append(["stocks", -1, repr(r)])
+                elif mode == "ticks":
+                    ticked = far.setdefault("ticked", set())
+                    want = set(rest[:45])
+                    cancel = getattr(quote, "SKQuoteLib_CancelRequestTicks", None)
+                    for code in sorted(ticked - want):  # 移回第 1 頁的就退掉逐筆，避免重排時越訂越多
+                        try:
+                            if cancel:
+                                cancel(code)
+                        except Exception:  # noqa: BLE001
+                            pass
+                        ticked.discard(code)
+                        far.setdefault("pages", {}).pop(code, None)
+                    for code in rest[:45]:
+                        if far.get("tick_full") and code not in ticked:
+                            continue
+                        if code in ticked and not far.get("force"):
+                            continue
+                        try:
+                            used = set(far.setdefault("pages", {}).values())
+                            free = [p for p in range(10, 40) if p not in used]  # 實測頁碼 40 起回 3027
+                            if not free:
+                                out.append(["ticks", code, "沒有空頁"]); continue
+                            r = quote.SKQuoteLib_RequestTicks(free[0], code)
+                            ok = (r[-1] if isinstance(r, (list, tuple)) else r) == 0
+                        except Exception as e:  # noqa: BLE001
+                            r, ok = f"例外 {e}", False
+                        if not ok and "3027" in str(r):
+                            far["tick_full"] = True  # 實測：逐筆訂閱額度很小（約 4 檔），滿了就不再每次重試
+                            out.append(["ticks", code, repr(r)]); break
+                        if ok:
+                            ticked.add(code)
+                            far["pages"][code] = free[0]
+                        out.append(["ticks", code, repr(r)])
+                    diag["ticked"] = len(ticked)
+                return out
+
             def subscribe(code_list, note="", grace=True):
                 """驗代碼後訂閱；頁碼每次都從 1 開始，重訂時覆蓋舊頁。"""
                 valid, invalid = [], []
@@ -680,10 +799,13 @@ class CapitalAdapter:
                         (valid if rc == 0 else invalid).append(code)
                     except Exception:  # noqa: BLE001
                         invalid.append(code)
-                page = 1
-                for i in range(0, len(valid), SUB_PAGE):  # 快照層一次最多 100 檔；清單已價平優先排序
-                    quote.SKQuoteLib_RequestStocks(page, ",".join(valid[i:i + SUB_PAGE]))
-                    page += 1
+                rcs = []
+                rest = valid[SUB_PAGE:]
+                r = quote.SKQuoteLib_RequestStocks(1, ",".join(valid[:SUB_PAGE]))  # 清單已價平優先排序
+                rcs.append(["stocks", 1, repr(r)])
+                rcs += request_rest(rest)
+                page = 1 + (1 if rest else 0)
+                diag["subscribe_rcs"] = rcs[:12]
                 self.page1 = set(valid[:SUB_PAGE])
                 diag["subscribe_pages"] = page - 1
                 ks = sorted({int(m.group(1)) for c in valid[:SUB_PAGE] for m in [OPT_CODE_RE.match(c)] if m})
@@ -1100,6 +1222,7 @@ class CapitalAdapter:
                 while time.time() < t_end:
                     pump(); time.sleep(0.05)
                 lost.clear(); ready.clear()
+                far["ticked"] = set(); far["pages"] = {}; far["tick_full"] = False  # 重連後逐筆訂閱全部重來
                 try:
                     quote.SKQuoteLib_EnterMonitorLONG()
                 except Exception as e:  # noqa: BLE001
