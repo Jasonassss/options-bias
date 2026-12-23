@@ -8,7 +8,9 @@
 方法同 combo_chip.py：同位置對照（離 20 日高點每 0.5% 一格）＋循環位移置換 p；可用日子前 60% 建模、後 40% 驗證；
   建模 ≥10 段、p<0.05、效果為正才進候選，候選在驗證段一起做 BH（q=0.10）；
   有效＝驗證 BH 通過＋全期 ≥20 段＋≥2 個年度方向一致（現有推播門檻）。只有有效的才接推播。
-用法：python backtests/regime_fix.py [--out docs/data/regime_fix.json]
+用法：python backtests/regime_fix.py [--out docs/data/regime_fix.json]（研究）
+      python backtests/regime_fix.py live（update.yml 每日：高點預警 1%／3% 兩版觀察中，切點凍結在 2025-12-15，
+        之後新資料都算驗證段；兩版一起 Bonferroni（驗證 p<0.025），達有效門檻才由 push.py 推播，否則只在網站觀察中）
 """
 import argparse, collections, datetime as dt, glob, json, os, sys
 import numpy as np
@@ -115,13 +117,13 @@ def cells(Hh, C):
     return np.array([int(np.floor((C[i] / hi20[i] - 1) / 0.005)) for i in range(n)])
 
 
-def evaluate(D, sig, ok, y, cell, rng, grade=True):
+def evaluate(D, sig, ok, y, cell, rng, grade=True, cut_date=None):
     """sig/ok/y：bool 陣列。回傳建模／驗證／全期、年度一致、候選與否。"""
     n = len(D); fr = F(D, ok, y, cell)
     idx = np.where(ok)[0]
     if len(idx) < 60:
         return None
-    cut = idx[int(len(idx) * SPLIT)]
+    cut = idx[int(len(idx) * SPLIT)] if cut_date is None else int(np.searchsorted(D, cut_date))
     tr = cc.test(fr, sig, idx[idx < cut], 1000, rng)
     va = cc.test(fr, sig, idx[idx >= cut], 2000, rng)
     fu = cc.test(fr, sig, idx, 1000, rng)
@@ -208,5 +210,39 @@ def main():
               f" | 全期 {f.get('ep')}段 命中{f.get('hit')}%/{f.get('hit_o')}% 年{r['agree']} | 近6日 {''.join('●' if b else '·' for b in r['on'].values())}")
 
 
+WATCH_CUT = "2025-12-15"   # 2026-12-24 研究時的建模/驗證切點，凍結
+
+
+def live(out=os.path.join(ROOT, "docs/data/regime_fix.json"), cache=os.path.join(ROOT, "cache")):
+    """高點預警（P/C≤10百分位＋收盤在最大壓力牆下方 1%／3% 內）每日重評：使用者 2026-12-24 交給 Claude 決定——
+    原 1% 規則全期只 6 段、沒達推播門檻，先從 TG 撤下改網站觀察中；1%、3% 兩版每日用凍結切點重算，
+    驗證段 BH 通過＋全期 ≥20 段＋≥2 年度一致 → grade=good，push.py 才推「今天亮」那天。"""
+    j = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}
+    K = json.load(open(os.path.join(ROOT, "docs/data/kline_d.json"), encoding="utf-8"))
+    D, Hh, L, C = K["d"], K["h"], K["l"], K["c"]; n = len(D)
+    S = states(K, cache); cell = cells(Hh, C); rng = np.random.default_rng(SEED)
+    q, wd = S["pcr_q"], S["wall_dist"]
+    y4 = np.array([i + 10 < n and min(L[i + 1:i + 11]) <= C[i] * .96 for i in range(n)])
+    ok = np.array([q[i] is not None and wd[i] is not None and i + 10 < n for i in range(n)])
+    rows = []
+    for x in (.01, .03):
+        sig = np.array([q[i] is not None and q[i] <= 10 and wd[i] is not None and 0 <= wd[i] <= x for i in range(n)])
+        r = evaluate(D, sig, ok, y4, cell, rng, cut_date=WATCH_CUT) or {}
+        r.update({"name": f"台指高點預警：P/C≤10百分位＋收盤在最大壓力牆下方{int(x * 100)}%內", "x": x, "date": D[-1],
+                  "on": bool(sig[-1]), "pcr_q": q[-1], "wall_dist": None if wd[-1] is None else round(wd[-1] * 100, 2)})
+        rows.append(r)
+    # 升級門檻：建模段已凍結（兩版建模 p 都沒過），所以只看切點之後持續變長的驗證段，兩版一起 Bonferroni（p<0.025，比 BH 嚴）
+    for r in rows:
+        v, f = r.get("valid") or {}, r.get("full") or {}
+        r["grade"] = "good" if (v.get("p_match") is not None and v["p_match"] < .025 and v.get("eff", 0) > 0
+                                and f.get("ep", 0) >= 20 and r.get("agree", 0) >= 2) else "watch"
+    j["watch_alert"], j["watch_cut"] = rows, WATCH_CUT
+    json.dump(j, open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    for r in rows:
+        f, v = r.get("full") or {}, r.get("valid") or {}
+        print("regime_fix live", D[-1], r["name"], r["grade"], "今天亮" if r["on"] else "未亮",
+              f"全期{f.get('ep')}段 {f.get('hit')}%/{f.get('hit_o')}% 驗證p={v.get('p_match')} 年{r.get('agree')}")
+
+
 if __name__ == "__main__":
-    main()
+    live() if sys.argv[1:2] == ["live"] else main()

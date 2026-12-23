@@ -416,14 +416,20 @@ def us_alert():
 
 
 def tw_alert(s, c, W):
-    """台指 P/C 極端＋位置（使用者指定：極端時才跳）。"""
+    """台指 P/C 極端＋位置（使用者指定：極端時才跳）。高點那半邊 2026-12-24 起只在 regime_fix 判有效時才推。"""
     if not s or not W:
         return ""
     K, D, R, S = s["K"], s["D"], s["R"], c["underlying"]["price"]
     qv = rank([R[d][0] for d in D], len(D) - 1, 250)
     h, l = max(K["h"][-20:]), min(K["l"][-20:])
-    if s["q"] <= 10 and 0 <= W[0][1] / S - 1 <= .01:
-        return "⚠️ 台指高點預警：未平倉P/C極低又貼近壓力牆。過去10天內曾跌4%的機率 62.5%（平常19%），但只有16天樣本。"
+    # 高點預警 2026-12-24 起改觀察中：原 1% 規則全期只 6 段、沒達推播門檻（使用者交 Claude 決定），先從推播撤下；
+    # backtests/regime_fix.py live 每日重評 1%／3% 兩版，達有效門檻（grade=good）且今天亮才推，否則只在網站⑦準確度觀察中
+    rf = js(RAW + "docs/data/regime_fix.json") or {}
+    for w in sorted(rf.get("watch_alert", []), key=lambda w: w.get("x", 1)):
+        if w.get("grade") == "good" and w.get("on") and w.get("date") == c["data_date"] and 0 <= W[0][1] / S - 1 <= w["x"]:
+            f = w.get("full") or {}
+            return (f"⚠️ 台指高點預警：未平倉P/C極低又在最大壓力牆下方{w['x'] * 100:.0f}%內。過去10天內曾跌4%的機率 "
+                    f"{f.get('hit', 0):.0f}%（同樣位置沒亮 {f.get('hit_o', 0):.0f}%），{f.get('ep')} 段樣本。")
     if (s["q"] >= 90 and 0 <= 1 - W[-1][1] / S <= .01) or (100 * (S - l) / (h - l) <= 20 and qv is not None and qv <= 5):
         return "⚠️ 台指低點預警：P/C極端又靠近支撐或箱底。過去10天內曾漲4%的機率 42%（平常27%）。"
     return ""
