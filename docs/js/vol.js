@@ -238,6 +238,7 @@ Object.assign(X, {
 });
 /* 法人選擇權多空偏向（原本的 options-bias 監控頁，同一個網站的 bias.html） */
 P.bias = {
+  live: false, // iframe 嵌入盤後圖表，不跟即時重繪
   async render(el) {
     el.innerHTML = '<p class="empty">載入中…</p>';
     let ok = false; try { ok = (await fetch('bias.html', { method: 'HEAD', cache: 'no-store' })).ok } catch (e) {} if (S.route !== 'bias') return;
