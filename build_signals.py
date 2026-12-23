@@ -324,6 +324,10 @@ def main():
                    retail=[rt.get(d) for d in dates] if rt else None, week=week, usd=usd)
     ma = sma(px, 200)
     last = len(dates) - 1
+    try:
+        REGIME = json.load(open("docs/data/regime_fix.json", encoding="utf-8")).get("bull_regime", {})
+    except (OSError, ValueError):
+        REGIME = {}
     LOOK = {"weekly_turn": 5, "usd_weak": 5, "deep_dd": 0, "retail_short": 0, "vix_div": 10, "fsell": 10, "trend_up": 5, "trend_trap": 5, "opt_put": 0, "hot": 0, "below200": 0, "santa": 0}
     alerts = []
     for sid, s in STRATS.items():
@@ -332,6 +336,12 @@ def main():
         t = recent[-1]
         al = {"id": sid, **{k: s[k] for k in ("cycle", "kind", "title", "plain", "rule", "stats", "horizon", "grade")},
               "date": dates[t], "fresh": t == last}
+        # 年線下打折（backtests/regime_fix.py 2026-12-24：年線下重測沒有優勢的看多訊號，網站明講，不當買點）
+        if s["kind"] == "bottom" and ma[t] and px[t] < ma[t] and REGIME.get(sid, {}).get("bear_discount"):
+            b = (REGIME[sid].get("bear") or {}).get("full") or {}
+            al["regime_note"] = ("年線下打折：這個訊號在年線（200 日線）之下重測沒有優勢"
+                                 + (f"（{b.get('n')} 天／{b.get('ep')} 段，命中 {b.get('hit')}%、同位置沒亮 {b.get('hit_o')}%）" if b.get("hit") is not None else "（年線下樣本太少）")
+                                 + "，空頭時別當買點。")
         if sid == "opt_put":
             al["strong"] = "opt_put+" in hits[t]
             r = oi.get(dates[t], {})

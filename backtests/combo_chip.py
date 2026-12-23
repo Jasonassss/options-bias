@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(ROOT, "backtests"))
 import trend_cont as tc  # noqa: E402
 
 H, REV, SPLIT, SEED = 10, 0.03, 0.6, 23
-PRICE = ["kd", "macd_h", "rsi", "ma5_20"]
+PRICE = ["kd", "macd_h", "rsi", "ma5_20", "ma200"]  # ma200＝多空環境（年線上／下），和價格同類：組合至少要含一項非價格指標
 NAMES = {
     "kd": "KD（K>D／K<D）", "macd_h": "MACD 柱 >0／<0", "rsi": "RSI14 >60／<40", "ma5_20": "5 日線在 20 日線上／下",
     "breadth": "前100大寬度（站上20MA比例 >60%／<40%）", "breadth_div": "寬度背離（近60日高點2%內寬度<50%＝空／低點2%內寬度>50%＝多）",
@@ -34,6 +34,8 @@ NAMES = {
     "f_cost": "收盤在外資期貨成本線上／下（本站代理）", "max_pain": "最大痛點：收盤低於／高於痛點 1% 以上（被吸方向）",
     "gex_wall": "突破 Gamma 壓力牆／跌破 Gamma 支撐牆", "wall": "突破未平倉壓力牆／跌破支撐牆",
     "pcr": "P/C（未平倉）近一年高 20%／低 20%", "f_opt": "外資選擇權多空偏向（Call−Put 未平倉金額）",
+    "ma200": "收盤在 200 日線（年線）上／下（多空環境）",
+    "chip4": "法人籌碼 ≥4 項同向（外資期貨5日、三大法人期貨5日、外資選擇權、三大法人選擇權、外資現貨5日、散戶反向）",
 }
 
 
@@ -192,12 +194,19 @@ def all_states(K, cache, data):
     V = [v or 0 for v in (K.get("v") or [1] * len(D))]
     ps = tc.price_states(O, Hh, L, C, V)
     cs = tc.chip_states(D, cache)
-    S = {k: ps[k] for k in PRICE}
+    S = {k: ps[k] for k in PRICE if k in ps}
     S["vwap_dev"] = vwap_dev(C, V)
     S["retail_mtx"] = cs["retail_x"]
     rt = tc.retail(cache, "inst_TMF", "fut_TMF", "TMF")
     S["retail_tmf"] = pctl_state([rt.get(d) for d in D], -1, 1) if rt else None
     S["f_ratio"], S["pcr"], S["f_opt"] = cs["f_ratio"], cs["pcr"], cs["f_opt"]
+    m200 = tc._ma(C, 200)
+    S["ma200"] = [None if m200[i] is None else tc._sgn(C[i] - m200[i]) for i in range(len(D))]
+    ch = [cs[k] for k in ("f_fut5", "i_fut5", "f_opt", "i_opt", "f_spot5", "retail")]   # 同 trend_cont combo_chip（2026-12-24 補進組合測試）
+    def agree(i):
+        v = [c[i] for c in ch if c[i] is not None]
+        return None if len(v) < 4 else 1 if sum(x == 1 for x in v) >= 4 else -1 if sum(x == -1 for x in v) >= 4 else 0
+    S["chip4"] = [agree(i) for i in range(len(D))]
     S["f_cost"] = foreign_cost(D, C, cache)
     S["wall"] = tc.wall_states(D, C, cache)
     S["breadth"], S["breadth_div"] = breadth_states(D, C, data)
@@ -340,6 +349,7 @@ SIDE = {  # 每項在「偏多 +1／偏空 −1」那天的白話（推播與網
     "max_pain": ("收盤低於最大痛點 1% 以上", "收盤高於最大痛點 1% 以上"),
     "gex_wall": ("突破 Gamma 壓力牆", "跌破 Gamma 支撐牆"), "wall": ("突破未平倉壓力牆", "跌破未平倉支撐牆"),
     "pcr": ("P/C 近一年最高 20%", "P/C 近一年最低 20%"), "f_opt": ("外資選擇權偏多", "外資選擇權偏空"),
+    "ma200": ("年線之上（多頭環境）", "年線之下（空頭環境）"), "chip4": ("法人籌碼 4 項以上偏多", "法人籌碼 4 項以上偏空"),
 }
 
 
