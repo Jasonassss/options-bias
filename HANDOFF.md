@@ -406,3 +406,4 @@
 - 逐空間五項檢查結果表（通過/問題/待確認），問題附證據（頁面文字、日期、排程紀錄）。
 - 能修的 options-bias 相關問題開 PR 修（回測腳本進 `backtests/`）；空間內容問題列清單交 Muse 用 artifact edit 修。
 - 不改燈號、不新增未驗證推播；新指標先觀察層＋組合測試＋樣本外，達門檻才談升級。
+- 2026-12-24 07:35 Claude 預警群組改用原本的 bot（使用者：不要另開新 bot、不需要 alert_bot_token，預警仍送獨立群組、不混進原本推播）：alert_channel.py 改讀既有 telegram_bot_token，移除自己的 getUpdates（同一個 bot 兩邊同時輪詢會互搶/409）；綁定改由 telegram_control.py 處理——本人（from.id＝telegram_chat_id）在群組打 /start（或 /alerts）→ 寫 data/alert_channel_state.json，群組其他訊息一律不理、控制指令仍只收私訊；alert_channel 只送綁定的群組，沒綁或綁到私訊 id 一律不送。ALERT_CHANNEL.md 改寫步驟、config.example.json 拿掉 alert_bot_token。test_telegram_control 26 項通過＋群組綁定/路由模擬測試。已部署使用者電腦並重開 telegram_control（備份 *.bak-20261224b）。

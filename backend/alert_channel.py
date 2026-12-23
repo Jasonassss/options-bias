@@ -10,8 +10,9 @@
     夜盤用本機後端 relay.json 的台指期即時價、美股用 Yahoo 即時報價，和前 250 天比（同研究算法），美股未收盤標「即時」；
   盤後：docs/data/combo_chip.json、trendcont.json、regime_fix.json（台指高點預警 1%／3% 觀察中）。
 同一個訊號同一個交易日只送一次。盤中日盤目前沒有通過驗證的即時訊號（主動買賣淨量 2026-12-23 才開始存歷史），不送。
-設定（使用者自己填，不進 repo、不進對話）：backend/config.json 加 "alert_bot_token"（另申請一個 bot）；
-  群組綁定＝把這個 bot 加進新群組、在群組打 /start，由本程式記到 backend/data/alert_channel_state.json（不寫 config）。
+設定：用原本那個 bot（config.json 既有的 telegram_bot_token，不另申請、不新增設定）；
+  群組綁定＝把原本的 bot 加進新群組、本人在群組打 /start，由 telegram_control.py 記到 backend/data/alert_channel_state.json（不寫 config）。
+  只送到綁定的群組，絕不送進原本的私訊推播。
 由 relay_sync.py 每 10 分鐘呼叫一次 run()；只用標準函式庫；不印、不記 token。
 """
 import datetime as dt, json, os, urllib.request as ur
@@ -34,7 +35,7 @@ def _get(url, timeout=20):
 def _cfg():
     from telegram_control import load_config  # 出錯只報檔名/行號，不帶內容
     c = load_config(os.path.join(HERE, "config.json"))
-    return (c.get("alert_bot_token") or "").strip(), str(c.get("telegram_chat_id") or "")
+    return (c.get("telegram_bot_token") or "").strip(), str(c.get("telegram_chat_id") or "")
 
 
 def _tg(token, method, payload):
@@ -55,25 +56,15 @@ def _save(st):
     os.replace(tmp, STATE)
 
 
-def bind(token, owner, st, log):
-    """群組裡由本人打 /start（或私訊 bot）→ 記住這個聊天室。只接受 config 的 telegram_chat_id 本人；沒設就接受第一個。"""
-    ups = _tg(token, "getUpdates", {"offset": st.get("offset", 0), "timeout": 0}).get("result", [])
-    for u in ups:
-        st["offset"] = u["update_id"] + 1
-        m = u.get("message") or u.get("channel_post") or {}
-        txt, chat, who = (m.get("text") or "").strip(), m.get("chat") or {}, str((m.get("from") or {}).get("id", ""))
-        if not txt.startswith("/start"):
-            continue
-        if owner and who != owner and chat.get("type") != "channel":
-            _tg(token, "sendMessage", {"chat_id": chat.get("id"), "text": "這個預警頻道只接受擁有者綁定。"})
-            continue
-        st["chat_id"] = chat.get("id")
-        _tg(token, "sendMessage", {"chat_id": st["chat_id"], "text":
-            "✅ 預警頻道已綁定。之後這裡只送兩種：\n🚨 預警（回測有效）\n⚠️ 風險升高（觀察中、方向對但還沒過門檻，僅供參考）\n"
-            "夜盤與美股盤中即時、盤前、盤後都會送；同一訊號一天只送一次。"})
-        log("預警頻道已綁定")
-    return st
+BOUND_TEXT = ("✅ 這個群組已設為預警頻道。之後這裡只送兩種：\n🚨 預警（回測有效）\n⚠️ 風險升高（觀察中、方向對但還沒過門檻，僅供參考）\n"
+              "夜盤與美股盤中即時、盤前、盤後都會送；同一訊號一天只送一次。原本的私訊推播照舊。")
 
+
+def set_chat(chat_id):
+    """由 telegram_control.py（原本那個 bot 的指令處理）在本人於群組打 /start 時呼叫。"""
+    st = _state()
+    st["chat_id"] = chat_id
+    _save(st)
 
 # ---------------- 訊號 ----------------
 def _pct(win, v, inv=False):
@@ -206,15 +197,12 @@ def compose(items, now, when):
 
 def run(log=print, now=None, dry=False):
     now = now or dt.datetime.now(TW)
-    token, owner = _cfg()
-    if not token:
-        return
     st = _state()
-    if not st.get("chat_id"):
-        st = bind(token, owner, st, log)
-        _save(st)
-        if not st.get("chat_id"):
-            return
+    if not st.get("chat_id"):          # 還沒在群組打 /start 綁定：什麼都不送（不會送進原本的私訊推播）
+        return
+    token, owner = _cfg()
+    if not token or str(st["chat_id"]) == owner:
+        return
     sent = set(st.get("sent", []))
     m = now.hour * 60 + now.minute
     items, when = [], ""

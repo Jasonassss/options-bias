@@ -569,6 +569,19 @@ class Bot:
             action = TEXT_COMMANDS.get(text)
         if not chat.get("id"):
             return
+        # 預警專用群組綁定（2026-12-24 使用者：預警用原本這個 bot 送到另一個獨立群組）：
+        # 本人在群組打 /start → 記到 data/alert_channel_state.json（alert_channel.py 讀），不寫 config、不進控制選單
+        if not callback and chat.get("type") in ("group", "supergroup"):
+            who = str((msg.get("from") or {}).get("id", ""))
+            if text in ("/start", "/alerts") and self.chat_id and who == self.chat_id:
+                try:
+                    import alert_channel
+                    alert_channel.set_chat(chat["id"])
+                    self.api.send(chat["id"], alert_channel.BOUND_TEXT)
+                    log("預警頻道已綁定到群組")
+                except Exception as e:  # noqa: BLE001
+                    log(f"預警頻道綁定失敗：{type(e).__name__}")
+            return     # 群組裡其他訊息一律不理（控制指令只收私訊）
         if not self._authorized(chat):
             log(f"拒絕未授權 chat {chat.get('id')}")
             return
