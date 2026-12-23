@@ -249,6 +249,29 @@ class TestOpFlow(unittest.TestCase):
             self.assertEqual(a["codes"]["C1"]["k"], 100)
             self.assertEqual(a["codes"]["P1"]["sell"], 3)
 
+    def test_gap_series_and_prior_cum(self):
+        """差距翻轉卡：series 帶每分鐘 cn/pn 與本盤累積 cc/pc；prior_cum 合計存檔舊日。"""
+        import tempfile
+        tz = dt.timezone(dt.timedelta(hours=8))
+        with tempfile.TemporaryDirectory() as d:
+            days = os.path.join(d, "days"); os.makedirs(days)
+            with open(os.path.join(days, "2026-12-22.json"), "w", encoding="utf-8") as f:
+                json.dump({"day": "2026-12-22",
+                           "minutes": {"09:00": {"cn": -100, "pn": -5000}}}, f)
+            tr = OpFlowTracker({"C1": "c", "P1": "p"}, archive_dir=days)
+            tr.day = "2026-12-23"
+            t0 = dt.datetime(2026, 12, 23, 9, 0, tzinfo=tz)
+            tr.observe("C1", {"vol": 10, "price": 5, "bid": 4, "ask": 5}, t0)
+            tr.observe("C1", {"vol": 25, "price": 5, "bid": 5, "ask": 6}, t0)  # 內盤賣15
+            tr.observe("P1", {"vol": 1, "price": 5, "bid": 5, "ask": 6}, t0)
+            tr.observe("P1", {"vol": 4, "price": 5, "bid": 5, "ask": 6}, t0)   # 內盤賣3
+            snap = tr.snapshot(t0)
+            self.assertEqual(snap["series"][0]["cn"], -15)
+            self.assertEqual(snap["series"][0]["pn"], -3)
+            self.assertEqual(snap["series"][0]["cc"], -15)
+            self.assertEqual(snap["series"][0]["pc"], -3)
+            self.assertEqual(snap["prior_cum"], {"call": -100, "put": -5000, "days": 1})
+
     def test_classify(self):
         self.assertEqual(classify(101, 99, 101, 100), "buy")    # 成交在賣價=外盤
         self.assertEqual(classify(99, 99, 101, 100), "sell")    # 成交在買價=內盤

@@ -345,6 +345,25 @@ class OpFlowTracker:
         except OSError:
             pass
 
+    def _prior_cum(self):
+        """整期累積（近似）：存檔目錄裡今天以前各日 cn/pn 合計。
+        存檔 2026-12-23 才開始、換約不自動切分，缺存檔回 None 不編造。"""
+        if not self.archive_dir or not os.path.isdir(self.archive_dir):
+            return None
+        cc = pc = days = 0
+        try:
+            for fn in sorted(os.listdir(self.archive_dir)):
+                if not fn.endswith(".json") or fn[:-5] >= self.day:
+                    continue
+                with open(os.path.join(self.archive_dir, fn), encoding="utf-8") as f:
+                    mins = json.load(f).get("minutes", {})
+                cc += sum(m.get("cn", 0) for m in mins.values())
+                pc += sum(m.get("pn", 0) for m in mins.values())
+                days += 1
+        except (OSError, ValueError):
+            return None
+        return {"call": cc, "put": pc, "days": days} if days else None
+
     def snapshot(self, now=None):
         now = now or dt.datetime.now(TW)
         with self._lock:
@@ -355,11 +374,17 @@ class OpFlowTracker:
             classified = sum(t[k]["contracts"] for k in ("BC", "SC", "BP", "SP"))
             unknown = t["unknown"]["contracts"]
             series, cum = [], 0.0
+            ccum = pcum = 0  # 本盤 CALL/PUT 淨量口數累積（差距翻轉/斜率卡用）
             for hm in sorted(self.minutes):
                 cum += self.minutes[hm]["cp"]
+                ccum += self.minutes[hm].get("cn", 0)
+                pcum += self.minutes[hm].get("pn", 0)
                 series.append({"t": hm, "call": round(self.minutes[hm]["call"]),
                                "put": round(self.minutes[hm]["put"]),
-                               "cp": round(self.minutes[hm]["cp"]), "cum": round(cum)})
+                               "cp": round(self.minutes[hm]["cp"]), "cum": round(cum),
+                               "cn": self.minutes[hm].get("cn", 0),
+                               "pn": self.minutes[hm].get("pn", 0),
+                               "cc": ccum, "pc": pcum})
             # 尾盤異常流：13:15 後，近 5 分鐘流速絕對值 > 當日每分鐘 |C-P| 中位數 3 倍
             tail = False
             if now.strftime("%H:%M") >= "13:15" and len(series) >= 20:
@@ -391,6 +416,7 @@ class OpFlowTracker:
                 "walls": self._walls(),
                 "bcsp_history": [r for r in self._load_history() if r.get("quadrant")][-10:],
                 "series": series,
+                "prior_cum": self._prior_cum(),
                 "by_code": {c: {**v, "net": v["buy"] - v["sell"],
                                 "inout": round(v["buy"] / (v["buy"] + v["sell"]) * 100, 2)
                                 if v["buy"] + v["sell"] else None}
