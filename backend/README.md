@@ -1,4 +1,6 @@
-# 本機後端：串群益 API 即時報價
+# 本機後端：串富邦 Neo API／群益 API 即時報價
+
+> 2026-12-23 起主要報價改用富邦新一代 API（`mode: "fubon"`），群益保留當備援（`mode: "capital"`，或富邦登入失敗時自動改用）。設定與連線測試見 [FUBON.md](FUBON.md)。
 
 GitHub Pages 是靜態網站，連不了群益 API。群益 SKCOM 是 **Windows COM 元件**
 （官方 FAQ：API 僅適用 Windows、每台電腦需申請 WebCA 憑證），必須在你自己的

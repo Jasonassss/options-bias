@@ -50,7 +50,14 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
-- 2026-12-23 Claude 中繼訊號預警擴充成「全部現有指標」＋接推播（使用者「把我所有現有指標加入納入計算」；分支 claude/trend-all，Claude 自行合併，待 Muse 事後檢查）：
+- 2026-12-23 Claude 主要報價改串富邦新一代 API（Fubon Neo SDK），群益保留當備援（使用者直接指示：富邦 e點通線上簽署 API 已完成，簽署後要完成一次 API 連線測試、測試隔天才開通；分支 claude/fubon-neo，Claude 自行合併，待 Muse 事後檢查）：
+  - 新增 backend/fubon_adapter.py：mode="fubon" 時登入富邦 → init_realtime → futopt／stock websocket。期貨三檔（TXF/MXF/TMF 近月，REST tickers 判斷、失敗用第三個週三推算）、這一期選擇權（價平優先）、加權 IX0001／櫃買 IX0043、2330／2412，寫進同一個 QuoteStore、沿用群益代碼（TX00/MTX00/TM0000/TSEA/OTCA/期交所選擇權代碼），網站其他部分不用改。訂閱額度 fubon_max_subs（預設 200）先給每檔成交、剩的給前 fubon_books（60）檔五檔，額度外由期交所 MIS 補；夜盤自動 afterHours、日夜切換重連、盤中 120 秒沒行情重連；參考價／高低用 REST quote 慢慢補；分K（tx/taiex/tpex/s2330/s2412）每 10 分鐘 REST 重抓。
+  - 備援：富邦沒填帳密／沒裝 SDK／登入失敗（含【無簽署完成API】）時，fubon_fallback="capital"（預設）自動啟動 CapitalAdapter，status.provider 標「群益 API（富邦備援）」，diag.fubon_detail 留富邦原因。mode="capital" 照舊純群益；CapitalAdapter 程式沒改。
+  - 帳密：fubon_id／fubon_password／fubon_cert_path／fubon_cert_password 只從本機 config.json（gitignore）或環境變數 FUBON_*；所有狀態、錯誤訊息經 redact() 遮掉這四個值（含憑證檔名），測試驗證 status 裡找不到。
+  - 新增 backend/fubon_check.py（連線測試：--login-only 登入一次就是富邦要的「SDK 範例登入」測試；開通後跑完整版看 REST 報價與 websocket 收量）、backend/FUBON.md（安裝、要填的欄位、今天／明天要跑什麼）、backend/test_fubon_adapter.py（假 SDK 17 項）。server.py：LIVE_MODES=("capital","fubon")、start_adapter 加 fubon 分支、籌碼提醒／牆推播／config_problems／--mode 認得 fubon；capital_adapter.merge_live_chain 與 /api/market 來源字串改用 status.provider。config.example.json 加富邦欄位（空白）、mode 預設 fubon。
+  - 驗證：test_fubon_adapter 17、test_backend 63、test_wall_push 20（1 跳過）、test_telegram_control 26 全過；server.py --mode fubon 空設定實跑：/api/health mode=fubon、富邦 unconfigured → 自動改群益備援。**未驗證**：真實富邦 SDK（電腦尚未安裝，SDK 的 websocket 訊息欄位依官方／Fugle 格式寫，開通後用 fubon_check.py 確認）。
+  - 限制：富邦模式沒有海外報價（富台／摩台／美元）、帳戶查詢、群益歷史日K；之後要的話可讓群益同時只跑這些。
+  - 部署：使用者電腦 backend 已放 fubon_adapter.py／fubon_check.py／FUBON.md／test_fubon_adapter.py 與新版 server.py／capital_adapter.py／config.example.json（備份 *.bak-20261223-fubon）；**config.json 沒動、mode 仍是 capital、後端沒重開**（下次重開載入新版，行為同群益）。使用者自己裝 SDK、填欄位、跑 fubon_check.py，開通後自己把 mode 改 fubon。燈號、wall_push、持續追蹤沒動。- 2026-12-23 Claude 中繼訊號預警擴充成「全部現有指標」＋接推播（使用者「把我所有現有指標加入納入計算」；分支 claude/trend-all，Claude 自行合併，待 Muse 事後檢查）：
   - backtests/trend_cont.py 改成 28 個指標（價格 14、選擇權 5、期貨籌碼 4、散戶 2、現貨 1、組合 3）×上漲／下跌兩個方向全部回測、依「效果」（有訊號再創新高低 − 同距離對照，百分點）排名。檢定改成：同距離配對＋整條訊號循環位移（狀態型指標會連續亮很多天，舊的格內打亂會把 p 算太小，舊版「外資多空比偏高→上漲中繼」p=0.013 改正後 0.23，降為 ✗）。分級 good 需同距離 p<0.05、≥20 段、≥2 年一致、且全部 56 項一起 BH 校正（q=0.10）仍通過。
   - **唯一有效：下跌中繼「跌勢中價格動能 4 項同向轉空」**（KD 的 K<D、MACD 柱<0、RSI14<50、5 日線<20 日線，收盤在 20 日線下）：2019–2026 共 293 天／77 段，10 日內再創 20 日新低 70% vs 同距離 46%（p=0.001，BH 通過），再跌≥3% 對照多 22 個百分點、最大回檔多 1.6%，8 個年度都比沒訊號高（2019–23 73%、2024 起 62%）。10 日報酬只比對照少 0.7%＝延續預警，不是做空訊號。漲勢中 4 項轉多無效（83% vs 84%）。
   - 觀察中（只顯示）：MACD 柱<0、KD K<D、5/20 日線（下跌中繼）；外資選擇權偏多、籌碼 ≥4 項同向偏多、RSI>60、60 日線、MACD 線>0（上漲中繼）；P/C 未平倉低（只有 2026 年 14 段）。其餘 ✗（含牆突破、布林、突破 20 日高低、散戶、外資期貨、三大法人選擇權、外資現貨）。沒有歷史的主動買賣淨量／SC-SP 牆／尾盤／GEX／融資／VIX 列在網頁「沒放進排名」。

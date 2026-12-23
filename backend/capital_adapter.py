@@ -260,8 +260,9 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
     # 即時報價併入後 data_date 必須改成報價日，舊日期移到 oi_date 明標，
     # 不可出現「更新 12/22、資料日期 12/18」互相矛盾、或未平倉被標示範。
     out["oi_date"] = out.get("data_date")
+    provider = store.status.get("provider") or "群益 API"   # 富邦模式為「富邦 Neo API」
     if hit:
-        out["source"] = "群益 API 即時報價（本機後端）"
+        out["source"] = f"{provider} 即時報價（本機後端）"
         last = store.status.get("last_quote_at")
         if last:
             try:
@@ -276,7 +277,7 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
         out["eod"] = False
         out["demo"] = False
     else:
-        out["source"] = (out.get("source") or "期交所盤後資料") + "（群益即時報價尚未連上，顯示盤後）"
+        out["source"] = (out.get("source") or "期交所盤後資料") + f"（{provider}即時報價尚未連上，顯示盤後）"
     return out
 
 
