@@ -258,6 +258,32 @@ def opt_oi(cache):
     return [per[d] for d in sorted(per) if "call" in per[d] and "put" in per[d]]
 
 
+
+def linhou(cache, n=40):
+    """林浩文外資合成多單代理（觀察層、不進燈號）：外資 Call/Put 交易淨額與未平倉淨額逐日。
+    原版「遠月 buy call + sell put 位置」算法未公開、公開法人表無到期月/履約價拆分，
+    本站代理：狀態=Call未平倉淨>0且Put未平倉淨<0；低吸=當日Call交易淨>0且Call未平倉淨不減。"""
+    per = {}
+    for fn_ in sorted(glob.glob(os.path.join(cache, "TXO_*.csv"))):
+        rows, H = rows_of(open(fn_, encoding="utf-8").read())
+        if not H or "交易口數買賣淨額" not in H:
+            continue
+        for r in rows:
+            if len(r) < len(H) or ("臺指" not in r[H["商品名稱"]] and "台指" not in r[H["商品名稱"]]):
+                continue
+            if not r[H["身份別"]].strip().startswith("外資"):
+                continue
+            cp = "call" if "CALL" in r[H["買賣權別"]].upper() or "買" in r[H["買賣權別"]] else "put"
+            d = iso(r[H["日期"]])
+            x = per.setdefault(d, {"d": d})
+            x[cp + "_trade"] = int(num(r[H["交易口數買賣淨額"]]) or 0)
+            x[cp + "_oi"] = int(num(r[H["未平倉口數買賣淨額"]]) or 0)
+            x[cp + "_oi_amt"] = int(num(r[H["未平倉契約金額買賣淨額(千元)"]]) or 0)
+    days = [per[d] for d in sorted(per)
+            if all(k in per[d] for k in ("call_trade", "put_trade", "call_oi", "put_oi"))
+            and not (per[d]["call_oi"] == 0 and per[d]["put_oi"] == 0)]
+    return {"source": "期交所三大法人選擇權買賣權分計（全到期月合計）", "days": days[-n:]} if days else None
+
 def taiex(cache, start, today):
     """加權指數每日收盤（證交所 FMTQIK，每月一包），算期現貨價差用。"""
     import requests
@@ -410,13 +436,31 @@ def chain(date, under, max_rows=61):
     ks = sorted(sorted(ks, key=lambda k: abs(k - under["price"]))[:max_rows], reverse=True)
     gaps = sorted({round(a - b) for a, b in zip(ks, ks[1:]) if a > b})
     others = sorted({(x[0], x[1]) for x in by})[:6]
+    # 林浩文代理：最近月選（遠月位置參考）最大痛點與 OI 加權履約價（全市場、非外資專屬）
+    far = None
+    monthly = sorted((x for x in by if re.fullmatch(r"\d{6}", x[1])), key=lambda x: x[0])
+    if monthly:
+        fe, fcode = monthly[0]
+        foi = {}
+        for r in by[(fe, fcode)]:
+            k = num(r[H["履約價"]]); oi = num(r[H["未沖銷契約數"]]) or 0
+            if k is None: continue
+            foi.setdefault(k, [0, 0])[0 if "買" in r[H["買賣權"]] else 1] += oi
+        if foi:
+            pain = lambda S: sum(c * max(0, S - k) + p * max(0, k - S) for k, (c, p) in foi.items())
+            mp = min(foi, key=pain)
+            tc = sum(c for c, p in foi.values()); tp = sum(p for c, p in foi.values())
+            far = {"code": fcode, "expiry_date": f"{fe[:4]}-{fe[4:6]}-{fe[6:]}", "max_pain": intish(mp),
+                   "call_oi": intish(tc), "put_oi": intish(tp),
+                   "call_wavg_k": round(sum(k * c for k, (c, p) in foi.items()) / tc) if tc else None,
+                   "put_wavg_k": round(sum(k * p for k, (c, p) in foi.items()) / tp) if tp else None}
     return {
         "source": f"期交所盤後資料（{date} 日盤，價格用結算價）", "data_date": date, "eod": True, "demo": False,
         "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "product": "TXO", "code": code, "expiry": exp_label(code, ed), "expiry_date": ed.isoformat(),
         "multiplier": 50, "step": gaps[0] if gaps else 50, "underlying": under,
         "expiries": [{"code": c, "date": f"{x[:4]}-{x[4:6]}-{x[6:]}"} for x, c in others],
-        "rows": [{"k": intish(k), "c": strikes[k]["c"], "p": strikes[k]["p"]} for k in ks],
+        "rows": [{"k": intish(k), "c": strikes[k]["c"], "p": strikes[k]["p"]} for k in ks], "far": far,
     }
 
 
@@ -1062,7 +1106,7 @@ def main():
     m = {
         "source": "期交所公開資料", "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).isoformat(timespec="seconds"),
         "kline": K, "inst_fut": F, "pcr": P, "inst_opt": inst_opt(a.cache), "vix": V, "bias": bias(a.cache),
-        "opt_oi": O[-a.days:], "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
+        "opt_oi": O[-a.days:], "linhou": linhou(a.cache), "taiex": T, "turnover": TO, "chips": CH, "margin": MG, "cb": CB, "otc_rs": RS,
         "flags": {"kline": flag(K), "inst_fut": flag(F), "pcr": flag(P), "inst_opt": "taifex", "vix": flag(V), "opt_oi": flag(O), "taiex": "twse" if T else "demo", "turnover": "twse" if TO else "demo", "chips": "taifex+twse" if CH else "demo", "margin": "twse" if MG else "demo", "cb": "tpex+yahoo" if CB else "demo", "otc_rs": "yahoo-proxy" if RS else "demo", "account": "demo"},
     }
     write_if_changed(os.path.join(a.out, "market.json"), m)
