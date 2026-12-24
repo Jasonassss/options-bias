@@ -264,3 +264,12 @@ if __name__ == "__main__":
         poc_cost.live()
     except Exception as ex:  # noqa: BLE001
         print(f"POC成本區結算失敗（不影響 verify_log）：{ex}")
+
+    # 週線收斂突破觀察每日結算（2026-12-25 加入，觀察層不進燈號）：
+    # 更新加權週線帶寬分位讀數、登錄收斂突破事件、結算後4/8/13週，
+    # 寫 docs/data/weekly_squeeze.json。
+    try:
+        import weekly_squeeze
+        weekly_squeeze.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"週線收斂突破結算失敗（不影響 verify_log）：{ex}")
