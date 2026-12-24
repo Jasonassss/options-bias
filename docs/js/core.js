@@ -55,21 +55,21 @@ const TAILSCALE_API = 'http://100.68.142.113:8765';
 // Tailscale HTTPS（tailscale serve 代理到後端 8765，2026-12-24 啟用）：https 網站只能連 https 後端，GitHub Pages 用這個直連即時資料
 const TAILSCALE_HTTPS = 'https://desktop-ndsohjm.taila2cad3.ts.net';
 const backendCandidates = () => {
-  const out = [], https = location.protocol === 'https:';
-  let cur = apiBase();
+  const out = [], push = b => { if (!out.includes(b)) out.push(b) };
+  const cur = apiBase();
   const localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname) || /\.ts\.net$/.test(location.hostname);
-  if (https && cur === TAILSCALE_API) cur = TAILSCALE_HTTPS; // 舊存的 http 位址在 https 網站必被擋，換成 https 版
-  if (https && !localPage && !out.includes(TAILSCALE_HTTPS) && cur !== TAILSCALE_HTTPS && /^http:\/\//.test(cur)) out.push(TAILSCALE_HTTPS);
-  if (cur) out.push(cur);
-  if (!localPage && !out.includes(TAILSCALE_HTTPS)) out.push(TAILSCALE_HTTPS);
-  if (!localPage && !https && !out.includes(TAILSCALE_API)) out.push(TAILSCALE_API);
-  if (localPage && !out.includes('')) out.push('');
+  if (localPage) { push(''); if (cur) push(cur); return out; } // 後端供出的頁面同源最優先，不繞域名
+  // 2026-12-24 10:28 手機實測：IP 直連通（指數清單即時跳、後端 access log 有手機 /api/indices），
+  // 但 ts.net 域名在手機 NXDOMAIN（MagicDNS／私人 DNS 未解析），core 只試域名就永遠停在中繼。
+  // 兩條都試、不依賴域名：先 IP（getJSON 帶 targetAddressSpace:'local'），https 域名當備援；自訂設定值優先。
+  if (cur && cur !== TAILSCALE_API && cur !== TAILSCALE_HTTPS) push(cur);
+  push(TAILSCALE_API); push(TAILSCALE_HTTPS);
   return out;
 };
 const beErrText = e => !e ? '' : e.name === 'AbortError' ? '逾時（後端沒回應）'
   : /401/.test(e.message || '') ? '密碼不對（HTTP 401）'
   : /403/.test(e.message || '') ? '來源被後端擋（HTTP 403）'
-  : /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? '連不上（網址錯／防火牆擋／瀏覽器擋 http）'
+  : /Failed to fetch|NetworkError|Load failed/i.test(e.message || '') ? '連不上（依序檢查：手機 Tailscale 有沒有連上／瀏覽器有沒有允許「區域網路存取」／電腦後端有沒有開）'
   : (e.message || String(e));
 // 後端是否該打：有設定後端網址，或已證實同源後端（頁面由後端供出、/api 成功過）。
 // 無後端盤後模式（GitHub Pages）只低頻探測同源，失敗不算管線失敗、不每分鐘/每2秒打不存在的 API。
@@ -256,6 +256,17 @@ async function probeBackendChain() {
   }
   throw lastErr || new Error('無後端候選網址');
 }
+// multik 指數清單直連成功、但 core 還停在中繼／盤後時，立刻重探 chain 切即時，
+// 頂欄與指數清單口徑一致，不再一邊即時一邊中繼（2026-12-24 10:28 實測）。15 秒節流防連打。
+let mkProbeAt = 0;
+window.__mkDirect = () => {
+  if (S.src === 'live' || Date.now() - mkProbeAt < 15000) return;
+  mkProbeAt = Date.now();
+  probeBackendChain().then(c => {
+    S.beOk = true;
+    if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; directOk(); loadMarket(); renderAll(); }
+  }).catch(() => {});
+};
 // 中繼資料：手機被防火牆擋連不上後端時，Muse 每約2分鐘把後端快照同步到網站 data/relay.json。
 // 只在 relay_at 夠新（<15分鐘）才用，誠實標更新時間與延遲，不假裝即時、不顯示示範舊值。
 async function fetchRelay() {
@@ -646,10 +657,11 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
-  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（瀏覽器未允許「區域網路存取」或電腦後端沒開・點這裡開直連版）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? (c.backend_status?.option_provider ? '即時報價（群益＋富邦選擇權）' : '即時報價（群益）') : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
-  // 中繼模式點頂欄：開電腦後端經 Tailscale HTTPS 供出的同一網站（同源即時報價）
-  b.style.cursor = S.mode === 'relay' ? 'pointer' : '';
-  b.onclick = S.mode === 'relay' ? () => { location.href = TAILSCALE_HTTPS + '/' + location.hash; } : null;
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（直連沒通，依序檢查：手機 Tailscale 已連上／瀏覽器已允許「區域網路存取」／電腦後端已開・點這裡用 IP 開直連版）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? (c.backend_status?.option_provider ? '即時報價（群益＋富邦選擇權）' : '即時報價（群益）') : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  // 中繼／連不上時點頂欄：用 IP 開電腦後端供出的同一網站（同源即時報價，不依賴 ts.net 域名解析，
+  // 手機 MagicDNS／私人 DNS 沒解析域名時域名版會 NXDOMAIN，IP 版只要 Tailscale 連著就能開）
+  b.style.cursor = (S.mode === 'relay' || S.mode === 'err') ? 'pointer' : '';
+  b.onclick = (S.mode === 'relay' || S.mode === 'err') ? () => { location.href = TAILSCALE_API + '/' + location.hash; } : null;
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + quoteSession(c);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);

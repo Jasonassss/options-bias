@@ -1433,7 +1433,7 @@ ${groups}
 
   let kPollN = 0;
   async function pollKlines(api) {
-    try { const r = await fetch(api + '/api/klines', { cache: 'no-store' });
+    try { const r = await mkFetch(api + '/api/klines');
       if (!r.ok) return; const j = await r.json();
       const sigOf = items => JSON.stringify(Object.entries(items || {}).map(([k, v]) =>
         [k, v.minute?.bars?.length, v.minute?.bars?.slice(-1)[0]?.d, v.minute?.bars?.slice(-1)[0]?.c,
@@ -1452,11 +1452,19 @@ ${groups}
   let mkApi = null;
   const apiCandidates = () => { let cfgApi = '';
     try { cfgApi = (JSON.parse(localStorage.getItem('txo.cfg') || '{}').api || '').replace(/\/$/, '') } catch (e) {}
-    const out = [], localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname);
-    if (cfgApi) out.push(cfgApi);
-    if (!localPage && !out.includes('http://100.68.142.113:8765')) out.push('http://100.68.142.113:8765');
-    if (localPage && !out.includes('')) out.push('');
+    // 與 core.js 同口徑：IP 先、https 域名備援（域名在手機可能 NXDOMAIN，不可只靠域名）；後端供出的頁面同源優先
+    const out = [], push = b => { if (!out.includes(b)) out.push(b) };
+    const localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname) || /\.ts\.net$/.test(location.hostname);
+    if (localPage) { push(''); if (cfgApi) push(cfgApi); }
+    else {
+      if (cfgApi && cfgApi !== 'http://100.68.142.113:8765' && cfgApi !== 'https://desktop-ndsohjm.taila2cad3.ts.net') push(cfgApi);
+      push('http://100.68.142.113:8765'); push('https://desktop-ndsohjm.taila2cad3.ts.net');
+    }
     return mkApi != null ? [mkApi, ...out.filter(a => a !== mkApi)] : out; };
+  // https 網頁連 http IP 後端：標明目標是本機網路，Chrome 才跳「區域網路存取」詢問而不是直接擋（與 core.js getJSON 同做法）
+  const mkFetch = url => { const o = { cache: 'no-store' };
+    if (location.protocol === 'https:' && /^http:\/\//.test(url)) o.targetAddressSpace = 'local';
+    return fetch(url, o); };
   // 把直連即時價累積成1分K（8指數+自選同一套）；中繼/停滯/近似價不累積
   function recordLiveMinute() {
     if (liveQ?.relay) return;
@@ -1498,7 +1506,7 @@ ${groups}
     let api = cands[0] || '', direct = false;
     for (const cand of cands) {
       try {
-        const r = await fetch(cand + '/api/indices', { cache: 'no-store' });
+        const r = await mkFetch(cand + '/api/indices');
         if (!r.ok) throw new Error('indices ' + r.status);
         liveQ = await r.json(); api = cand; mkApi = cand; direct = true; break;
       } catch (e) { /* 試下一個候選網址 */ }
@@ -1530,7 +1538,7 @@ ${groups}
       // 直連斷線超過60秒又沒有可用中繼：最後一筆即時價不可繼續標「即時」，退回日K並標日期
       if (liveQ && !liveQ.relay && Date.now() - mkDirectAt > 60000) {
         liveQ = null; if (watchLive && !Object.values(watchLive).some(w => w.relay)) watchLive = null; }
-    } else mkDirectAt = Date.now();
+    } else { mkDirectAt = Date.now(); window.__mkDirect?.(); } // 指數直連成功就通知 core 重探 chain，頂欄同步切即時
     if (direct) recordLiveMinute(); // 直連即時價累積1分K，分K最後一根即時跳（斷線時不拿舊價補K）
     loadStaticMinute(); // 自選今日價也要（不只詳情頁），5分鐘節流
     if (direct) {
@@ -1581,7 +1589,7 @@ ${groups}
     }
   }
   async function pollWatch(api) {
-    try { const r = await fetch(api + '/api/heatmap', { cache: 'no-store' });
+    try { const r = await mkFetch(api + '/api/heatmap');
       if (!r.ok) return; const j = await r.json();
       if (!j.watch?.length) return; // heatmap 族群失敗但 watch 備援有值也要用
       const out = {};
