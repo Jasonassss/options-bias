@@ -74,7 +74,10 @@ async function getJSON(url, ms = 4000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), ms);
   try {
     const base = apiBase(), isBackend = url.startsWith('/api/') || (base && url.startsWith(base + '/api/'));
-    const r = await fetch(url, { signal: ctl.signal, headers: isBackend ? authH() : {}, cache: 'no-store' }); // 密碼只送後端，不送 GitHub Pages
+    const opt = { signal: ctl.signal, headers: isBackend ? authH() : {}, cache: 'no-store' }; // 密碼只送後端，不送 GitHub Pages
+    // https 網站連 http 的 Tailscale/區網後端：Chrome「區域網路存取」需標明目標是本機網路，才會跳權限詢問而不是直接當混合內容擋掉（其他瀏覽器忽略此選項）
+    if (location.protocol === 'https:' && /^http:\/\//.test(url)) opt.targetAddressSpace = 'local';
+    const r = await fetch(url, opt);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!(r.headers.get('content-type') || '').includes('json')) throw new Error('不是 JSON');
     return await r.json();
@@ -637,7 +640,10 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
-  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（手機直連被防火牆擋）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? '即時報價（群益）' : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（瀏覽器擋 https 網站直連 http 後端・點這裡開即時直連版）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? (c.backend_status?.option_provider ? '即時報價（群益＋富邦選擇權）' : '即時報價（群益）') : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  // 中繼模式點頂欄：開電腦後端直接供出的同一網站（http 同源，不受 https→http 擋，即時報價）
+  b.style.cursor = S.mode === 'relay' ? 'pointer' : '';
+  b.onclick = S.mode === 'relay' ? () => { location.href = TAILSCALE_API + '/' + location.hash; } : null;
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + quoteSession(c);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);
@@ -646,7 +652,8 @@ function renderBar() {
   const q = tpeParts(c.updated ? parseTpe(c.updated) : Date.now());
   // 更新時間要帶日期且固定台北時間：只顯示時刻，週末/假日會誤以為是今天剛更新
   $('upd').textContent = '更新 ' + `${q.month}/${q.day} ${q.hour}:${q.minute}:${q.second}（台北時間）`
-    + (c.backend_status?.detail ? `・群益：${c.backend_status.detail}` : '')
+    + (c.backend_status?.detail ? `・群益${c.backend_status.fubon_options ? '（期貨／指數／個股）' : ''}：${c.backend_status.detail}` : '')
+    + (c.backend_status?.fubon_options ? `・選擇權：${c.backend_status.fubon_options.provider || '富邦'} ${c.backend_status.fubon_options.state === 'subscribed' ? '已訂閱 ' + (c.backend_status.fubon_options.subscribed ?? '') + ' 檔' : (c.backend_status.fubon_options.detail || c.backend_status.fubon_options.state || '')}` : '')
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
     + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
     + (eodLate(c) ? '・今天的盤後資料還沒更新（休市日除外）' : '')
