@@ -12,7 +12,7 @@
 同一個訊號同一個交易日只送一次。盤中日盤目前沒有通過驗證的即時訊號（主動買賣淨量 2026-12-23 才開始存歷史），不送。
 設定：用原本那個 bot（config.json 既有的 telegram_bot_token，不另申請、不新增設定）；
   群組綁定＝把原本的 bot 加進新群組、本人在群組打 /start，由 telegram_control.py 記到 backend/data/alert_channel_state.json（不寫 config）。
-  只送到綁定的群組，絕不送進原本的私訊推播。
+  2026-12-24 起使用者改為「統一都用同個bot」：預設直接送原本 bot 的私訊，訊息開頭標【預警頻道】並分🚨預警／⚠️風險升高；綁過群組才改送群組。
 由 relay_sync.py 每 10 分鐘呼叫一次 run()；只用標準函式庫；不印、不記 token。
 """
 import datetime as dt, json, os, urllib.request as ur
@@ -186,7 +186,7 @@ def evening(now):
 def compose(items, now, when):
     good = [t for g, _, t in items if g == "good"]
     watch = [t for g, _, t in items if g == "watch"]
-    L = []
+    L = ["【預警頻道】"]
     if good:
         L += ["🚨 預警（回測有效）"] + [f"・{t}" for t in good]
     if watch:
@@ -198,10 +198,11 @@ def compose(items, now, when):
 def run(log=print, now=None, dry=False):
     now = now or dt.datetime.now(TW)
     st = _state()
-    if not st.get("chat_id"):          # 還沒在群組打 /start 綁定：什麼都不送（不會送進原本的私訊推播）
-        return
     token, owner = _cfg()
-    if not token or str(st["chat_id"]) == owner:
+    # 2026-12-24 使用者「統一都用同個bot」：預設直接送原本 bot 的私訊（telegram_chat_id），不用任何設定；
+    # 若曾在群組打 /start 綁過群組，就送那個群組
+    target = st.get("chat_id") or owner
+    if not token or not target:
         return
     sent = set(st.get("sent", []))
     m = now.hour * 60 + now.minute
@@ -226,7 +227,7 @@ def run(log=print, now=None, dry=False):
     text = compose(new, now, when or "預警")
     if dry:
         return text
-    _tg(token, "sendMessage", {"chat_id": st["chat_id"], "text": text})
+    _tg(token, "sendMessage", {"chat_id": target, "text": text})
     st["sent"] = (list(sent) + [k for _, k, _ in new])[-400:]
     _save(st)
     log(f"預警頻道已送 {len(new)} 則（{sum(g == 'good' for g, _, _ in new)} 預警）")
