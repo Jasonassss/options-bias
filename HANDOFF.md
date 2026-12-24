@@ -27,6 +27,7 @@
   3. 確認 relay_sync 的工作排程是全天每 10 分鐘跑（08:30–08:59、20:40 後、週六 00–04 點都要有）。
   4. 下一個交易時段的整點後 5～15 分，`backend/data/relay_sync.log` 要有「定時推播已送」。
   5. 使用者確認 TG 收到後，才停掉 Claude 的三個雲端排程（盤中每小時、開盤前 08:36、盤後 20:43）；在那之前兩邊會重複，屬正常。
+  - **2026-12-25 03:25 Muse 已部署**：電腦上線，備份 relay_sync.py／push.py 為 *.bak-20261225-schedpush，三檔從 main 同步、回讀 sha256 與 main 一致，config 未動、後端未重開。relay_sync.log 證明工作排程每 10 分鐘全天跑（00:01–03:21 每輪都有）；03:31 下一輪 log 出現「定時推播已送 2026-12-25 03 intra」、sched_push_state.json done 已記，TG 真實發送成功。**未做**：Muse 無法在電腦直接跑 python，`--test` 的 ✅ 測試訊息沒有另外送（03:31 送的是真的每小時盤中推播）、`--dry intra` 未跑（但 intra 產生成功、非 NO_PUSH）。剩使用者確認 TG 收到後停 Claude 三排程，在那之前本項不打勾。
 - [x] **【Muse 優先】部署 TG 即時推播新版到使用者電腦**（使用者 2026-12-23 04:22 指示由 Muse 部署；PR #202 已合併）——2026-12-23 04:32 Claude 在使用者電腦完成：三檔從 main 同步、舊檔備份 *.bak-20261223-pre-tg2，config.json 未動；舊後端已停，8765 只剩新後端；health build＝2026-12-23-wall-push-tg2、群益 subscribed 130 檔、wall_push 運作中。之後同晚再部署 PR #204（見交接紀錄），build 字串未變。
   1. 先備份 `Documents\options-bias\backend\server.py`、`wall_push.py`。
   2. 從 main 同步三檔：`backend/server.py`（sha256 開頭 39348e0bb9eb）、`backend/wall_push.py`（098c4795a995）、`push/push.py`（b1861e82762d，放專案根目錄的 push 資料夾，沒有就新建）。**不要動 config.json**。
