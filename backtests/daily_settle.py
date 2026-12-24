@@ -255,3 +255,12 @@ if __name__ == "__main__":
         oi_cluster.live()
     except Exception as ex:  # noqa: BLE001
         print(f"OI增倉簇結算失敗（不影響 verify_log）：{ex}")
+
+    # 量價累計成本區 POC 觀察每日結算（2026-12-24 加入，觀察層不進燈號）：
+    # 更新台指期/2330/2412 POC 讀數、偵測靠近成本區爆量事件、結算後5/20日，
+    # 寫 docs/data/poc.json。
+    try:
+        import poc_cost
+        poc_cost.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"POC成本區結算失敗（不影響 verify_log）：{ex}")
