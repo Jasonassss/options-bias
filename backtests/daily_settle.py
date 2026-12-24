@@ -168,7 +168,7 @@ def cta_upcont(d):
             "flipUpNow": scores[i-5] <= 3 and scores[i] >= 6,
             "rise3Now": scores[i] - scores[i-5] >= 3,
             "flipUp": settle(flip), "rise3": settle(rise),
-            "note": "事件20日去重；每日08:35 daily_settle重算，前向結算10日再創20日新高與10/20日報酬；觀察層不進燈號"}
+            "note": "事件20日去重；每日 daily_settle 全期重算（不是凍結後前向），10日再創20日新高與10/20日報酬；台指期日K口徑，⑦的25次是加權2005起；觀察層不進燈號"}
 
 
 def main():
