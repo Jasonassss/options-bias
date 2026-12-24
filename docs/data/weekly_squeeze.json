@@ -1,0 +1,57 @@
+{
+ "updated": "2026-12-24",
+ "method": "加權週線BBW20分位<=20（此前156週）為收斂，週收盤突破此前10週高/低為事件，同向8週去重，結算後4/8/13週；事件於次週首日確認後登錄",
+ "reading": {
+  "date": "2026-12-24",
+  "close": 38040.02,
+  "bbw": 37.79,
+  "bbw_pct": 90,
+  "atr_pct": 100,
+  "range_pct": 95,
+  "squeeze": false,
+  "upper": 49412.9,
+  "lower": 34847.88,
+  "upper_dist_pct": 29.9,
+  "lower_dist_pct": -8.39,
+  "weeks": 255
+ },
+ "events": [],
+ "stats": {
+  "up": {
+   "n": 0,
+   "w4": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   },
+   "w8": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   },
+   "w13": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   }
+  },
+  "down": {
+   "n": 0,
+   "w4": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   },
+   "w8": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   },
+   "w13": {
+    "n": 0,
+    "win": null,
+    "avg": null
+   }
+  }
+ }
+}
