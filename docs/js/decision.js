@@ -485,7 +485,7 @@ ${legend}
 <div><b style="color:#ff4d4f">🧱 SC 壓力牆（賣Call最多前3）</b>${wallHtml(walls.SC,'SC','#ff4d4f')}</div>
 <div><b style="color:#35d07f">🧱 SP 支撐牆（賣Put最多前3）</b>${wallHtml(walls.SP,'SP','#35d07f')}</div></div>
 ${histHtml}${toggle}
-<p class="muted">牆＝當日逐履約價賣方（內盤）累積權利金前3名，快照估算非逐筆、非未平倉；賣方也可能是避險/價差單，牆不是保證擋得住。每日象限與牆位置自動記錄，08:35排程隔日驗證價格是否被牆擋住/穿牆後走勢，累積20個交易日再評分級。不改燈號。</p></div>`;
+<p class="muted">牆＝當日逐履約價賣方（內盤）累積權利金前3名（舊 tick-rule 口徑，嚴格口徑並行對照中）、非未平倉；賣方也可能是避險/價差單，牆不是保證擋得住。每日象限與牆位置自動記錄，08:35排程隔日驗證價格是否被牆擋住/穿牆後走勢，累積20個交易日再評分級。不改燈號。</p></div>`;
   }
   window.__txoBcsp = { quadrant: bcspQuadrant, walls: bcspWalls, card: bcspCard };
 
@@ -525,7 +525,7 @@ ${histHtml}${toggle}
 <button class="pill" type="submit">套用並儲存</button></form>`;
     if (!d?.available || !P) return `<div class="sig" style="margin-top:12px;border-top:4px solid #b26bff">
 <div><b style="color:#c99aff;font-size:17px">紫線 OP 籌碼突破（自家版）</b></div>
-<p><b>接上群益 API 後啟用。</b>目前沒有盤中 OP 淨流，紫線算不出來，不編造。</p>
+<p><b>接上即時報價後啟用。</b>目前沒有盤中 OP 淨流，紫線算不出來，不編造。</p>
 <p class="muted">啟用後：紫線＝本站 C−P 累積淨流正規化（預設 1 萬元＝1 紫點），上下淺綠門檻＝開盤前 ${cfg.win} 分鐘紫線高低 ± ${cfg.buffer} 紫點；突破上門檻偏多觀察、跌破下門檻偏空觀察、門檻之間模糊地帶不動作，期貨與紫線背離跳警示。原作者公式保密，這是自家定義、不是同一條線，準度待驗證。</p>${form}</div>`;
     // 背離：期貨價（頁面開啟後取樣）vs 紫線，近15分鐘方向相反且幅度夠大
     const nowMs = Date.now();
@@ -663,8 +663,8 @@ ${chart}
     return `<div class="sig" style="margin-top:12px;border-top:4px solid ${col}">${head}
 <p><b style="color:${col};font-size:24px">${label}</b></p>
 <p>本盤 CALL 累積淨量 <b class="${cls(G.cc)}" style="font-size:20px">${s(G.cc)} 口</b>（負＝賣Call較多）・PUT 累積淨量 <b class="${cls(-G.pc)}" style="font-size:20px">${s(G.pc)} 口</b>（負＝賣Put較多、不看跌）・差距 <b class="${cls(G.gap)}" style="font-size:22px">${s(G.gap)} 口</b>${G.cross ? `・本盤最近交叉：<b class="${G.cross.up ? 'r' : 'g'}">${G.cross.t} ${G.cross.kind}</b>` : '・本盤尚未交叉'}${G.whole ? `・整期累積（存檔${G.whole.days}日＋本盤，近似）CALL <b class="${cls(G.whole.cc)}">${s(G.whole.cc)} 口</b>／PUT <b class="${cls(-G.whole.pc)}">${s(G.whole.pc)} 口</b>` : ''}</p>
-<p>${desc}。</p>${slopeHtml}${teach}
-<p class="muted">口徑：快照內外盤分類估算口數（非逐筆、遠端履約價期交所補價不計），學自「選擇權買賣量監控」站的判讀邏輯、數字是本站自己算的。樣本還少（該站驗證 2/2、12/22 混合），翻邊自動記錄供每日08:35前向驗證（翻邊後當日/隔日方向與幅度），滿30次翻邊才評分級；不改燈號、不是買賣建議。</p></div>`;
+<p>${desc}。</p>${slopeHtml}${d.strict?.available ? `<p>嚴格口徑對照（富邦逐筆、成交在賣價=外盤／買價=內盤、中間價不列入）：CALL <b class="${cls(d.strict.call_net_contracts)}" style="font-size:18px">${s(d.strict.call_net_contracts)} 口</b>・PUT <b class="${cls(-d.strict.put_net_contracts)}" style="font-size:18px">${s(d.strict.put_net_contracts)} 口</b>・差距 <b class="${cls(d.strict.gap_contracts)}" style="font-size:18px">${s(d.strict.gap_contracts)} 口</b>・分類率 <b>${d.strict.classified_pct ?? '–'}%</b>（中間價 ${n(d.strict.unknown_contracts)} 口不硬分）。兩口徑同向才比較可信；嚴格口徑分類率低代表很多成交落在買賣價中間、方向本來就判不出。</p>` : `<p class="muted">嚴格口徑對照：後端更新後啟用（富邦逐筆、中間價不列入），目前尚無資料不編造。</p>`}${teach}
+<p class="muted">口徑：主數字是舊 tick-rule 口徑（中間價用前一成交價硬分，歷史連續不中斷）；嚴格口徑為富邦逐筆 quote rule 並行對照中，群益 fallback 時用量增量同規則，遠端履約價期交所補價不計。學自「選擇權買賣量監控」站的判讀邏輯、數字是本站自己算的。樣本還少（該站驗證 2/2、12/22 混合），翻邊自動記錄供每日08:35前向驗證（翻邊後當日/隔日方向與幅度），滿30次翻邊才評分級；不改燈號、不是買賣建議。</p></div>`;
   }
   window.__txoGap.card = gapCard;
 
@@ -681,11 +681,11 @@ ${chart}
     const tailHist = (d?.tail_history || []).slice().reverse();
     const histHtml = `<p class="muted">尾盤訊號紀錄（隔日驗證用，後端自動存）：${tailHist.length
       ? tailHist.map(r => `${esc(r.date)} <b class="${r.direction.includes('多') ? 'r' : r.direction.includes('空') ? 'g' : ''}">${esc(r.direction)}</b>・強度${esc(r.strength)}・C−P ${wanS(r.cp_net)}・占比 ${r.share_pct ?? '–'}%・尖峰 ${r.spike_x ?? '–'} 倍`).join('；')
-      : '尚無紀錄，接上群益跑完一個尾盤（13:45 後）就會自動記錄'}${d?.demo ? '；示範模式不寫入正式紀錄' : ''}。</p>`;
+      : '尚無紀錄，接上即時報價跑完一個尾盤（13:45 後）就會自動記錄'}${d?.demo ? '；示範模式不寫入正式紀錄' : ''}。</p>`;
     if (!d?.available) {
       box.innerHTML = `<h2>盤中 OP 籌碼流（估算）</h2>
-<p><b>接上群益 API 後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
-<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：後端用群益快照的成交量增量，依成交價相對買賣價分內外盤累積；是近似值、不是逐筆成交，也不是任何付費指標。</p>${gapCard(d, px)}${bcspCard(d, px)}${purpleCard(d, px)}${histHtml}${gateHtml}`;
+<p><b>接上即時報價後啟用。</b>${d?.reason ? esc(d.reason) + '。' : '目前沒有後端即時報價，盤後資料算不出盤中內外盤流，不編造數字。'}</p>
+<p class="muted">啟用後這裡會顯示 Call/Put 淨流（BC/SC/BP/SP 分類）、C−P 淨多空、每分鐘流速、尾盤段（13:00–13:45）獨立累積與異常流判讀。估算方式：選擇權走富邦逐筆（成交附當下買賣價）、群益 fallback 用快照量增量，兩口徑（tick rule／嚴格 quote rule）並行對照；是近似值，也不是任何付費指標。</p>${gapCard(d, px)}${bcspCard(d, px)}${purpleCard(d, px)}${histHtml}${gateHtml}`;
       bindPurple(el, bars, temp); return;
     }
     const tl = d.tail || {}, tt = tl.totals || {};
@@ -720,7 +720,7 @@ ${chart}
 <div class="sig"><div><b>C−P 淨多空</b></div><p><b class="${cls(d.cp_net)}" style="font-size:24px">${wanS(d.cp_net)}</b></p><p class="muted">流速：近 5 分鐘 <b class="${cls(d.rate5)}">${wanS(d.rate5)}/分</b>・近 15 分鐘 <b class="${cls(d.rate15)}">${wanS(d.rate15)}/分</b>${d.tail_alert ? '・<b class="r">尾盤異常流：流速遠高於今日常態</b>' : ''}</p></div>
 </div>
 <p><b>${verdict}</b>${align}。</p>${gapCard(d, px)}${bcspCard(d, px)}${purpleCard(d, px)}${tailHtml}${chart}${gateHtml}
-<p class="muted">估算說明：後端以群益快照成交量增量×內外盤分類（成交價≥賣價=外盤、≤買價=內盤、中間價用 tick rule）累積，分類率 ${d.classified_pct ?? '–'}%（無法分類 ${n(d.unknown_contracts)} 口不硬分）；快照會把多筆成交壓成一筆、後端啟動前的量不計，所以是近似值、不是逐筆，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
+<p class="muted">估算說明：主數字舊口徑 tick rule（成交價≥賣價=外盤、≤買價=內盤、中間價用前一成交價硬分），分類率 ${d.classified_pct ?? '–'}%；嚴格口徑（差距卡內）富邦逐筆逐筆拆、中間價不列入，兩口徑並行對照中。方向是券商依當下報價推算、快市有誤差，只看淨大方向與集中履約價；後端啟動前的量不計，也不是任何付費指標。累積自 ${d.first_at ? d.first_at.slice(11, 16) : '–'}，最後更新 ${d.last_at ? d.last_at.slice(11, 16) : '–'}。</p>`;
     bindPurple(el, bars, temp);
   }
   function bindPurple(el, bars, temp) {

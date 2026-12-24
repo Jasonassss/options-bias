@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""盤中 OP 籌碼流（估算）：用群益即時報價快照自建的近似版。
+"""盤中 OP 籌碼流（估算）：富邦逐筆／群益快照自建的近似版，兩口徑並行。
 
 靈感來自市面上「選擇權內外盤淨流」類指標的概念（BC/SC/BP/SP 分類），
 但公式是本站自己寫的、與任何付費指標無關，也不宣稱相同。
 
-估算方法（快照推估，不是逐筆成交）：
-  每檔選擇權收到新快照時，用累計成交量增量 Δvol 當這段時間的成交口數，
-  再用成交價相對當下買/賣價分類主動方向：
+估算方法（兩口徑並行對照，2026-12-24 起）：
+  舊口徑（tick rule）：每檔收到新報價時用累計成交量增量 Δvol 當成交口數，
     成交價 >= 賣價(ask) → 主動買（外盤）；<= 買價(bid) → 主動賣（內盤）；
     落在買賣之間 → 用 tick rule（比前一成交價高=買、低=賣、相同=無法分類）。
+  嚴格口徑（How 式 quote rule）：富邦訊息含 trades 陣列時逐筆用 size 分類，
+    成交在賣價=外盤、買價=內盤、中間價=unknown 排除（計入分類率分母）；
+    群益 fallback 無逐筆陣列時，用 Δvol 同嚴格規則分類。兩口徑同時累積、
+    分開輸出（snapshot.strict），歷史不因換口徑斷裂；差距卡同時顯示兩者。
   Call 主動買=BC、主動賣=SC；Put 主動買=BP、主動賣=SP。
   淨流同時累積兩種單位：口數、權利金金額（口數 × 成交價 × 50 元）。
 
@@ -51,6 +54,17 @@ def classify(price, bid, ask, prev_price):
     return None
 
 
+def classify_strict(price, bid, ask):
+    """嚴格 quote rule：成交在賣價=外盤、買價=內盤、中間價/缺報價=None（不硬分）。"""
+    if price is None:
+        return None
+    if ask is not None and price >= ask:
+        return "buy"
+    if bid is not None and price <= bid:
+        return "sell"
+    return None
+
+
 class OpFlowTracker:
     """累積當日 BC/SC/BP/SP 與每分鐘序列。code_map: 商品代碼 -> 'c'/'p'。"""
 
@@ -86,6 +100,11 @@ class OpFlowTracker:
         self.ticks = 0  # 有成交量增量的快照數
         # 資料源切換紀錄（前測分段用）：[{"at": ISO 時間, "source": "群益 API 快照"/"富邦 Neo API 逐筆"}]
         self.sources = []
+        # 嚴格口徑並行累積（2026-12-24）：結構同 tot/by_code/minutes，分鐘只記 cn/pn 口數
+        self.strict_tot = {k: {"premium": 0.0, "contracts": 0}
+                           for k in ("BC", "SC", "BP", "SP", "unknown")}
+        self.strict_by_code = {}
+        self.strict_minutes = {}  # "HH:MM" -> {cn, pn}
 
     # ---------- 持久化（當日，後端重啟可接續；跨日自動歸零） ----------
     def _load(self):
@@ -106,6 +125,10 @@ class OpFlowTracker:
             self.last_at = d.get("last_at")
             self.ticks = d.get("ticks", 0)
             self.sources = d.get("sources", [])
+            if d.get("strict_tot"):
+                self.strict_tot = d["strict_tot"]
+            self.strict_by_code = d.get("strict_by_code", {})
+            self.strict_minutes = d.get("strict_minutes", {})
             # prev 不還原：重啟後第一筆快照只當基準，避免把停機期間的量誤判方向
         except Exception:  # noqa: BLE001
             pass
@@ -121,7 +144,9 @@ class OpFlowTracker:
                 json.dump({"day": self.day, "tot": self.tot, "tail": self.tail, "by_code": self.by_code,
                            "minutes": self.minutes, "under": self.under,
                            "first_at": self.first_at, "last_at": self.last_at,
-                           "ticks": self.ticks, "sources": self.sources}, f, ensure_ascii=False)
+                           "ticks": self.ticks, "sources": self.sources,
+                           "strict_tot": self.strict_tot, "strict_by_code": self.strict_by_code,
+                           "strict_minutes": self.strict_minutes}, f, ensure_ascii=False)
             os.replace(tmp, self.persist_path)
         except OSError:
             pass
@@ -137,13 +162,17 @@ class OpFlowTracker:
         codes = {}
         for c, v in self.by_code.items():
             side, strike = self._meta(c)
+            sv = self.strict_by_code.get(c, {})
             codes[c] = {"side": side, "k": strike, "buy": v.get("buy", 0), "sell": v.get("sell", 0),
-                        "unknown": v.get("unknown", 0)}
+                        "unknown": v.get("unknown", 0),
+                        "strict_buy": sv.get("buy", 0), "strict_sell": sv.get("sell", 0),
+                        "strict_unknown": sv.get("unknown", 0)}
         try:
             os.makedirs(self.archive_dir, exist_ok=True)
             fn = os.path.join(self.archive_dir, self.day + ".json")
             with open(fn + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"day": self.day, "codes": codes, "minutes": self.minutes,
+                           "strict_minutes": self.strict_minutes,
                            "under": self.under, "first_at": self.first_at,
                            "last_at": self.last_at, "sources": self.sources}, f, ensure_ascii=False)
             os.replace(fn + ".tmp", fn)
@@ -219,10 +248,75 @@ class OpFlowTracker:
                 m["cp"] += signed if side == "c" else -signed
                 n = delta if direction == "buy" else -delta
                 m["cn" if side == "c" else "pn"] = m.get("cn" if side == "c" else "pn", 0) + n
+            self._observe_strict(code, side, q, delta, price, now)
             self.ticks += 1
             self.first_at = self.first_at or now.isoformat(timespec="seconds")
             self.last_at = now.isoformat(timespec="seconds")
             self._save(now.timestamp())
+
+    def _observe_strict(self, code, side, q, delta, price, now):
+        """嚴格口徑：有 trades 陣列逐筆用 size 分；沒有就用 Δvol 同規則分。
+        中間價 unknown 排除在淨量外、但計入分類率。呼叫時已持有 lock。"""
+        trades = q.get("trades")
+        rows = []
+        if isinstance(trades, list) and trades:
+            for t in trades:
+                if not isinstance(t, dict):
+                    continue
+                try:
+                    size = int(float(t.get("size") or 0))
+                except (TypeError, ValueError):
+                    continue
+                if size <= 0:
+                    continue
+                rows.append((t.get("price"), t.get("bid"), t.get("ask"), size))
+        if not rows:
+            rows = [(price, q.get("bid"), q.get("ask"), delta)]
+        bc = self.strict_by_code.setdefault(code, {"buy": 0, "sell": 0, "unknown": 0,
+                                                   "buy_premium": 0.0, "sell_premium": 0.0})
+        for tp, tb, ta, size in rows:
+            direction = classify_strict(tp, tb, ta)
+            if direction is None:
+                key = "unknown"
+            elif side == "c":
+                key = "BC" if direction == "buy" else "SC"
+            else:
+                key = "BP" if direction == "buy" else "SP"
+            premium = size * (tp or 0) * MULT
+            bc[direction if direction in ("buy", "sell") else "unknown"] += size
+            if direction in ("buy", "sell"):
+                bc[direction + "_premium"] += premium
+                m = self.strict_minutes.setdefault(now.strftime("%H:%M"), {"cn": 0, "pn": 0})
+                m["cn" if side == "c" else "pn"] += size if direction == "buy" else -size
+            self.strict_tot[key]["contracts"] += size
+            self.strict_tot[key]["premium"] += premium
+
+    def _strict_snapshot(self):
+        t = self.strict_tot
+        classified = sum(t[k]["contracts"] for k in ("BC", "SC", "BP", "SP"))
+        unknown = t["unknown"]["contracts"]
+        ccum = pcum = 0
+        series = []
+        for hm in sorted(self.strict_minutes):
+            ccum += self.strict_minutes[hm].get("cn", 0)
+            pcum += self.strict_minutes[hm].get("pn", 0)
+            series.append({"t": hm, "cn": self.strict_minutes[hm].get("cn", 0),
+                           "pn": self.strict_minutes[hm].get("pn", 0), "cc": ccum, "pc": pcum})
+        call_net = t["BC"]["contracts"] - t["SC"]["contracts"]
+        put_net = t["BP"]["contracts"] - t["SP"]["contracts"]
+        return {
+            "available": classified + unknown > 0,
+            "totals": {k: {"premium": round(v["premium"]), "contracts": v["contracts"]}
+                       for k, v in t.items()},
+            "call_net_contracts": call_net, "put_net_contracts": put_net,
+            "gap_contracts": call_net - put_net,
+            "classified_contracts": classified, "unknown_contracts": unknown,
+            "classified_pct": round(classified / (classified + unknown) * 100, 1)
+            if classified + unknown else None,
+            "series": series,
+            "note": "嚴格口徑：富邦逐筆成交在賣價=外盤、買價=內盤、中間價不列入（計分類率）；"
+                    "群益 fallback 用量增量同規則。與舊 tick-rule 口徑並行對照中。",
+        }
 
     # ---------- 輸出 ----------
     def _rate(self, now, mins):
@@ -435,5 +529,7 @@ class OpFlowTracker:
                                 "inout": round(v["buy"] / (v["buy"] + v["sell"]) * 100, 2)
                                 if v["buy"] + v["sell"] else None}
                             for c, v in self.by_code.items()},
-                "note": "快照估算：成交量增量 × 內外盤分類，非逐筆成交；後端啟動前的量不計。",
+                "strict": self._strict_snapshot(),
+                "note": "舊口徑 tick rule（中間價用前一成交價硬分）與嚴格口徑（strict，富邦逐筆、"
+                        "中間價不列入）並行對照；後端啟動前的量不計。",
             }

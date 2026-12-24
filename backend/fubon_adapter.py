@@ -132,9 +132,14 @@ def apply_data(state, channel, d):
     if not isinstance(d, dict):
         return False
     before = dict(state)
+    state.pop("trades", None)  # 逐筆陣列只屬於這則訊息，避免 books/quote 重送舊筆
     if channel == "trades":
         tr = d.get("trades")
-        t0 = tr[0] if isinstance(tr, list) and tr else (d if "price" in d else {})
+        rows = [t for t in tr if isinstance(t, dict)] if isinstance(tr, list) else []
+        if rows:  # 逐筆拆分給 opflow 嚴格口徑（price/size/bid/ask 原樣保留）
+            state["trades"] = [{"price": _num(t.get("price")), "size": _num(t.get("size")),
+                                "bid": _num(t.get("bid")), "ask": _num(t.get("ask"))} for t in rows]
+        t0 = rows[-1] if rows else (d if "price" in d else {})  # 狀態價用最後一筆
         if _num(t0.get("price")) is not None:
             state["price"] = _num(t0["price"])
         for k in ("bid", "ask"):
@@ -643,6 +648,7 @@ class FubonAdapter:
                 if k not in st or k in ("ref", "open", "high", "low"):
                     st[k] = v
             if st != before and (st.get("price") is not None or st.get("bid") is not None):
+                st.pop("trades", None)  # REST 補價不重送舊逐筆
                 self.store.put(code, dict(st))
             time.sleep(float(self.cfg.get("fubon_rest_gap", 0.25)))
 

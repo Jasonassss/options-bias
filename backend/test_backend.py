@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (QuoteStore, chain_root, create_skcom_objects,  # noqa: E402
                              find_skcom_dll, merge_live_chain, option_code)
 import server as srv  # noqa: E402
-from op_flow import OpFlowTracker, classify  # noqa: E402
+from op_flow import OpFlowTracker, classify, classify_strict  # noqa: E402
 import datetime as dt
 
 CHAIN = {
@@ -279,6 +279,34 @@ class TestOpFlow(unittest.TestCase):
         self.assertEqual(classify(100, 99, 101, 100.5), "sell")
         self.assertIsNone(classify(100, 99, 101, 100))          # 同價無法分類
         self.assertIsNone(classify(None, 99, 101, 100))
+
+    def test_strict_parallel_quote_rule(self):
+        """嚴格口徑：富邦 trades 逐筆拆、中間價 unknown 排除計分類率；舊口徑不變。"""
+        self.assertEqual(classify_strict(101, 99, 101), "buy")
+        self.assertEqual(classify_strict(99, 99, 101), "sell")
+        self.assertIsNone(classify_strict(100, 99, 101))  # 中間價不硬分
+        tr = OpFlowTracker({"C1": "c", "P1": "p"})
+        t0 = dt.datetime(2026, 12, 24, 9, 0, tzinfo=dt.timezone(dt.timedelta(hours=8)))
+        tr.observe("C1", {"price": 100, "bid": 99, "ask": 101, "vol": 10}, t0)  # 基準
+        # 一則訊息三筆：外盤2、內盤3、中間價5；總量增量10
+        tr.observe("C1", {"price": 100, "bid": 99, "ask": 101, "vol": 20,
+                          "trades": [{"price": 101, "size": 2, "bid": 100, "ask": 101},
+                                     {"price": 99, "size": 3, "bid": 99, "ask": 100},
+                                     {"price": 100, "size": 5, "bid": 99, "ask": 101}]}, t0)
+        # 群益 fallback 無 trades：中間價 delta 嚴格口徑 unknown，舊口徑 tick rule 硬分
+        tr.observe("P1", {"price": 200, "bid": 199, "ask": 201, "vol": 5}, t0)
+        tr.observe("P1", {"price": 201, "bid": 200, "ask": 202, "vol": 9}, t0)
+        snap = tr.snapshot(t0)
+        st = snap["strict"]
+        self.assertEqual(st["totals"]["BC"]["contracts"], 2)
+        self.assertEqual(st["totals"]["SC"]["contracts"], 3)
+        self.assertEqual(st["unknown_contracts"], 9)  # 中間價 5 + fallback 中間價 4
+        self.assertEqual(st["call_net_contracts"], -1)
+        self.assertEqual(st["classified_pct"], 35.7)
+        self.assertEqual(st["series"][0]["cc"], -1)
+        # 舊口徑照舊：C1 中間價同價 unknown 10、P1 tick rule 外盤 BP 4
+        self.assertEqual(snap["totals"]["unknown"]["contracts"], 10)
+        self.assertEqual(snap["totals"]["BP"]["contracts"], 4)
 
     def test_accumulate_bc_sp_and_unknown(self):
         tr = OpFlowTracker({"C1": "c", "P1": "p"})
