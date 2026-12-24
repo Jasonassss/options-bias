@@ -20,17 +20,35 @@ POC＝全窗最大堆積箱；上方/下方成本區＝現價上/下方最近的
 結算後 5/20 日報酬。標的：台指期（kline_d.json，2019 起）+
 台積電 2330/中華電信 2412（multik.json 日K含量）。
 用法：python3 backtests/poc_cost.py [backtest|live|selftest]
-live 由 daily_settle.py 每日 08:35 呼叫，寫 docs/data/poc.json，
-事件前向累積不覆寫。
+live 由 daily_settle.py 呼叫（update.yml 盤後排程與 push 觸發都會跑），
+寫 docs/data/poc.json，事件前向累積不覆寫。
+新鮮度守衛（2026-12-24 修）：台北時間 15:00 前不納入當日未收盤日K
+（multik 盤中會先出現當日部分量 bar、kline_d 期交所日盤約 15:00 後
+才公布，兩者日期不一致時舊版 updated=max 會掩蓋落後標的）；updated
+改記三標的最舊日期，卡片逐標的標日期並在不一致時警示。休市日
+last bar 為前一交易日，照常納入、日期明標，不會被誤認即時。
 """
+import datetime as dt
 import json, math, statistics, sys
 from pathlib import Path
+
+TW = dt.timezone(dt.timedelta(hours=8))
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs/data/poc.json"
 BIN = math.log(1.005)          # 0.5% 價格箱
 WINDOW, DIST, VR = 120, 2.0, 1.5
 SYMBOLS = [("TXF", "台指期"), ("2330", "台積電 2330"), ("2412", "中華電信 2412")]
+
+
+def completed_bars(bars, now=None):
+    """剔除台北時間 15:00 前的當日未收盤 bar（部分量不可進量價分佈、
+    盤中價不可標「收」、事件不可用未完成 bar 登錄）。"""
+    now = now or dt.datetime.now(TW)
+    today = now.date().isoformat()
+    if now.hour >= 15:
+        return bars
+    return [b for b in bars if b["d"] < today]
 
 
 def load_bars():
@@ -136,7 +154,7 @@ def live():
     events = {(e["symbol"], e["date"], e["kind"]): e for e in old.get("events", [])}
     readings = {}
     for sym, label in SYMBOLS:
-        bars = [b for b in data[sym] if b["c"]]
+        bars = completed_bars([b for b in data[sym] if b["c"]])
         last = bars[-1]
         poc, za, zb = zones(profile(bars[-WINDOW:]), last["c"])
         def pack(z):
@@ -178,8 +196,8 @@ def live():
                             "win": round(100 * sum(x > 0 for x in vals) / len(vals)) if vals else None,
                             "avg": round(statistics.mean(vals), 2) if vals else None}
         stats[kind] = row
-    out = {"updated": max(r["date"] for r in readings.values()),
-           "method": f"近{WINDOW}日日K、0.5%價格箱、量按高低區間分配；事件距離<={DIST}%量比>={VR}",
+    out = {"updated": min(r["date"] for r in readings.values()),  # 最舊日期，不掩蓋落後標的
+           "method": f"近{WINDOW}日日K、0.5%價格箱、量按高低區間分配；事件距離<={DIST}%量比>={VR}；15:00前不納入當日未收盤K",
            "readings": readings, "events": ev_list[:60], "stats": stats}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1))
     print("poc.json:", {s: (r["date"], r["close"], r["poc"], r["above"], r["below"])
@@ -194,6 +212,11 @@ def selftest():
     assert poc and abs(poc[0] - 100) < 2, poc
     bars.append({"d": "2026-02-01", "o": 100, "h": 100.5, "l": 99.5, "c": 100.2, "v": 3000})
     r = detect(bars, len(bars) - 1)
+    # 新鮮度守衛：當日 12:00 剔除當日 bar、15:30 納入、休市（bar 為昨日）納入
+    noon = dt.datetime(2026, 2, 1, 12, 0, tzinfo=TW)
+    assert len(completed_bars(bars, noon)) == len(bars) - 1  # 當日 bar 被剔除
+    assert completed_bars(bars, noon.replace(hour=15, minute=30))[-1]["d"] == "2026-02-01"
+    assert len(completed_bars(bars[:-1], noon)) == len(bars) - 1  # 休市：昨日 bar 全納入
     print("selftest ok", poc, za, zb, r)
 
 
