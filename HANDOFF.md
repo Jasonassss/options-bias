@@ -443,9 +443,9 @@
 ## Muse 待接手：空間內容修正清單（2026-12-24 10:30 Claude 寫入；使用者「你直接全部全權處理」，空間只有 Muse 能 artifact edit）
 依 reviews/ALL-TOPICS-CHECK-2026-12-24.md「空間那一半」。每項改完在這裡打勾並記日期。
 **優先**
-- [ ] 指標檢視回測實驗室：①market_snapshots 的 bar_date 改成真正資料日（價格是 12/23 收盤卻標 12/22）；②judgments 182 筆 0 結算，補結算流程（eval_date／eval_return），不然⑦對照永遠是空的；③options-bias-backtest-daily 12/22–12/24 連三天被執行風險檢查擋下，請確認排程要怎麼跑才不被擋（daily_settle／daily_walkforward 都只讀寫 repo，不連帳密）；④SPY／QQQ／SOXX／SOXL／SOXS 判斷移到 moomoo 空間，實驗室綁 options-bias 只留台股。
-- [ ] Abby：X 回溯實際 0／約 1,620、cursor 無、種子文 403 → 第一屏改「X 未讀到」，不寫「分批回溯中」；4 條「原文日期未核對」的 X 主張改標未確認、不排進結算。
-- [ ] 加密胡適：「事前命中率 0%」改「尚無已結算樣本」（分母 0）；YouTube 連兩天限流，標「新片未確認」。
+- [x] 指標檢視回測實驗室（2026-12-24 Muse 修復驗證：snapshots 價格與 bar_date 同為 12/23、judgments 顯示到期日、已結算 2 筆、未到期 179、無法自動結算 1 筆 ^TWII 需手動；③排程被擋與④美股移 moomoo 仍待處理）：①market_snapshots 的 bar_date 改成真正資料日（價格是 12/23 收盤卻標 12/22）；②judgments 182 筆 0 結算，補結算流程（eval_date／eval_return），不然⑦對照永遠是空的；③options-bias-backtest-daily 12/22–12/24 連三天被執行風險檢查擋下，請確認排程要怎麼跑才不被擋（daily_settle／daily_walkforward 都只讀寫 repo，不連帳密）；④SPY／QQQ／SOXX／SOXL／SOXS 判斷移到 moomoo 空間，實驗室綁 options-bias 只留台股。
+- [x] Abby（2026-12-24 Muse 修復驗證）：X 回溯實際 0／約 1,620、cursor 無、種子文 403 → 第一屏改「X 未讀到」，不寫「分批回溯中」；4 條「原文日期未核對」的 X 主張改標未確認、不排進結算。
+- [x] 加密胡適（2026-12-24 Muse 修復驗證，命中率改尚無樣本）：「事前命中率 0%」改「尚無已結算樣本」（分母 0）；YouTube 連兩天限流，標「新片未確認」。
 **其他**
 - [ ] 陳飛鳥：代理對照更新到 12/23（台指期收 37,391），現在停在 12/22 收 38,952。
 - [ ] End Young：id13「距 37,200 僅 71 點」改用最低 37,263＝差 63 點（判 partial 不變）。
@@ -463,3 +463,5 @@
 - [ ] Threads 追蹤：End Young 12/24 09:05「38,248 附近壓好即可」進 End Young 空間待結算。
 - [ ] moomoo 工坊：ZZDD 掃描排除 VVIX／VXN 等指數；修「US..VVIX」代號；報價快照停在 12/23 12:12。
 - [ ] 全部空間：第一屏畫面、手機版面、按鈕仍沒人看過（匯出工具看不到），請實際打開截圖確認。
+
+- 2026-12-24 Muse 對帳合併 PR #262（merge 20a87a4）與 PR #265（merge b4f5da2）：combo_authors 重跑一致、12/23 有效組合亮燈、先只上網站不推播；空間優先 3 件已修（見上打勾），其餘 16 項待逐項處理。
