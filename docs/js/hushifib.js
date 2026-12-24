@@ -34,7 +34,7 @@
   document.head.appendChild(style);
 
   function buildCard(card) {
-    card.innerHTML = `<h2>第一波菲波擴展（加密胡適畫法・待驗證・不進燈號）</h2>`
+    card.innerHTML = `<h2>第一波菲波擴展（加密胡適畫法・本站代理規則・待驗證・不進燈號）</h2>`
       + `<div class="hf-row"><b>怎麼用：</b>大跌止跌的低點當 0，第一波反彈高點當 1。等指數拉回到一半左右站穩，再往上抓 1.272 和 1.5 當目標；跌破 0 就作廢。跟 Abby 斐波不同：那張抓近 20 日波段的回檔，這張抓大跌後的反彈目標。這張只看日線（近 120 個交易日自動找錨點，不隨分K／週／月切換），看約 1–6 個月。</div>`
       + `<div class="hf-row" data-hf-now>資料載入中…</div><table><tbody data-hf-lv></tbody></table>`
       + `<div class="hf-row">自己填：<input type="text" inputmode="decimal" data-hf-lo placeholder="0＝低點" aria-label="止跌低點"><input type="text" inputmode="decimal" data-hf-hi placeholder="1＝第一波高點" aria-label="第一波高點"><button type="button" data-hf-save>套用</button><button type="button" data-hf-clear>回自動</button></div>`
