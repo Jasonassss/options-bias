@@ -320,7 +320,7 @@ function loop() {
             if (c.live !== false) { S.chain = c; S.src = S.mode = 'live'; S.err = 0; directOk(); loadMarket(); }
           } catch (e) {
             try { S.chain = await fetchRelay(); relayOk() } catch (e2) {
-              pipeFail('中繼資料', e2);
+              pipeOk('中繼資料'); // 中繼已停用，降級盤後誠實標示即可，不跳管線警告
               // 中繼停更超過15分鐘：不可一直顯示停在舊時刻的「中繼價」，
               // 降級盤後並標日期，等中繼恢復再自動切回（2026-12-22 修停10:27）
               if (Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000) {
@@ -345,7 +345,7 @@ function loop() {
         // 盤後模式也要每60秒重試中繼：首次抓取失敗不能永遠停在盤後舊值（2026-12-22 使用者實測bug）
         if (!S.beOk && Date.now() - (S.relayTryAt || 0) > 60000) {
           S.relayTryAt = Date.now();
-          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; relayOk() } catch (e) { if (!S.beOk && S.src !== 'live') pipeFail('中繼資料', e) }
+          try { S.chain = await fetchRelay(); S.src = S.mode = 'relay'; S.err = 0; relayOk() } catch (e) { pipeOk('中繼資料') }
         }
         // 長開頁面：盤後 chain 每 10 分鐘重抓（有後端時由上面 15 秒探測更新，不重複抓檔）
         if (!S.beOk && Date.now() - (S.eodAt || 0) > 600000) { S.eodAt = Date.now(); try { S.chain = norm(await getJSON('data/chain.json?t=' + Date.now())); pipeOk('盤後chain') } catch (e) { pipeFail('盤後chain', e) } }
