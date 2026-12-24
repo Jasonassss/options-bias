@@ -480,3 +480,7 @@
 - 症狀：手機頂欄「中繼延遲約 8 分」、點頂欄開 desktop-ndsohjm.taila2cad3.ts.net 顯示 DNS NXDOMAIN；但指數清單群益即時 10:28 正常跳。
 - 根因（口徑不一致）：core.js v54/v55 在 https 頁把存的 http://100.68.142.113:8765 換成 TAILSCALE_HTTPS 域名、且候選只剩域名，永不試 IP；multik.js 只試 IP。所以手機 Tailscale 其實通（後端 diag access log 10:28–10:30 手機 100.87.68.112 每幾秒打 /api/indices、/api/heatmap、/api/klines 成功，bound_hosts 127.0.0.1+100.68.142.113、bind_errors 空、群益訂閱 8 檔），但 core 的 /api/health、/api/chain 一筆都沒到後端——死在手機端域名解析（MagicDNS／私人 DNS 未解析 ts.net；serve 本身 09:58 已啟用、域名 taila2cad3 為 serve 輸出）。中繼每 10 分鐘同步（10:01／10:11／10:21），頂欄 8 分是中繼檔年齡。
 - 修復：①core backendCandidates 改 IP 先、https 域名備援、自訂設定優先，後端供出的頁面同源優先，不再依賴 MagicDNS；②頂欄中繼／連不上時點按改開 http://100.68.142.113:8765/ 同源直連版；③multik 候選與 core 同口徑（補域名備援、ts.net 同源、fetch 帶 targetAddressSpace:'local'），指數直連成功時通知 core 立刻重探 chain 切即時，頂欄與清單同步；④錯誤文案分清三項檢查：手機 Tailscale 已連上／瀏覽器已允許「區域網路存取」／電腦後端已開。燈號、後端、config、帳密未動，不需重開後端；電腦 docs 資料夾需同步新版（直連版頁面才吃到 v56）。
+
+## 2026-12-24 15:30 選擇權頁自己上下跳（Claude）
+- 原因：頂欄（徽章／更新時間／匯出OI圖卡那列）文字長短每幾秒變，換行數在 1～3 行間跳，下方整個捲動區被推上推下（實測對照：未修 36px 跳動）。
+- 修正 core.js v57：頂欄高度只增不減（視窗寬度變才重算）；沒有 tick 的頁 5 秒重繪改用「區塊錨定」（記下視窗頂的區塊與位移，重繪後放回原位），取代只還原 scrollTop。選擇權表上方卡片高度變動由瀏覽器內建捲動錨定處理（實測表格不動）。tquote.js v15 中繼說明文字更新。燈號邏輯、config、帳密未動。

@@ -677,6 +677,26 @@ function renderBar() {
     + (eodLate(c) ? '・今天的盤後資料還沒更新（休市日除外）' : '')
     + (c.oi_date && c.oi_date !== c.data_date ? `・未平倉 ${c.oi_date} 盤後` : '')
     + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
+  // 頂欄高度只增不減（2026-12-24 使用者：頁面自己上下跳）：更新文字長短變化讓頂欄在 1～3 行間換行，
+  // 下方內容跟著被推上推下。記住最高高度撐住，視窗寬度變了才重算。
+  const bar = b.closest('.bar');
+  if (bar) { if (bar._w !== innerWidth) { bar._w = innerWidth; bar._mh = 0; bar.style.minHeight = '' }
+    const h = bar.offsetHeight; if (h > (bar._mh || 0)) { bar._mh = h; bar.style.minHeight = h + 'px' } }
+}
+// 頁面重繪的視窗錨定：記下視窗頂端那個區塊與它的位移，重繪後同一區塊放回同一位置；
+// 上方卡片高度變了也不會把正在看的內容推走（取代只還原 scrollTop 絕對值）
+const ANCHOR_SEL = 'section, .sec, .card, h2, h3, table, details';
+function pageAnchor(view, pg) {
+  const vt = view.getBoundingClientRect().top, list = [...pg.querySelectorAll(ANCHOR_SEL)];
+  for (let i = 0; i < list.length; i++) { const r = list[i].getBoundingClientRect(); if (r.bottom > vt + 1 && r.height > 0) return { i, n: list.length, off: r.top - vt } }
+  return null;
+}
+function restoreAnchor(view, pg, a) {
+  if (!a) return false;
+  const list = [...pg.querySelectorAll(ANCHOR_SEL)]; if (list.length !== a.n) return false;
+  const d = list[a.i].getBoundingClientRect().top - view.getBoundingClientRect().top - a.off;
+  if (Math.abs(d) > 1) view.scrollTop += d;
+  return true;
 }
 /* 捲動守衛：使用者滑動中（手指未放／慣性滑動／滾輪）絕不整頁重繪。
    舊做法每 2.5 秒 innerHTML 重建整頁再把 scrollTop 拉回舊位置，
@@ -731,6 +751,8 @@ function renderAll(full, force) {
   const scrollers = [...document.querySelectorAll('#view .scroll, #view [data-chip-scroll]')];
   const keepScroll = scrollers.map((el, i) => [el.dataset.scrollKey || (el.dataset.scrollKey = S.route + ':' + i), el.scrollLeft, el.scrollTop]);
   if (!isT && pg.offsetHeight) pg.style.minHeight = pg.offsetHeight + 'px';
+  const own0 = window.Steady && Steady.active();
+  const anchor = !isT && !full && !own0 && sy > 0 ? pageAnchor(view, pg) : null;
   try {
     if (isT) { P.tquote.render(full) }
     else {
@@ -755,10 +777,12 @@ function renderAll(full, force) {
   restoring = true;
   const own = window.Steady && Steady.active(); // ②K線頁由 steady.js 依區塊固定位置，不拉回絕對數字
   if (!own && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+  const anchored = !own && restoreAnchor(view, pg, anchor);
   if (view.scrollLeft !== sx) view.scrollLeft = sx;
   requestAnimationFrame(() => {
-    if (!own && !window.__userScrolling() && Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy;
+    if (!own && !window.__userScrolling()) { if (anchored) restoreAnchor(view, pg, anchor); else if (Math.abs(view.scrollTop - sy) > 2) view.scrollTop = sy; }
     pg.style.minHeight = '';
+    if (!own && anchored && !window.__userScrolling()) restoreAnchor(view, pg, anchor);
     restoring = false;
   });
 }
