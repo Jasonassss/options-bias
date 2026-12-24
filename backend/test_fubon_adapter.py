@@ -135,8 +135,15 @@ class Pure(unittest.TestCase):
         self.assertTrue(F.apply_data(st, "trades", {"trades": [{"price": 38000, "size": 2, "bid": 37999, "ask": 38000}],
                                                      "total": {"tradeVolume": 1234}}))
         self.assertEqual((st["price"], st["bid"], st["ask"], st["vol"]), (38000, 37999, 38000, 1234))
+        # 多筆 trades 全保留給 opflow 逐筆拆，狀態價用最後一筆；books 不重送舊筆
+        F.apply_data(st, "trades", {"trades": [{"price": 38000, "size": 2, "bid": 37999, "ask": 38000},
+                                               {"price": 37999, "size": 3, "bid": 37999, "ask": 38001}],
+                                    "total": {"tradeVolume": 1239}})
+        self.assertEqual(len(st["trades"]), 2)
+        self.assertEqual(st["price"], 37999)
         F.apply_data(st, "books", {"bids": [{"price": 38001, "size": 3}], "asks": [{"price": 38002, "size": 1}]})
         self.assertEqual((st["bid"], st["ask"]), (38001, 38002))
+        self.assertNotIn("trades", st)
         self.assertFalse(F.apply_data(st, "books", {"bids": [], "asks": []}))
         F.apply_data(st, "quote", {"referencePrice": 37900, "highPrice": 38100, "lowPrice": 37800, "openPrice": 37950})
         self.assertEqual((st["ref"], st["high"]), (37900, 38100))

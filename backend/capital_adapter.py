@@ -137,8 +137,9 @@ class QuoteStore:
         避免群益斷線時被備援資料蓋住而看不出來。"""
         q = dict(q)
         q["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
+        stored = {k: v for k, v in q.items() if k != "trades"}  # 逐筆只餵 listener、不進報價快照 API
         with self._lock:
-            self._q[code] = q
+            self._q[code] = stored
             if primary:
                 self.status["last_quote_at"] = q["updated"]
         if primary and self.listener:

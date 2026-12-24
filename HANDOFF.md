@@ -51,6 +51,10 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
+- 2026-12-24 Muse How 內外盤嚴格口徑並行（學自 How @howrrr.07 留言公開算法，使用者同意執行；分支 muse/how-strict-inout）：
+  - 做了什麼：①backend/op_flow.py 新增嚴格口徑並行累積（strict_tot/strict_by_code/strict_minutes，持久化＋前測存檔 strict 欄位，snapshot.strict 輸出 CALL/PUT 淨量、差距、分類率、每分鐘累積）：富邦 trades 陣列逐筆用 size 分類，成交在賣價=外盤、買價=內盤、中間價 unknown 排除但計入分類率；群益 fallback 無逐筆陣列時用 Δvol 同嚴格規則。舊 tick-rule 口徑完全不動、歷史不中斷，差距卡同時顯示兩口徑。②fubon_adapter apply_data 保留 trades 陣列逐筆（狀態價改最後一筆、books/quote/REST 補價不重送舊筆）；QuoteStore.put 逐筆只餵 listener、不進報價快照 API。③decision.js v18 差距卡加嚴格口徑對照行、口徑文字修正（不再寫快照估算非逐筆）；accuracy.js v64 差距卡與兩線交叉條目同步。**燈號未動**、config/帳密未動。
+  - 證據：backend 138 項測試全過（1 跳過，新增嚴格口徑與多筆拆分測試）；decision/accuracy JS 語法檢查過。
+  - 待驗證：同步後端到使用者 PC 走 watchdog 重開後，盤中 strict 分類率與兩口徑差距實值、真機差距卡目視。兩口徑同向才比較可信，滿 30 次翻邊再評分級，不進燈號。
 - 2026-12-24 Muse 脆弱反彈觀察卡（12/21 量縮大漲後連跌兩天、事前只有黃燈警戒，使用者問如何優化後加入；觀察層、不進燈號）：
   - 回測（backtests/fragile_backtest_20261224.py，2019–2026/11，2026-12 不進選參）：**沒有任何一組通過樣本外驗證到可進燈號**；≥4 分歷史幾乎未出現（同日 ≥4 訓練段 0 次），12/21 滿分 5/5 只是案例；≥3 分 5 日窗樣本外抓到 22–41%、假警報約 67%，沒贏現有 H1 狀態或 R2（抓 57%、假警報 65%）。量縮大漲/急漲乖離單獨不行；正價差/外資絕對門檻跨期不行（regime shift），改前 250 日百分位（不含今日）。
   - 做了什麼：①每日決策頁三週期判讀卡下方新增觀察卡（docs/js/fragile.js v1）：分數 0–5（量縮大漲/60MA 下/正價差≥p85/急漲乖離/外資淨空≤p20 各 1 分）、近 5 日窗最高分、各成分白話讀數、缺口成分（櫃買背離/台VIX/八大行庫/融資）只顯示不計分明標累積中、缺值不編造；日線偏多代理（站上 20MA 且 5 日漲>0）且 ≥3 分時文案明寫「偏多但脆弱」、信心上限中低、失效價收緊到前日低/20MA 較高者，≥4 分加不追高/反彈減碼（只改文案呈現，不改燈號計算）。②backtests/fragile_rebound.py（標準庫，live/selftest）：每日重算分數/成分、後 1/3/5 日大跌事件（單日≤-2% 或 3 日≤-4%）、前向累積（自 2026-12-24）抓到/漏報/假警報，寫 docs/data/fragile.json；daily_settle.py 結尾呼叫（08:35 與 Actions 同跑，失敗不影響 verify_log），成交金額向證交所 FMTQIK 補抓近 16 個月寫 cache/twse_amt_*.json。③⑦準確度新增待驗證條目（accuracy.js v60）。
