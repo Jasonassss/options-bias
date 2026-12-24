@@ -1,27 +1,27 @@
 {
- "updated": "2026-12-23",
+ "updated": "2026-12-24",
  "definition": "最近到期合約、昨收上/下方0.8%寬區間Call/Put單日增倉總和最大者，增倉比>=10%（簇增倉/合約總OI）登錄事件",
  "current": {
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "code": "202612F4",
-  "base_price": 37391,
+  "base_price": 38306,
   "call": {
    "zone": [
-    38950,
-    39249
+    39000,
+    39306
    ],
-   "inc": 1383,
-   "ratio": 0.0302,
-   "total_oi": 45810
+   "inc": 2921,
+   "ratio": 0.0342,
+   "total_oi": 85398
   },
   "put": {
    "zone": [
-    32301,
-    32600
+    37194,
+    37500
    ],
-   "inc": 1703,
-   "ratio": 0.0372,
-   "total_oi": 45810
+   "inc": 2702,
+   "ratio": 0.0316,
+   "total_oi": 85398
   }
  },
  "events": [
@@ -35,8 +35,8 @@
    "source": "作者案例（cocola945945）",
    "base_price": 37391,
    "note": "作者主張Call增倉簇為鐵板蓋壓力；12/24盤中突破衝38,471，壓力判錯（增倉身分看不到，可能是買方/避險非賣方）",
-   "break1": null,
-   "ret1": null,
+   "break1": 1,
+   "ret1": 2.45,
    "break3": null,
    "ret3": null,
    "break5": null,
@@ -54,8 +54,8 @@
    "source": "作者案例（cocola945945）",
    "base_price": 37391,
    "note": "作者主張Put增倉簇為防守區；12/24低37,272未跌破37,000，支撐守住（增倉身分看不到）",
-   "break1": null,
-   "ret1": null,
+   "break1": 0,
+   "ret1": 2.45,
    "break3": null,
    "ret3": null,
    "break5": null,
@@ -68,9 +68,9 @@
   "call": {
    "n": 1,
    "d1": {
-    "n": 0,
-    "break": null,
-    "avg": null
+    "n": 1,
+    "break": 100,
+    "avg": 2.45
    },
    "d3": {
     "n": 0,
@@ -86,9 +86,9 @@
   "put": {
    "n": 1,
    "d1": {
-    "n": 0,
-    "break": null,
-    "avg": null
+    "n": 1,
+    "break": 0,
+    "avg": 2.45
    },
    "d3": {
     "n": 0,
