@@ -1,4 +1,7 @@
 // 林浩文外資合成多單代理觀察（觀察層・不進燈號，2026-12-23 加入）
+// v2（2026-12-24）：加「防守位爆量拒絕」觀察事件（作者38,310錨點首筆登錄，
+// 自動防守位=昨收上方Call未平倉牆；backtests/defense_reject.py 每日結算，
+// 讀 docs/data/defense.json）。賣方身分盤中無法驗證，只結算型態。
 // 來源：林浩文 @linhou_8814 2026-12-22 主張「遠月 buy call + sell put 位置 38,310，
 // 接下來三天外資盤後持續低吸 call，盤中突破再順勢跟進」。
 // 原版算法未公開、原圖只是15分K線圖；期交所法人表無到期月/履約價拆分，算不出遠月成本。
@@ -7,7 +10,7 @@
 // ③最近月選最大痛點（全市場 OI，非外資專屬，只當位置參考，⑦已列最大痛點✗不判方向）
 (() => {
   const ONKEY = 'txo.linhou.on';
-  let market = null, chain = null, loading = false;
+  let market = null, chain = null, defense = null, loading = false;
   const F = v => v == null || !isFinite(v) ? '—' : Math.round(v).toLocaleString('zh-TW');
   const S = v => v == null || !isFinite(v) ? '—' : (v > 0 ? '+' : '') + F(v);
   const isOn = () => { try { return localStorage.getItem(ONKEY) !== '0' } catch (e) { return true } };
@@ -41,6 +44,7 @@
       + `<div class="lh-row"><button type="button" data-lh-toggle>合成多單代理：開</button></div>`
       + `<div class="lh-row" data-lh-reading>資料載入中…</div>`
       + `<div class="lh-row" data-lh-judge></div>`
+      + `<div class="lh-row" data-lh-defense>防守位爆量拒絕：資料載入中…</div>`
       + `<div class="lh-row"><b>來源與口徑（代理版、非原版）：</b>林浩文 2026-12-22 主張遠月 BC+SP 位置 38,310（12/17 籌碼），三天持續低吸 Call、突破再跟進；原版算法未公開，公開法人表是全到期月合計、無履約價，算不出他的遠月成本。本卡用期交所三大法人選擇權表代理：狀態＝外資 Call 未平倉淨&gt;0 且 Put 未平倉淨&lt;0；低吸＝當日 Call 交易淨&gt;0 且 Call 未平倉淨不減（結算/轉倉日交易淨會被污染，僅供參考）；位置＝最近月選最大痛點（全市場未平倉、非外資專屬，⑦準確度已列最大痛點✗，只當位置參考不判方向）。外資期貨若仍大淨空，選擇權偏多也可能只是避險，不能單看本卡翻多。回測 2024–2026 此狀態後 20 日勝 97% 均 +5.92%，但進入事件僅 9 次、多在多頭年，待驗證。每日 08:35 結算 1/5/20 日。</div>`;
   }
   function update(card) {
@@ -51,7 +55,7 @@
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-lh-reading]');
     const judgeEl = card.querySelector('[data-lh-judge]');
-    if (!on) { setHtml(reading, '已關閉（只控制本卡顯示，不影響燈號）。'); setHtml(judgeEl, ''); return; }
+    if (!on) { setHtml(reading, '已關閉（只控制本卡顯示，不影響燈號）。'); setHtml(judgeEl, ''); setHtml(card.querySelector('[data-lh-defense]'), ''); return; }
     if (!market) return;
     const r = compute(market.linhou?.days);
     if (!r) { setHtml(reading, '外資選擇權逐日資料不足，暫不判讀（不編造）。'); setHtml(judgeEl, ''); return; }
@@ -69,6 +73,22 @@
         ? `狀態成立且近3日有低吸，布局沒撤；等價格站上位置${far ? ` ${F(far.max_pain)}` : ''} 且 Call 續增才升級偏多，沒突破前不抄底。`
         : '狀態成立但近3日低吸不足（Call 沒持續買），比較像舊部位還在、沒有新錢進來，先觀察不跟進；要看到低吸恢復＋價格突破位置才升級。';
     setHtml(judgeEl, `<b>對行情判斷【${r.state ? (r.low >= 2 ? '布局延續・等突破' : '狀態在・低吸不足') : '未成立'}】</b>（數日到數週）：${judge}本卡觀察層，不進法人燈號。`);
+    const defEl = card.querySelector('[data-lh-defense]');
+    if (defEl) {
+      if (!defense) setHtml(defEl, '<b>防守位爆量拒絕（觀察）：</b>結算資料未取得，暫不判讀（不編造）。');
+      else {
+        const w = defense.wall, ev = defense.events || [], fs = defense.forward_stats || {};
+        const bt = defense.backtest?.chosen, base = defense.backtest?.baseline;
+        const lastEv = ev[ev.length - 1];
+        const pct = v => v == null ? '—' : (v > 0 ? '+' : '') + v + '%';
+        setHtml(defEl,
+          `<b>防守位爆量拒絕（觀察・不進燈號）：</b>價格衝到防守位附近爆量、又收回防守位下方，代表那個價位有人大量賣（或多單停利）；賣方是誰盤中看不到，作者說的「外資預掛空單」無法驗證，本卡只結算型態後走勢。<b>看多久：</b>觸發後 1/3/5 日。`
+          + `<br>自動防守位（昨收上方 Call 未平倉牆）：${w ? `<b>${F(w.defense)}</b>（未平倉 ${F(w.oi)} 口，${w.chain_date} 盤後、昨收 ${F(w.base_price)} 基準）` : '未取得'}；今日狀態：<b>${defense.today_status || '尚未觸發'}</b>。`
+          + (lastEv ? `<br>最新登錄事件：${lastEv.date} 防守 <b>${F(lastEv.defense)}</b>（${lastEv.source}），高 ${F(lastEv.high)}、量比 ${lastEv.vol_ratio} 倍，${lastEv.status}${lastEv.close ? `，當日收 ${F(lastEv.close)}` : ''}；後1日 ${pct(lastEv.ret1)}、後3日 ${pct(lastEv.ret3)}、後5日 ${pct(lastEv.ret5)}。` : '')
+          + `<br>前向結算：共 ${fs.events ?? ev.length} 筆、已結算5日 ${fs.settled5 ?? 0} 筆${fs.d5?.n ? `，後5日跌率 ${fs.d5.down}%、均 ${pct(fs.d5.avg)}` : '（尚無結算樣本）'}。`
+          + (bt ? `<br>歷史回測（日線代理，防守=前20日高）：${bt.n} 次，後5日跌率 ${bt.d5.down}%、均 ${pct(bt.d5.avg)}，基準跌 ${base.d5.down}%、均 ${pct(base.d5.avg)}——<b>偏空解讀不被歷史支持</b>，比較像買盤吸收，樣本小只觀察累積，不可單靠它做空。每日 08:35 自動結算。` : ''));
+      }
+    }
   }
   function mount(force) {
     const route = document.body.dataset.route || location.hash.slice(1);
@@ -82,8 +102,9 @@
       const t = Math.floor(Date.now() / 600000);
       Promise.all([
         fetch('data/market.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null),
-        fetch('data/chain.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
-      ]).then(([m, c]) => { market = m; chain = c; loading = false; mount(true); });
+        fetch('data/chain.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null),
+        fetch('data/defense.json?t=' + t, { cache: 'no-store' }).then(r => r.json()).catch(() => null)
+      ]).then(([m, c, df]) => { market = m; chain = c; defense = df; loading = false; mount(true); });
     }
     if (!force && window.__userScrolling && window.__userScrolling()) return;
     if (window.getSelection && String(window.getSelection())) return;

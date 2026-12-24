@@ -241,3 +241,10 @@ if __name__ == "__main__":
         haojiao_divergence.live()
     except Exception as ex:  # noqa: BLE001
         print(f"皓角護盤背離結算失敗（不影響 verify_log）：{ex}")
+    # 防守位爆量拒絕觀察每日結算（2026-12-24 加入，觀察層不進燈號）：
+    # 偵測15分爆量拒絕、登錄事件、結算後1/3/5日，寫 docs/data/defense.json。
+    try:
+        import defense_reject
+        defense_reject.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"防守位爆量拒絕結算失敗（不影響 verify_log）：{ex}")
