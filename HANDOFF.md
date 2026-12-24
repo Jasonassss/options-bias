@@ -439,3 +439,27 @@
 ## 2026-12-24 09:58 Tailscale HTTPS 直連（Claude，使用者同意後執行）
 - 使用者已在 Tailscale 後台開 HTTPS 憑證；電腦已執行 `tailscale serve --bg 8765`：https://desktop-ndsohjm.taila2cad3.ts.net/ → http://127.0.0.1:8765（僅 tailnet 可連，重開機後仍保留；關閉：`tailscale serve --https=443 off`）。
 - core.js v54：https 網頁（GitHub Pages）優先連 TAILSCALE_HTTPS，舊存的 http://100.68.142.113:8765 在 https 頁自動換成 https 版；中繼時點頂欄開 https 同源版。後端 CORS 已允許 github.io（實測 ACAO 正確）。後端、config、帳密未動。
+
+## Muse 待接手：空間內容修正清單（2026-12-24 10:30 Claude 寫入；使用者「你直接全部全權處理」，空間只有 Muse 能 artifact edit）
+依 reviews/ALL-TOPICS-CHECK-2026-12-24.md「空間那一半」。每項改完在這裡打勾並記日期。
+**優先**
+- [ ] 指標檢視回測實驗室：①market_snapshots 的 bar_date 改成真正資料日（價格是 12/23 收盤卻標 12/22）；②judgments 182 筆 0 結算，補結算流程（eval_date／eval_return），不然⑦對照永遠是空的；③options-bias-backtest-daily 12/22–12/24 連三天被執行風險檢查擋下，請確認排程要怎麼跑才不被擋（daily_settle／daily_walkforward 都只讀寫 repo，不連帳密）；④SPY／QQQ／SOXX／SOXL／SOXS 判斷移到 moomoo 空間，實驗室綁 options-bias 只留台股。
+- [ ] Abby：X 回溯實際 0／約 1,620、cursor 無、種子文 403 → 第一屏改「X 未讀到」，不寫「分批回溯中」；4 條「原文日期未核對」的 X 主張改標未確認、不排進結算。
+- [ ] 加密胡適：「事前命中率 0%」改「尚無已結算樣本」（分母 0）；YouTube 連兩天限流，標「新片未確認」。
+**其他**
+- [ ] 陳飛鳥：代理對照更新到 12/23（台指期收 37,391），現在停在 12/22 收 38,952。
+- [ ] End Young：id13「距 37,200 僅 71 點」改用最低 37,263＝差 63 點（判 partial 不變）。
+- [ ] Frank Yu：id29「加權守 34,982」口徑錯，34,982 是台指期 12/16 低，加權是 34,848；24 條 in_progress／pending 逐條補判定日。
+- [ ] haruto11d：註明作者 A／B 碼與本站代理尺度不同（作者 A 1.59／B 4.31 vs 代理 A 2.45／B 16.46），代理只看自己百分位。
+- [ ] keenspie：第一屏寫明覆蓋率（48 場只分析 24 場）。
+- [ ] Logan：補空間自己的刷新排程；id2「條件式判讀＝命中」改標條件式、不計命中率或拆分支。
+- [ ] sweet：id1／id2 的「5 日」結算日請扣 12/25 行憲紀念日休市後重算（應為 12/29、12/30，請用期交所行事曆確認）。
+- [ ] 徐國華：12/23 同一主張 id4、id5 重複，合併成一條（統計變 1 對 2 錯）；五線標明加權或台指期；溫度計讀數只有 12/17 種子，改連到獨立空間「市場溫度計」。
+- [ ] YUNO：id3「12/17 注意 38,4xx 支撐」結算為支撐失守（12/23 台指期收 37,391）。
+- [ ] 鄭詩翰：第一屏列出 11 條待驗證主張與期限。
+- [ ] 中繼 CTA：回測基準寫明是加權 2005–2026，options-bias 卡是台指期。
+- [ ] 癡心三角函數：chi-xin-taiwan-auto-settle（平日 15:10）從沒執行過，確認結算由誰在跑並寫明。
+- [ ] 選擇權買賣量教學：check_records 加 outcome 欄。
+- [ ] Threads 追蹤：End Young 12/24 09:05「38,248 附近壓好即可」進 End Young 空間待結算。
+- [ ] moomoo 工坊：ZZDD 掃描排除 VVIX／VXN 等指數；修「US..VVIX」代號；報價快照停在 12/23 12:12。
+- [ ] 全部空間：第一屏畫面、手機版面、按鈕仍沒人看過（匯出工具看不到），請實際打開截圖確認。
