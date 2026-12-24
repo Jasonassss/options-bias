@@ -641,7 +641,7 @@ ${chart}
     leanBear: ['斜率偏空', '#7fe8a8', '最近30分鐘 CALL 累積走得比 PUT 弱，短線動能偏空但不是強空組合'],
     flat: ['斜率持平', '#f5c518', '最近30分鐘兩邊速度差不多，短線沒方向'] };
   function gapCard(d, px) {
-    const head = `<div><b style="color:#ffb020;font-size:17px">差距翻轉警戒＋本盤斜率（觀察卡）</b><span class="bd">待驗證・不進燈號</span></div>`;
+    const head = `<div><b style="color:#ffb020;font-size:17px">差距翻轉警戒＋本盤斜率（觀察卡）</b><span class="bd">待驗證・不進燈號・翻邊不跳提醒（只記錄）</span></div>`;
     const teach = `<p class="muted"><b>怎麼看（白話）</b>：這張卡看「賣 Call 壓上方」和「賣 Put 撐下方」哪邊贏。差距＝CALL累積淨量−PUT累積淨量（口）。<b class="g">CALL 賣壓突然大擴、超過 PUT（差距翻負）＝強空警訊</b>；差距翻正擴大＝偏多。<b>累積看格局、本盤＋30分鐘斜率看當天方向</b>：PUT 大量淨賣是好幾天累積的長期部位，不保證今天不跌——12/22 PUT累積 −11,800 口，當天照樣跌 853 點；12/23 盤前 CALL累積 −12,126 超過 PUT −11,088 差距翻負，當天大跌 1,396 點。看多久：本盤是今天這一盤、斜率是最近30分鐘、整期累積是這組結算前格局。觸發：差距由正翻負（死叉）或 CALL 斜率轉負且 PUT 斜率轉正；失效：差距翻回正、斜率轉回 CALL 升＋PUT 降。</p>`;
     const G = gapCompute(d);
     if (!G) return `<div class="sig" style="margin-top:12px;border-top:4px solid #ffb020">${head}
@@ -654,7 +654,7 @@ ${chart}
       gapLog({ key: `gap-${day}-${hm}-${G.state}`, date: day, time: hm, type: 'flip',
                from: gapPrev.state, to: G.state, cc: G.cc, pc: G.pc, gap: G.gap,
                slope_call: G.sc, slope_put: G.sp, px, text });
-      if (!d.demo) Alerts.fire(`gap-flip-${day}-${G.state}-${hm.slice(0, 2)}`, text, G.state === 'bull' || G.state === 'calmBull');
+      // 2026-12-24 使用者交給 Claude 決定：還沒驗證，先不跳翻邊提醒；翻邊照常記錄（gapLog）供前向驗證，驗證有效再開。
     }
     if ((d.classified_contracts || 0) >= 200) { gapPrev = { day, state: G.state }; sv('txo.gapPrev.v1', gapPrev); }
     const slopeHtml = G.slopeState

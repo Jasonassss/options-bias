@@ -46,7 +46,6 @@
     ['marginQ', '融資四象限'], ['secondBuy', '第二買點標記'],
     ['htfUp', 'HTF動能柱（正）'], ['htfDown', 'HTF動能柱（負）'],
     ['chen36', '飛鳥36MA'], ['chen60', '飛鳥60MA'], ['chen250', '飛鳥250MA年線'], ['chenGate', '飛鳥三關價'],
-    ['shuCold', '溫度計冷極端'], ['shuHot', '溫度計熱極端'],
     ['maDisp', '均線離散度線'], ['maDispExp', '離散度擴散中'], ['maDispConv', '離散度收斂中'],
     ['yunoWave', 'YUNO波浪狀態'], ['yunoSup', 'YUNO支撐階梯'], ['yunoRes', 'YUNO壓力階梯'],
     ['snrLine', 'SNR推進乾淨度線'], ['tnrLine', 'TNR趨勢效率線'],
@@ -3149,7 +3148,6 @@ ${snrSection(ind)}
 ${haiyiSection(ind)}
 ${htfSection()}
 ${chenSection()}
-${shuSection()}
 ${yunoSection()}
 ${trader618Section()}
 ${longwuSection()}
