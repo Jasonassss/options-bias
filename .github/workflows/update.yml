@@ -23,6 +23,8 @@ jobs:
       BOX: "2026-11-20"       # 藍框起始日，留空 "" 就不畫
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main           # 排隊等前一次跑完的那次，要從最新 main 開始，才不會跟前一次剛存的資料衝突
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install requests numpy
@@ -82,6 +84,20 @@ jobs:
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add docs cache
-          git diff --cached --quiet || git commit -m "更新資料 $(date +%F)"
-          git pull --rebase -q origin main || true
-          git push
+          if git diff --cached --quiet; then echo "沒有新資料"; exit 0; fi
+          git commit -q -m "更新資料 $(date +%F)"
+          # 跑的期間 main 可能又有新 commit（合併 PR、別次更新）：先接到最新 main 上再推。
+          # 同一個資料檔兩邊都改時，以這次剛算出來的資料為準（rebase 的 theirs＝這次的 commit）。
+          for i in 1 2 3; do
+            git fetch -q origin main
+            if ! git rebase -q -X theirs origin/main; then
+              git rebase --abort || true
+              echo "::error::資料檔無法自動合併到最新 main"
+              exit 1
+            fi
+            if git push -q origin HEAD:main; then exit 0; fi
+            echo "推送被拒（main 又更新了），第 $i 次重試"
+            sleep $((i * 5))
+          done
+          echo "::error::推送三次都失敗"
+          exit 1
