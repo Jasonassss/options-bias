@@ -1,0 +1,46 @@
+name: 每週六門檻比較報表
+on:
+  schedule:
+    # 台灣時間每週六 09:23（HANDOFF 待接手 D：寬鬆／嚴格兩套門檻比較誤殺誤放，給 Muse 對帳定稿；只是報表，不改燈號）
+    - cron: "23 1 * * 6"
+  workflow_dispatch: {}
+permissions:
+  contents: write
+concurrency:
+  group: update
+  cancel-in-progress: false
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Taipei
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy
+      - name: 自我測試
+        run: python backtests/threshold_compare.py selftest
+      - name: 寬鬆／嚴格門檻滾動前向比較（docs/data/threshold_compare.json）
+        run: python backtests/threshold_compare.py
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add docs/data/threshold_compare.json
+          if git diff --cached --quiet; then echo "報表沒有變化"; exit 0; fi
+          git commit -q -m "每週門檻比較報表 $(date +%F)"
+          for i in 1 2 3; do
+            git fetch -q origin main
+            if ! git rebase -q -X theirs origin/main; then
+              git rebase --abort || true
+              echo "::error::報表無法自動合併到最新 main"
+              exit 1
+            fi
+            if git push -q origin HEAD:main; then exit 0; fi
+            echo "推送被拒（main 又更新了），第 $i 次重試"
+            sleep $((i * 5))
+          done
+          echo "::error::推送三次都失敗"
+          exit 1
