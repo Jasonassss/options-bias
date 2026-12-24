@@ -465,3 +465,8 @@
 - [ ] 全部空間：第一屏畫面、手機版面、按鈕仍沒人看過（匯出工具看不到），請實際打開截圖確認。
 
 - 2026-12-24 Muse 對帳合併 PR #262（merge 20a87a4）與 PR #265（merge b4f5da2）：combo_authors 重跑一致、12/23 有效組合亮燈、先只上網站不推播；空間優先 3 件已修（見上打勾），其餘 16 項待逐項處理。
+
+## 2026-12-24 10:28 手機頂欄中繼、點直連 NXDOMAIN（Muse 診斷修復，core v56／multik v43）
+- 症狀：手機頂欄「中繼延遲約 8 分」、點頂欄開 desktop-ndsohjm.taila2cad3.ts.net 顯示 DNS NXDOMAIN；但指數清單群益即時 10:28 正常跳。
+- 根因（口徑不一致）：core.js v54/v55 在 https 頁把存的 http://100.68.142.113:8765 換成 TAILSCALE_HTTPS 域名、且候選只剩域名，永不試 IP；multik.js 只試 IP。所以手機 Tailscale 其實通（後端 diag access log 10:28–10:30 手機 100.87.68.112 每幾秒打 /api/indices、/api/heatmap、/api/klines 成功，bound_hosts 127.0.0.1+100.68.142.113、bind_errors 空、群益訂閱 8 檔），但 core 的 /api/health、/api/chain 一筆都沒到後端——死在手機端域名解析（MagicDNS／私人 DNS 未解析 ts.net；serve 本身 09:58 已啟用、域名 taila2cad3 為 serve 輸出）。中繼每 10 分鐘同步（10:01／10:11／10:21），頂欄 8 分是中繼檔年齡。
+- 修復：①core backendCandidates 改 IP 先、https 域名備援、自訂設定優先，後端供出的頁面同源優先，不再依賴 MagicDNS；②頂欄中繼／連不上時點按改開 http://100.68.142.113:8765/ 同源直連版；③multik 候選與 core 同口徑（補域名備援、ts.net 同源、fetch 帶 targetAddressSpace:'local'），指數直連成功時通知 core 立刻重探 chain 切即時，頂欄與清單同步；④錯誤文案分清三項檢查：手機 Tailscale 已連上／瀏覽器已允許「區域網路存取」／電腦後端已開。燈號、後端、config、帳密未動，不需重開後端；電腦 docs 資料夾需同步新版（直連版頁面才吃到 v56）。
