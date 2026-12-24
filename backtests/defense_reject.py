@@ -23,6 +23,15 @@
 均 +1.68%，基準（全日）跌 41%、均 +0.39%——偏空解讀不被歷史支持，
 比較像買盤吸收；樣本小，只作前向觀察累積，不進燈號、不推播。
 
+第二種位階來源（2026-12-24 追加）：左邊型態頸線。波波流-投機指揮所
+2026-12-24 11:48 Facebook 盤中播報「今天是頂38480左邊頸線，沒過就是
+繼續往下」：38,480 橫線穿過左邊整理區上半部，當日反彈高 38,471
+上影碰線未站上，與林浩文 38,310 防守同帶。頸線是型態主觀畫線，
+本站自動代理定義：前 25~5 個交易日最高價（左邊整理/頭部上緣，
+已跌離至少 5 日）且在昨收上方 5% 內；與作者畫的頸線不會完全相同，
+明標代理與主觀性限制。事件分來源結算：OI 牆來源／頸線來源／
+雙來源共振（同日兩位階相距 0.5% 內），各自 1/3/5 日，不混算。
+
 用法：
   python3 backtests/defense_reject.py backtest   # 重跑日線代理回測＋門檻表
   python3 backtests/defense_reject.py live       # 每日結算：偵測＋登錄＋結算
@@ -44,11 +53,20 @@ SHADOW_MIN = 0.30                 # 上影線 / 該根振幅
 
 # 作者錨點首筆事件（明標來源，非自動偵測）
 SEED_EVENTS = [{
-    "date": "2026-12-24", "defense": 38310, "source": "作者錨點（林浩文）",
+    "date": "2026-12-24", "defense": 38310, "kind": "oi",
+    "source": "作者錨點（林浩文）",
     "high": 38471, "snap": 38248, "vol_ratio": 2.03,
     "note": "林浩文主張12/17外資選擇權部位38,310防守、爆量為預掛空單；"
             "身分推論盤中無法驗證，只結算型態後走勢",
+}, {
+    "date": "2026-12-24", "defense": 38480, "kind": "neck",
+    "source": "作者頸線（波波流）",
+    "high": 38471, "snap": 37865, "vol_ratio": None,
+    "note": "波波流2026-12-24 11:48盤中播報左邊頸線38,480沒過繼續往下；"
+            "高38,471上影碰線未站上，12:03留言現價37,865；"
+            "與38,310防守相距0.44%共振。頸線為型態主觀畫線，只結算型態",
 }]
+RESONANCE_PCT = 0.005   # 雙來源位階相距此比例內算共振
 
 
 def load_daily(root=ROOT):
@@ -115,7 +133,23 @@ def backtest(root=ROOT, quiet=False):
         ev.append(i); last = i
     if not quiet: print(f"對照 爆量1.5+上影0.4 無防守位: n={len(ev)} {fwd_stats(D, C, ev)}")
     chosen = daily_proxy_events(D, O, H, L, C, V)
+    neck_grid = []
+    for zone in (0.004, 0.006, 0.010):
+        for vm in (1.0, 1.2, 1.5):
+            for sh in (0.3, 0.4):
+                ev = neckline_events(D, O, H, L, C, V, zone, vm, sh)
+                st = fwd_stats(D, C, ev)
+                neck_grid.append({"zone": zone, "vol": vm, "shadow": sh,
+                                  "n": len(ev), **st})
+                if not quiet:
+                    print(f"頸線 zone{zone} vol{vm} shadow{sh}: n={len(ev)} {st}")
+    neck = neckline_events(D, O, H, L, C, V)
     return {"period": f"{D[0]}~{D[-1]}", "baseline": base,
+            "neckline": {"zone": 0.006, "vol": 1.2, "shadow": 0.3,
+                         "n": len(neck), **fwd_stats(D, C, neck),
+                         "events": [D[i] for i in neck], "grid": neck_grid,
+                         "note": "頸線=前25~5日高且近5日曾跌離2%（代理，"
+                                 "作者頸線為主觀畫線）"},
             "chosen": {"zone": 0.006, "vol": 1.2, "shadow": 0.3,
                        "n": len(chosen), **fwd_stats(D, C, chosen),
                        "events": [D[i] for i in chosen]},
@@ -144,7 +178,7 @@ def bars15(root=ROOT):
     return days
 
 
-def detect(day_bars, defense):
+def detect(day_bars, defense, kind="oi", source="自動（Call未平倉牆）"):
     """在單日 15 分 bars 找第一根觸發，回傳事件 dict 或 None。"""
     for j, b in enumerate(day_bars):
         if j < 5:
@@ -159,12 +193,46 @@ def detect(day_bars, defense):
         rng = b["h"] - b["l"]
         if rng <= 0 or (b["h"] - max(b["o"], b["c"])) / rng < SHADOW_MIN:
             continue
-        return {"date": b["date"], "defense": defense,
-                "source": "自動（Call未平倉牆）", "time": b["time"],
+        return {"date": b["date"], "defense": defense, "kind": kind,
+                "source": source, "time": b["time"],
                 "high": b["h"], "snap": b["c"],
                 "vol_ratio": round(b["v"] / ma5, 2),
                 "note": "15分爆量收回防守位下方；賣方身分盤中無法驗證"}
     return None
+
+
+def neckline_level(D, H, C):
+    """自動左頸線代理：前25~5日最高價（左邊整理上緣），在昨收上方5%內才算。"""
+    if len(D) < 30:
+        return None
+    seg = H[-25:-5]
+    lv = max(seg)
+    if not (C[-1] < lv <= C[-1] * 1.05):
+        return None
+    return {"defense": lv, "formed": D[-25 + seg.index(lv)],
+            "base_price": C[-1], "source": "自動代理（前25~5日高）"}
+
+
+def neckline_events(D, O, H, L, C, V, zone=0.006, vm=1.2, shadow=0.3):
+    """日線頸線回測拒絕：頸線=前25~5日高、近5日曾跌離頸線2%以上、
+    當日高回測頸線附近爆量收回下方＋上影。5日去重。"""
+    ev, last = [], -99
+    for i in range(60, len(D)):
+        lv = max(H[i - 25:i - 5])
+        if min(C[i - 5:i]) > lv * 0.98:
+            continue
+        if not (lv * (1 - zone) <= H[i] <= lv * (1 + zone)):
+            continue
+        if V[i] < vm * statistics.mean(V[i - 20:i]) or C[i] >= lv:
+            continue
+        rng = H[i] - L[i]
+        if rng <= 0 or (H[i] - max(O[i], C[i])) / rng < shadow:
+            continue
+        if i - last < 5:
+            continue
+        ev.append(i)
+        last = i
+    return ev
 
 
 def defense_wall(root=ROOT):
@@ -192,13 +260,23 @@ def settle(events, D, C):
         e["status"] = ("已結算5日" if e["ret5"] is not None else
                        "結算中" if e["close"] is not None else "待當日收盤")
     done = [e for e in events if e["ret5"] is not None]
-    stats = {}
-    for k in (1, 3, 5):
-        rs = [e[f"ret{k}"] for e in events if e[f"ret{k}"] is not None]
-        stats[f"d{k}"] = {"n": len(rs),
-                          "down": round(100 * sum(r < 0 for r in rs) / len(rs)) if rs else None,
-                          "avg": round(statistics.mean(rs), 2) if rs else None}
-    return {"events": len(events), "settled5": len(done), **stats}
+
+    def bucket(rows):
+        st = {"events": len(rows),
+              "settled5": len([e for e in rows if e["ret5"] is not None])}
+        for k in (1, 3, 5):
+            rs = [e[f"ret{k}"] for e in rows if e[f"ret{k}"] is not None]
+            st[f"d{k}"] = {"n": len(rs),
+                           "down": round(100 * sum(r < 0 for r in rs) / len(rs)) if rs else None,
+                           "avg": round(statistics.mean(rs), 2) if rs else None}
+        return st
+    # 分來源結算不混算：共振事件只進共振桶
+    by = {"oi": bucket([e for e in events if e.get("kind", "oi") == "oi"
+                        and not e.get("resonance")]),
+          "neck": bucket([e for e in events if e.get("kind") == "neck"
+                          and not e.get("resonance")]),
+          "resonance": bucket([e for e in events if e.get("resonance")])}
+    return {**bucket(events), "by_bucket": by}
 
 
 def live(root=ROOT, out=None):
@@ -210,11 +288,12 @@ def live(root=ROOT, out=None):
     if out.exists():
         try:
             for e in json.loads(out.read_text()).get("events") or []:
-                events[(e["date"], e["defense"])] = e
+                e.setdefault("kind", "oi")
+                events[(e["date"], e["defense"], e["kind"])] = e
         except Exception:
             pass
     for e in SEED_EVENTS:
-        events.setdefault((e["date"], e["defense"]), dict(e))
+        events.setdefault((e["date"], e["defense"], e["kind"]), dict(e))
     # 自動偵測：只掃 chain 資料日之後的日盤（牆用昨收基準固定）
     today_status = "尚未觸發"
     if wall:
@@ -224,23 +303,48 @@ def live(root=ROOT, out=None):
                 continue
             hit = detect(days[date], wall["defense"])
             if hit:
-                events.setdefault((hit["date"], hit["defense"]), hit)
+                events.setdefault((hit["date"], hit["defense"], "oi"), hit)
                 today_status = f"{date} 已觸發（{hit['time']} 高{hit['high']}）"
-    ev_list = sorted(events.values(), key=lambda e: e["date"])
+    neck = neckline_level(D, H, C)
+    neck_status = "尚未觸發"
+    if neck:
+        days = bars15(root)
+        for date in sorted(days):
+            if date <= D[-1]:
+                continue
+            hit = detect(days[date], neck["defense"], kind="neck",
+                         source="自動頸線代理（前25~5日高）")
+            if hit:
+                events.setdefault((hit["date"], hit["defense"], "neck"), hit)
+                neck_status = f"{date} 已觸發（{hit['time']} 高{hit['high']}）"
+    # 雙來源共振：同日 OI 來源與頸線來源位階相距 0.5% 內
+    ev_all = list(events.values())
+    for e in ev_all:
+        e["resonance"] = any(
+            o is not e and o["date"] == e["date"]
+            and o.get("kind", "oi") != e.get("kind", "oi")
+            and abs(o["defense"] / e["defense"] - 1) <= RESONANCE_PCT
+            for o in ev_all)
+    ev_list = sorted(events.values(), key=lambda e: (e["date"], e["defense"]))
     stats = settle(ev_list, D, C)
     bt = backtest(root, quiet=True)
     data = {
         "updated": D[-1],
         "definition": "價格進入防守位-0.4%~+0.8%、15分量>=1.8倍前5根量均、"
                       "收回防守位下方、上影>=振幅30%（日盤）",
-        "defense_source": "自動=昨收上方Call未平倉最大履約價（chain盤後）；"
-                          "作者錨點事件明標來源",
+        "defense_source": "OI來源自動=昨收上方Call未平倉最大履約價（chain盤後）；"
+                          "頸線來源自動代理=前25~5日最高價（作者頸線為主觀畫線，"
+                          "代理不會完全相同）；作者事件明標來源；"
+                          "同日兩位階相距0.5%內=雙來源共振，分桶結算不混算",
         "wall": wall,
+        "neckline": neck,
+        "neck_status": neck_status,
         "today_status": today_status,
         "events": ev_list,
         "forward_stats": stats,
         "backtest": {"period": bt["period"], "baseline": bt["baseline"],
-                     "chosen": bt["chosen"], "note": bt["note"]},
+                     "chosen": bt["chosen"], "neckline": bt["neckline"],
+                     "note": bt["note"]},
         "note": "觀察層不進燈號、不推播；賣方身分（外資預掛空單）盤中無法驗證，"
                 "只結算型態後1/3/5日；每日08:35 daily_settle自動結算",
     }
@@ -268,6 +372,21 @@ def selftest():
                 [38000, 37620, 38000, 38000, 38000, 37240])
     assert ev[0]["ret1"] == -1.0 and ev[0]["ret5"] == -2.0, ev
     assert st["settled5"] == 1 and st["d5"]["down"] == 100
+    # 頸線代理與共振分桶
+    D30 = [f"d{i:02d}" for i in range(30)]
+    H30 = [100.0] * 30; H30[10] = 110.0
+    C30 = [100.0] * 30; C30[-1] = 106.0
+    nl = neckline_level(D30, H30, C30)
+    assert nl and nl["defense"] == 110.0, nl
+    ev2 = [dict(SEED_EVENTS[0]), dict(SEED_EVENTS[1])]
+    for e in ev2:
+        e["resonance"] = abs(ev2[0]["defense"] / ev2[1]["defense"] - 1) <= RESONANCE_PCT
+    assert all(e["resonance"] for e in ev2)
+    st2 = settle(ev2, ["2026-12-24", "2026-12-28", "2026-12-29",
+                       "2026-12-30", "2026-12-31", "2027-01-04"],
+                 [38000, 37620, 38000, 38000, 38000, 37240])
+    assert st2["by_bucket"]["resonance"]["events"] == 2, st2
+    assert st2["by_bucket"]["oi"]["events"] == 0, st2
     print("selftest OK")
 
 

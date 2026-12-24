@@ -1,4 +1,6 @@
 // 林浩文外資合成多單代理觀察（觀察層・不進燈號，2026-12-23 加入）
+// v3（2026-12-24）：防守事件加第二來源「左頸線回測拒絕」（波波流38,480
+// 首筆登錄）與雙來源共振分桶結算；自動頸線代理=前25~5日高（主觀畫線限制明標）。
 // v2（2026-12-24）：加「防守位爆量拒絕」觀察事件（作者38,310錨點首筆登錄，
 // 自動防守位=昨收上方Call未平倉牆；backtests/defense_reject.py 每日結算，
 // 讀 docs/data/defense.json）。賣方身分盤中無法驗證，只結算型態。
@@ -79,14 +81,18 @@
       else {
         const w = defense.wall, ev = defense.events || [], fs = defense.forward_stats || {};
         const bt = defense.backtest?.chosen, base = defense.backtest?.baseline;
+        const neck = defense.neckline, nbt = defense.backtest?.neckline, by = fs.by_bucket || {};
         const lastEv = ev[ev.length - 1];
+        const bucket = (label, b) => `${label} ${b?.events ?? 0}筆${b?.d5?.n ? `（後5日跌率${b.d5.down}%、均${b.d5.avg > 0 ? '+' : ''}${b.d5.avg}%）` : ''}`;
         const pct = v => v == null ? '—' : (v > 0 ? '+' : '') + v + '%';
         setHtml(defEl,
           `<b>防守位爆量拒絕（觀察・不進燈號）：</b>價格衝到防守位附近爆量、又收回防守位下方，代表那個價位有人大量賣（或多單停利）；賣方是誰盤中看不到，作者說的「外資預掛空單」無法驗證，本卡只結算型態後走勢。<b>看多久：</b>觸發後 1/3/5 日。`
           + `<br>自動防守位（昨收上方 Call 未平倉牆）：${w ? `<b>${F(w.defense)}</b>（未平倉 ${F(w.oi)} 口，${w.chain_date} 盤後、昨收 ${F(w.base_price)} 基準）` : '未取得'}；今日狀態：<b>${defense.today_status || '尚未觸發'}</b>。`
-          + (lastEv ? `<br>最新登錄事件：${lastEv.date} 防守 <b>${F(lastEv.defense)}</b>（${lastEv.source}），高 ${F(lastEv.high)}、量比 ${lastEv.vol_ratio} 倍，${lastEv.status}${lastEv.close ? `，當日收 ${F(lastEv.close)}` : ''}；後1日 ${pct(lastEv.ret1)}、後3日 ${pct(lastEv.ret3)}、後5日 ${pct(lastEv.ret5)}。` : '')
-          + `<br>前向結算：共 ${fs.events ?? ev.length} 筆、已結算5日 ${fs.settled5 ?? 0} 筆${fs.d5?.n ? `，後5日跌率 ${fs.d5.down}%、均 ${pct(fs.d5.avg)}` : '（尚無結算樣本）'}。`
-          + (bt ? `<br>歷史回測（日線代理，防守=前20日高）：${bt.n} 次，後5日跌率 ${bt.d5.down}%、均 ${pct(bt.d5.avg)}，基準跌 ${base.d5.down}%、均 ${pct(base.d5.avg)}——<b>偏空解讀不被歷史支持</b>，比較像買盤吸收，樣本小只觀察累積，不可單靠它做空。每日 08:35 自動結算。` : ''));
+          + `<br>左頸線來源（波波流案例）：前期整理區上緣被跌破後、反彈回測頸線沒站上叫頸線回測拒絕；頸線是型態主觀畫線，自動代理用前25~5日最高價，不會和作者畫的完全相同。目前自動頸線：${neck ? `<b>${F(neck.defense)}</b>（${neck.formed} 高點、昨收 ${F(neck.base_price)} 上方）` : '無（前期高點離昨收太遠，不硬湊）'}；今日狀態：<b>${defense.neck_status || '尚未觸發'}</b>。`
+          + (lastEv ? `<br>最新登錄事件：${lastEv.date} 位階 <b>${F(lastEv.defense)}</b>（${lastEv.source}${lastEv.resonance ? '・<b>雙來源共振</b>' : ''}），高 ${F(lastEv.high)}${lastEv.vol_ratio ? `、量比 ${lastEv.vol_ratio} 倍` : ''}，${lastEv.status}${lastEv.close ? `，當日收 ${F(lastEv.close)}` : ''}；後1日 ${pct(lastEv.ret1)}、後3日 ${pct(lastEv.ret3)}、後5日 ${pct(lastEv.ret5)}。` : '')
+          + `<br>前向結算分來源不混算：${bucket('OI牆來源', by.oi)}、${bucket('頸線來源', by.neck)}、${bucket('雙來源共振', by.resonance)}；已結算5日共 ${fs.settled5 ?? 0} 筆。`
+          + (bt ? `<br>歷史回測（日線代理，防守=前20日高）：${bt.n} 次，後5日跌率 ${bt.d5.down}%、均 ${pct(bt.d5.avg)}，基準跌 ${base.d5.down}%、均 ${pct(base.d5.avg)}——<b>偏空解讀不被歷史支持</b>，比較像買盤吸收，樣本小只觀察累積，不可單靠它做空。` : '')
+          + (nbt ? `<br>頸線回測（日線代理，頸線=前25~5日高且曾跌離2%）：${nbt.n} 次，後5日跌率 ${nbt.d5.down}%、均 ${pct(nbt.d5.avg)}——樣本更小、偏空同樣不被支持。每日 08:35 自動結算。` : ''));
       }
     }
   }

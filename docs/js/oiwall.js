@@ -3,7 +3,10 @@
    回測（backtests/oi_wall.py，2019–2026）：牆擋住的機率跟同距離的普通價位差不多，
    所以只是位置提醒，不是放空／接多訊號，不進燈號。
    牆用昨收當基準、同一合約同一份未平倉固定住：否則價格一穿過去，牆就自己換到下一檔，永遠測不到突破。
-   與④決策頁的 SC/SP 牆不同：那個是當日賣方成交估算，這個是期交所盤後未平倉。 */
+   與④決策頁的 SC/SP 牆不同：那個是當日賣方成交估算，這個是期交所盤後未平倉。
+   v4（2026-12-24）：加「OI增倉簇」觀察區塊（cocola945945 案例）：約300點寬
+   區間單日增倉總和（新錢堆在哪），與牆的存量分開；增倉看不到買賣身分，
+   backtests/oi_cluster.py 每日結算讀 docs/data/oicluster.json，不進燈號。 */
 (() => {
   const NEAR = 0.003, BREAK = 0.001, KEY = 'txo.oiwall.v1', CFG = 'txo.oiwallCfg.v1';
   const rd = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d } catch (e) { return d } };
@@ -60,7 +63,7 @@
     }
     if (dirty) wr(KEY, st);
   }
-  let html = '', LV = null, lvAt = 0;
+  let html = '', LV = null, lvAt = 0, CL = null;
   // 後端盤中提醒（backend/wall_push.py：牆＋GEX＋SC/SP 牆）。後端是新版就由它判斷，網頁不重複響
   let BE = null, beAt = 0; const seen = new Set();
   async function loadBackend() {
@@ -82,12 +85,24 @@
   async function loadLive() {
     if (Date.now() - lvAt < 6e5) return; lvAt = Date.now();
     try { LV = await getJSON('data/oiwall_live.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 讀不到就不顯示這段 */ }
+    try { CL = await getJSON('data/oicluster.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 同上 */ }
   }
   function liveHTML() {
     const m = LV?.stats?.max; if (!m) return '';
     const last = LV.events.filter(e => e.w.endsWith('max')).slice(-5).reverse();
     return `<p><b>上線後每日驗證（${esc(LV.freeze)} 之後的新資料）：</b>${esc(LV.text)}${m.n ? `。兩道最大牆守住 ${m.hold}%，普通價位 ${m.base}%` : ''}。</p>`
       + (last.length ? `<p class="muted">最近：${last.map(e => `${esc(e.d.slice(5))} ${esc(LV.names[e.w])} ${n(e.k)} ${e.hold ? '守住' : '沒守住'}`).join('；')}</p>` : '');
+  }
+  function clusterHTML() {
+    if (!CL) return '';
+    const cur = CL.current, bt = CL.backtest?.chosen, ev = CL.events || [];
+    const zone = z => z ? `${n(z.zone[0])}～${n(z.zone[1])}（增倉 ${n(z.inc)} 口、占合約總OI ${(z.ratio * 100).toFixed(1)}%${z.ratio >= 0.10 ? '，達事件門檻10%' : '，未達事件門檻10%'}）` : '未取得';
+    const last = ev.slice(-2).map(e => `${esc(e.date.slice(5))} ${e.side === 'call' ? '上方Call簇' : '下方Put簇'} ${n(e.zone[0])}～${n(e.zone[1])}（${esc(e.source)}）${e.status}`).join('；');
+    const btTxt = bt ? `歷史回測2023–2026（最近到期合約958日）：上方Call簇事件${bt.call.n}次，後5日收盤突破簇上緣${bt.call.d5.break}%（對照普通區間${bt.call.ctrl.d5.break}%）、均${bt.call.d5.avg > 0 ? '+' : ''}${bt.call.d5.avg}%；下方Put簇${bt.put.n}次，後5日跌破下緣${bt.put.d5.break}%（對照${bt.put.ctrl.d5.break}%）、均${bt.put.d5.avg > 0 ? '+' : ''}${bt.put.d5.avg}%。增倉簇後反而偏漲、不是可靠的壓力/防守訊號，只觀察累積。` : '';
+    return `<p><b>OI增倉簇（觀察・不進燈號）：</b>牆看舊部位堆在哪，增倉簇看「今天新進場的錢」堆在哪：昨收上/下方約300點寬區間內，Call/Put未平倉單日增倉總和最大的一段。增倉看不到買賣身分，可能是賣方防守，也可能是買方抄底/避險，不可直接當壓力或支撐。看觸發後1/3/5日突破與否，每日盤後更新、08:35結算。</p>`
+      + (cur ? `<p>目前讀數（${esc(cur.date)} 盤後，${esc(cur.code)}，昨收 ${n(cur.base_price)}）：上方Call簇 <b>${zone(cur.call)}</b>；下方Put簇 <b>${zone(cur.put)}</b>。</p>` : '<p>目前增倉簇讀數未取得（不編造）。</p>')
+      + (last ? `<p class="muted">登錄事件：${last}。首筆作者案例12/23上方簇37,700～38,000隔日被突破、下方簇37,000～37,300守住。</p>` : '')
+      + (btTxt ? `<p class="muted">${btTxt}</p>` : '');
   }
   function render() {
     const host = $('tqscroll'); if (!host) return;
@@ -108,7 +123,7 @@
 ${c.expiry_date === today ? '<p class="warn">這個合約今天結算，收盤後這幾道牆就作廢，會換成下一個合約重算。</p>' : ''}
 <p><label><input type="checkbox" data-w="on" ${g.on ? 'checked' : ''}> 靠近或穿過時提醒</label>　<label><input type="checkbox" data-w="sound" ${g.sound ? 'checked' : ''}> 聲音</label></p>
 <p class="muted">做什麼用：台指期走到大量未平倉的價位時叫你看一眼。小週期用，看當天到結算前。未平倉為 ${esc(oiDate)} 盤後。差 0.3% 內算靠近，每道牆靠近、穿過各提醒一次；要開著網頁且接上群益即時報價才會響。</p>
-<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}`;
+<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}${clusterHTML()}`;
     if (h !== html) { html = h; el.innerHTML = h }
   }
   const tick = () => { try { loadLive(); loadBackend(); check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };

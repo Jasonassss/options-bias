@@ -248,3 +248,10 @@ if __name__ == "__main__":
         defense_reject.live()
     except Exception as ex:  # noqa: BLE001
         print(f"防守位爆量拒絕結算失敗（不影響 verify_log）：{ex}")
+    # OI增倉簇觀察每日結算（2026-12-24 加入，觀察層不進燈號）：
+    # 偵測上下增倉簇、登錄事件、結算後1/3/5日突破，寫 docs/data/oicluster.json。
+    try:
+        import oi_cluster
+        oi_cluster.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"OI增倉簇結算失敗（不影響 verify_log）：{ex}")
