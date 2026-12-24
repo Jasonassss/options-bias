@@ -105,8 +105,15 @@ def main(force=False):
 
 
 if __name__ == "__main__":
+    code = 0
     try:
         main("--force" in sys.argv)
     except Exception as ex:  # noqa: BLE001
         log(f"失敗：{ex}")
-        sys.exit(1)
+        code = 1
+    try:   # 每小時／開盤前／盤後推播送 Telegram（2026-12-25）；放在同步之後，慢了或失敗都不影響同步
+        import sched_push
+        sched_push.run(log)
+    except Exception as ex:  # noqa: BLE001  只記錯誤類型，不記內容
+        log(f"定時推播失敗：{type(ex).__name__}")
+    sys.exit(code)

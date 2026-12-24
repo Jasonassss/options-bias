@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Claude 排程推播的訊息產生器（使用者 2026-12-23 要求：每則都要能幫助判斷後續行情）。只讀公開資料、不寫檔。
+"""Claude 排程推播的訊息產生器；電腦端 backend/sched_push.py 送 Telegram 也用這支（使用者 2026-12-23 要求：每則都要能幫助判斷後續行情）。只讀公開資料、不寫檔。
 
 用法：python3 push.py morning｜intra｜evening   → 印出要推播的全文；第一行是 NO_PUSH 就不推播
       PUSH_NOW=2026-12-22T15:06 可模擬時間。
 判讀數字全部來自回測（backtests/outlook.py、gex.py、oi_wall.py），凍結於 2026-12-22，不要憑感覺改。
 美股 P/C 只在極端時出現（使用者明確要求）；不影響網站燈號。
 """
-import csv, datetime as dt, io, json, os, sys, time, urllib.parse as up, urllib.request as ur
+import csv, datetime as dt, io, json, os, ssl, sys, time, urllib.parse as up, urllib.request as ur
 from concurrent.futures import ThreadPoolExecutor
 from math import erf, exp, log, pi, sqrt
 
@@ -27,6 +27,18 @@ class NoPush(Exception):
     pass
 
 
+def _open(req):
+    """期交所憑證缺 Subject Key Identifier，Python 3.13+ 的嚴格檢查會擋；只關掉那一項，憑證鏈與網域照樣驗證。"""
+    try:
+        return ur.urlopen(req, timeout=30)
+    except Exception as e:  # noqa: BLE001
+        if "CERTIFICATE_VERIFY_FAILED" not in str(e):
+            raise
+        ctx = ssl.create_default_context()
+        ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
+        return ur.urlopen(req, timeout=30, context=ctx)
+
+
 def get(url, body=None, form=None, enc="utf-8", tries=3):
     h = {"User-Agent": "Mozilla/5.0", "Referer": "https://mis.taifex.com.tw/futures/"}
     data = None
@@ -36,7 +48,7 @@ def get(url, body=None, form=None, enc="utf-8", tries=3):
         data = up.urlencode(form).encode()
     for i in range(tries):
         try:
-            return ur.urlopen(ur.Request(url, data=data, headers=h), timeout=30).read().decode(enc, "ignore")
+            return _open(ur.Request(url, data=data, headers=h)).read().decode(enc, "ignore")
         except Exception as e:  # noqa: BLE001
             if getattr(e, "code", 0) in (403, 404):
                 return None
@@ -275,7 +287,7 @@ def intra():
         B = [b for b in B if b[0] <= NOW]
         q["px"], q["t"] = B[-1][4], B[-1][0]
     S, first = q["px"], NOW.hour in (9, 15)
-    c = chain(8 if NOW.hour == 15 else 0)
+    c = chain(int(os.environ.get("PUSH_WAIT", 8)) if NOW.hour == 15 else 0)   # 電腦端設 0，改由下一輪再試
     tag = f"{q['t']:%H:%M} 台指 {f0(S)}"
     st, full = state(S), NOW.hour in (9, 15)     # 方向背景一天只變一次，開盤那則才寫完整依據
     tail = "\n— 接下來怎麼看 —\n" + direction(st, not full)
