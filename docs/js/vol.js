@@ -34,7 +34,7 @@ const Vol = (() => {
     return { L, last, vals, peak, d5, z, hv, iv, u, dte, pct: pctOf(vals.slice(0, -1), last.v), fromPeak: (last.v / peak.v - 1) * 100,
       mDay: u ? u * last.v / 100 / Math.sqrt(252) : null, mExp: mv(Math.max(dte, 1 / 24)), m30: mv(30) };
   }
-  const trendTxt = st => st.d5 == null ? '' : st.fromPeak < -20 && st.d5 < 0 ? '恐慌在降溫' : st.d5 > 3 ? '恐慌在升溫' : st.d5 < -3 ? '在回落' : '持平';
+  const trendTxt = st => { const d1 = st.L.length > 1 ? st.last.v - st.L.at(-2).v : null; return st.d5 == null ? '' : st.fromPeak < -20 && st.d5 < 0 ? '恐慌在降溫' : st.d5 > 3 || d1 > 1 ? '恐慌在升溫' : st.d5 < -3 || d1 < -1 ? '在回落' : '持平'; }; // 單日大跳（如12/23 +1.72）不可只看5日寫持平
   const flag = () => { const f = S.market?.flags?.vix; return !f ? '示範資料' : f === 'taifex' ? '期交所每日收盤（接上後端，每天自動更新）' : f.startsWith('snapshot') ? `期交所資料快照（${f.slice(9)}，接上後端後每天自動更新）` : f };
   const gauge = v => { const lo = 10, hi = 60, p = Math.min(98.5, Math.max(1.5, (v - lo) / (hi - lo) * 100)), w = z => (Math.min(z[1], hi) - Math.max(z[0], lo)) / (hi - lo) * 100;
     return `<div class="vg"><div class="vgb">${ZONES.map(z => `<i class="${z[3]}" style="width:${w(z)}%"></i>`).join('')}<b style="left:${p}%"><em>${n(v, 1)}</em></b></div>
@@ -157,7 +157,8 @@ ${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `$
   function nextDates() {
     const t = new Date(), out = [], d = new Date(t.getFullYear(), t.getMonth(), t.getDate());
     if (t.getHours() * 60 + t.getMinutes() >= 13 * 60 + 30) d.setDate(d.getDate() + 1);
-    const HOL = new Set(['2026-01-01','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']); // 已知假日（順延，實際以期交所公告為準）
+    // 2026-12-25行憲紀念日休市，週五週選順延12/28結算，不可列12/25（2026-12-24檢測）
+    const HOL = new Set(['2026-01-01','2026-12-25','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']); // 已知假日（順延，實際以期交所公告為準）
     for (let i = 0; i < 40 && out.length < 4; i++, d.setDate(d.getDate() + 1)) {
       const w = d.getDay(); if (w !== 3 && w !== 5) continue;
       if (HOL.has(ymd(d))) continue; // 假日不列結算日（順延到下一個營業日）

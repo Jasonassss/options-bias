@@ -126,15 +126,22 @@
     const count = words => words.reduce((a, w) => a + (text.split(w).length - 1), 0);
     return [count(BULL), count(BEAR)];
   }
+  // 標題最前面命中的規則優先（鄭詩翰卡標題含「恐慌背離」不可配到VIX文、艾略特卡含資金流不可配到選擇權文，2026-12-24檢測）
+  function pickRule(title) {
+    let best = null, bestAt = 1e9, bestLen = -1;
+    for (const r of RULES) { const m = title.match(r[0]); if (!m) continue;
+      if (m.index < bestAt || (m.index === bestAt && m[0].length > bestLen)) { best = r; bestAt = m.index; bestLen = m[0].length; } }
+    return best;
+  }
   function guideHTML(title, text) {
     const clean = title.replace(/不進(法人)?燈號/g, ''); // 「不進燈號」不可被燈號規則誤配（2026-12-23張冠李戴根因）
-    const rule = RULES.find(r => r[0].test(clean));
+    const rule = pickRule(clean);
     if (!rule) return '';
     const now = pickNow(text, title);
     // 用整張卡文字計票（舊版只計挑出的那一句，多數卡都變「多空拉扯」貼滿全站）
     const [b, s] = tally(text.replace(/雜訊偏多|偏多證據|偏空證據|偏多證據較多|偏空／警戒證據較多/g, ''));
-    const dir = b > s + 2 ? '目前卡內偏多證據較多，後續先順偏多看、但不追高，等拉回守住再加。'
-      : s > b + 2 ? '目前卡內偏空／警戒證據較多，後續先保守、不追反彈，等證據翻邊再改。'
+    const dir = b > s + 5 ? '目前卡內偏多證據較多，後續先順偏多看、但不追高，等拉回守住再加。'
+      : s > b + 5 ? '目前卡內偏空／警戒證據較多，後續先保守、不追反彈，等證據翻邊再改。'
       : ''; // 證據不明顯就不硬貼方向句，避免每張卡同一句模板
     return `<b>這個指標做什麼用：</b>${esc(rule[1])}<br>`
       + `<b>看多久：</b>${esc(rule[2])}<br>`
@@ -166,7 +173,7 @@
       const t = el.textContent.replace(/^•\s*/, '').trim();
       if (!t || /以上是狀態判讀|尚未開啟|資料不足/.test(t)) return;
       const label = t.split(/[：:]/)[0].replace(/不進(法人)?燈號/g, '');
-      const rule = RULES.find(r => r[0].test(label) || r[0].test(t.slice(0, 24).replace(/不進(法人)?燈號/g, '')));
+      const rule = pickRule(label) || pickRule(t.slice(0, 24).replace(/不進(法人)?燈號/g, ''));
       if (!rule) return;
       const span = document.createElement('span');
       span.className = 'ig-purpose';

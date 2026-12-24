@@ -131,8 +131,13 @@ ${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${c
     // ---- CB賣回/到期180天風險清單 ----
     let riskHtml = '';
     if (cb?.risk180?.length) {
-      const seenRisk = new Set();
-      cb.risk180 = cb.risk180.filter(e => { const k = [e.d, e.kind, e.code].join('|'); if (seenRisk.has(k)) return false; seenRisk.add(k); return true; });
+      // 同日同檔賣回+到期合併成一列（種類併寫）；剩天以今天（台北）重算，不用資料日舊值（2026-12-24檢測）
+      const tpToday = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+      const riskMap = new Map();
+      for (const e of cb.risk180) { const k = e.d + '|' + e.code;
+        if (riskMap.has(k)) { const o = riskMap.get(k); if (!o.kind.includes(e.kind)) o.kind += '＋' + e.kind; }
+        else riskMap.set(k, { ...e, days: Math.round((Date.parse(e.d) - Date.parse(tpToday)) / 864e5) }); }
+      cb.risk180 = [...riskMap.values()];
       riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180.length}件）</h3>
 <p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。當天沒成交的用櫃買參考價。</p>
 <div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>剩天</th><th>種類</th><th>代碼</th><th>名稱</th><th>最近價</th><th>賣回價</th><th>餘額億</th></tr></thead><tbody>

@@ -402,11 +402,11 @@ ${stockTable(D.rank[rankKind] || [])}
 <p class="muted">漲跌幅榜可能出現超過 10%：新上市櫃股票前 5 個交易日沒有漲跌幅限制，屬正常現象，不要當成一般漲停追。</p></section>
 
 <section class="sec"><h2>強勢股 <small class="muted">條件寫在標題，${fresh ? '即時樣本' : D.live ? '最後即時快照（已中斷）' : '盤後快照'}</small></h2>
-<h3 class="cyc">漲停／接近漲停（漲幅 ≥ 9.4%，共 ${n(b.lu)} 家，依成交金額）</h3>
+<h3 class="cyc">漲停／接近漲停（漲幅 ≥ 9.4%，共 ${n(b.lu)} 家，下列前 ${Math.min(20, D.strong.limit_up.length)} 家，依成交金額）</h3>
 ${stockTable(D.strong.limit_up.slice(0, 20))}
-<h3 class="cyc">接近漲停但未鎖（漲幅 7%～9.4%）</h3>
+<h3 class="cyc">接近漲停但未鎖（漲幅 7%～9.4%，下列前 ${Math.min(15, D.strong.near_limit.length)} 家）</h3>
 ${stockTable(D.strong.near_limit.slice(0, 15))}
-${D.strong.limit_down.length ? `<h3 class="cyc">跌停／接近跌停（跌幅 ≥ 9.4%，共 ${n(b.ld)} 家）</h3>${stockTable(D.strong.limit_down.slice(0, 15))}` : ''}
+${D.strong.limit_down.length ? `<h3 class="cyc">跌停／接近跌停（跌幅 ≥ 9.4%，共 ${n(b.ld)} 家，下列前 ${Math.min(15, D.strong.limit_down.length)} 家）</h3>${stockTable(D.strong.limit_down.slice(0, 15))}` : ''}
 <p class="muted">創近期新高需要歷史價格資料，目前資料源只給當日收盤，這項先不做、不編造。強勢股清單只是盤後整理，不是買賣建議；漲停股隔日開高追價風險通常很高。</p></section>
 <p class="muted">資料：${esc(D.source)}，資料日 ${esc(D.date)}（週末/假日顯示最近交易日）。只含普通股，不含 ETF、權證。白話說明只是幫你看懂，不是買賣建議。</p>`;
     el.querySelectorAll('[data-sec]').forEach(btn => btn.onclick = () => { selSector = btn.dataset.sec; page(el) });
