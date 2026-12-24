@@ -21,13 +21,14 @@
 - 2026-12-18 基準：日盤收 38,757，夜盤收 39,571（+814），燈號強烈偏多，溫度 56.3 中性。
 
 ## 待接手事項
+- [ ] **【Claude 立即】停掉 Claude 三個雲端推播排程（使用者 2026-12-25 06:42 明說「直接停claude」，不等下個交易日確認）**：盤中每小時、開盤前 08:36、盤後 20:43 三個 Claude 雲端排程立即停用。電腦 bot 已於 2026-12-25 03:31 真實送出每小時盤中推播（relay_sync.log「定時推播已送 2026-12-25 03 intra」），推播改由電腦 bot 送，不要停電腦 bot。Muse 無法操作 Claude 雲端排程、無法直接按停，須 Claude 讀到本條後自行停用並在本檔打勾回報停用時間；在此之前兩邊仍可能重複推播。
 - [ ] **【Muse 優先】部署「每小時／開盤前／盤後推播改送 TG」到使用者電腦**（使用者 2026-12-25 同意；Claude 雲端碰不到電腦）
   1. 備份後從 main 同步三檔：`backend/sched_push.py`（新）、`backend/relay_sync.py`、`push/push.py`。**不要動 config.json**，後端不用重開（工作排程器每 10 分鐘跑的 relay_sync.py 下一輪就用新版）。
   2. 在 backend 資料夾跑 `python sched_push.py --test`（TG 要收到測試訊息）和 `python sched_push.py --dry intra`（盤中要印出內容；印 NO_PUSH 沒有報價＝期交所連不上，要查）。
   3. 確認 relay_sync 的工作排程是全天每 10 分鐘跑（08:30–08:59、20:40 後、週六 00–04 點都要有）。
   4. 下一個交易時段的整點後 5～15 分，`backend/data/relay_sync.log` 要有「定時推播已送」。
-  5. 使用者確認 TG 收到後，才停掉 Claude 的三個雲端排程（盤中每小時、開盤前 08:36、盤後 20:43）；在那之前兩邊會重複，屬正常。
-  - **2026-12-25 03:25 Muse 已部署**：電腦上線，備份 relay_sync.py／push.py 為 *.bak-20261225-schedpush，三檔從 main 同步、回讀 sha256 與 main 一致，config 未動、後端未重開。relay_sync.log 證明工作排程每 10 分鐘全天跑（00:01–03:21 每輪都有）；03:31 下一輪 log 出現「定時推播已送 2026-12-25 03 intra」、sched_push_state.json done 已記，TG 真實發送成功。**未做**：Muse 無法在電腦直接跑 python，`--test` 的 ✅ 測試訊息沒有另外送（03:31 送的是真的每小時盤中推播）、`--dry intra` 未跑（但 intra 產生成功、非 NO_PUSH）。剩使用者確認 TG 收到後停 Claude 三排程，在那之前本項不打勾。
+  5. ~~使用者確認 TG 收到後，才停掉 Claude 的三個雲端排程~~（使用者 2026-12-25 06:42 改為立即停，見待接手第一條；電腦 bot 03:31 已真實送出）。
+  - **2026-12-25 03:25 Muse 已部署**：電腦上線，備份 relay_sync.py／push.py 為 *.bak-20261225-schedpush，三檔從 main 同步、回讀 sha256 與 main 一致，config 未動、後端未重開。relay_sync.log 證明工作排程每 10 分鐘全天跑（00:01–03:21 每輪都有）；03:31 下一輪 log 出現「定時推播已送 2026-12-25 03 intra」、sched_push_state.json done 已記，TG 真實發送成功。**未做**：Muse 無法在電腦直接跑 python，`--test` 的 ✅ 測試訊息沒有另外送（03:31 送的是真的每小時盤中推播）、`--dry intra` 未跑（但 intra 產生成功、非 NO_PUSH）。使用者 2026-12-25 06:42 明說直接停 Claude 三排程，已列待接手第一條等 Claude 停用回報，在那之前本項不打勾。
 - [x] **【Muse 優先】部署 TG 即時推播新版到使用者電腦**（使用者 2026-12-23 04:22 指示由 Muse 部署；PR #202 已合併）——2026-12-23 04:32 Claude 在使用者電腦完成：三檔從 main 同步、舊檔備份 *.bak-20261223-pre-tg2，config.json 未動；舊後端已停，8765 只剩新後端；health build＝2026-12-23-wall-push-tg2、群益 subscribed 130 檔、wall_push 運作中。之後同晚再部署 PR #204（見交接紀錄），build 字串未變。
   1. 先備份 `Documents\options-bias\backend\server.py`、`wall_push.py`。
   2. 從 main 同步三檔：`backend/server.py`（sha256 開頭 39348e0bb9eb）、`backend/wall_push.py`（098c4795a995）、`push/push.py`（b1861e82762d，放專案根目錄的 push 資料夾，沒有就新建）。**不要動 config.json**。
