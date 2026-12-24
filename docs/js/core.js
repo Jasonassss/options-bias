@@ -277,7 +277,7 @@ async function connect() {
       const rc = await fetchRelay();
       if (!S.beOk && S.src !== 'live') { S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; relayOk(); renderFirst(); if (rendered) renderAll(); }
       return true;
-    } catch (e3) { if (!S.beOk && S.src !== 'live') pipeFail('中繼資料', e3); return false; }
+    } catch (e3) { pipeOk('中繼資料'); return false; } // 中繼同步已停用（使用者2026-12-22），盤前未連後端標盤後即可，不跳管線失敗警告洗版
   })();
   try {
     const c = await probeBackendChain();
@@ -294,7 +294,7 @@ async function connect() {
         const rc = await fetchRelay();
         S.chain = rc; S.src = S.mode = 'relay'; S.err = 0; relayOk();
         renderFirst(); if (rendered) renderAll();
-      } catch (e3) { pipeFail('中繼資料', e3) }
+      } catch (e3) { pipeOk('中繼資料') }
     }
     await eodP;
     if (S.src === 'relay') { /* 中繼已接手，不退回盤後/示範 */ }

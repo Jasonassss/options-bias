@@ -1048,7 +1048,7 @@ ${groups}
   }
   const sessionNote = () => {
     const tx = sessionOf('tx'), tw = sessionOf('taiex');
-    return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・富台/摩台/美元台幣海外即時跳動中${liveOf('dxy') ? '' : '・美元指數目前無即時價，顯示延遲日K並標日期'}。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
+    return `現在台北 ${tpClock()}・國內指數：${tw.label}・自選個股：${sessionOf('s2330').label}・台指期：${tx.label}・海外（富台/摩台/美元台幣）${(liveOf('ftse') || liveOf('msci') || liveOf('usdtwd')) ? '即時跳動中' : '目前無即時價，顯示延遲快照並標日期'}${liveOf('dxy') ? '' : '・美元指數目前無即時價，顯示延遲日K並標日期'}。國內價格不動是還沒開盤/已收盤，不是凍結；開盤後自動切即時、每2秒更新。`;
   };
   // 加權取最新（2026-12-23）：multik 管線凌晨跑時證交所 OpenAPI 未更新、Yahoo 收盤 null，
   // 清單停在前一日；market.json 已有較新收盤時補一根「收盤補齊」K（OHLC 待官方、明標），

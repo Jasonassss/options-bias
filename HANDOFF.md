@@ -51,10 +51,10 @@
 9. 落地步驟：先定稿本方案寫入本檔→排程逐項對齊（08:35/07:47 已有）→Claude 接 A/B/C 開 PR→Muse review 整合→每週六彙總準度與回滾紀錄。
 
 ## 交接紀錄
-- 2026-12-24 Muse How 內外盤嚴格口徑並行（學自 How @howrrr.07 留言公開算法，使用者同意執行；分支 muse/how-strict-inout）：
-  - 做了什麼：①backend/op_flow.py 新增嚴格口徑並行累積（strict_tot/strict_by_code/strict_minutes，持久化＋前測存檔 strict 欄位，snapshot.strict 輸出 CALL/PUT 淨量、差距、分類率、每分鐘累積）：富邦 trades 陣列逐筆用 size 分類，成交在賣價=外盤、買價=內盤、中間價 unknown 排除但計入分類率；群益 fallback 無逐筆陣列時用 Δvol 同嚴格規則。舊 tick-rule 口徑完全不動、歷史不中斷，差距卡同時顯示兩口徑。②fubon_adapter apply_data 保留 trades 陣列逐筆（狀態價改最後一筆、books/quote/REST 補價不重送舊筆）；QuoteStore.put 逐筆只餵 listener、不進報價快照 API。③decision.js v18 差距卡加嚴格口徑對照行、口徑文字修正（不再寫快照估算非逐筆）；accuracy.js v64 差距卡與兩線交叉條目同步。**燈號未動**、config/帳密未動。
-  - 證據：backend 138 項測試全過（1 跳過，新增嚴格口徑與多筆拆分測試）；decision/accuracy JS 語法檢查過。
-  - 待驗證：同步後端到使用者 PC 走 watchdog 重開後，盤中 strict 分類率與兩口徑差距實值、真機差距卡目視。兩口徑同向才比較可信，滿 30 次翻邊再評分級，不進燈號。
+- 2026-12-24 Muse 每日盤前全面檢測（07:48–07:59 瀏覽器逐頁實測，main 7e6770d、無進行中PR）修復包（分支 muse/bugcheck-20261224）：
+  - 昨日9項複查：加權清單過期、融資/八大不一致、熱力圖日期、台指期漲跌口徑、Gamma白話已修；結算倒數變形（12/25行憲紀念日休市未列假日、結算清單誤列12/25，實際週五週選順延12/28）、白話張冠李戴、富台文案矛盾、版面小問題仍在。
+  - 本次修：vol.js假日表加2026-12-25＋VIX單日跳>1點不再寫持平；guide.js白話配對改標題最前面命中優先（鄭詩翰/艾略特/量價/型態/通道不再配錯文）＋方向句門檻2→5減少大跌日滿卡「偏多證據較多」；core.js中繼同步已停用不再跳管線失敗警告；cb.js同日同檔賣回＋到期合併一列、剩天以今天重算；stocks.js強勢/跌停標明下列前N家；endyoung.js主張對照改最新收盤日與39,300動態判讀（原寫12/21收且方向已反）；multik.js海外無即時價時不再寫即時跳動中。版本號 core51/vol9/guide10/cb8/stocks12/endyoung7/multik41。
+  - 未修/待確認：台指期夜盤K後端未連時0根（已有誠實標示，需後端分K）、富台清單與富台頁數字不同源（3,208 vs 3,244）、Abby過期文案、第一支撐定義、Gamma IV斷層、版面重疊、組合測試1未點、390px/console/即時跳價/聲音/下載未驗。**燈號未動**、backend不用重開。
 - 2026-12-24 Muse 脆弱反彈觀察卡（12/21 量縮大漲後連跌兩天、事前只有黃燈警戒，使用者問如何優化後加入；觀察層、不進燈號）：
   - 回測（backtests/fragile_backtest_20261224.py，2019–2026/11，2026-12 不進選參）：**沒有任何一組通過樣本外驗證到可進燈號**；≥4 分歷史幾乎未出現（同日 ≥4 訓練段 0 次），12/21 滿分 5/5 只是案例；≥3 分 5 日窗樣本外抓到 22–41%、假警報約 67%，沒贏現有 H1 狀態或 R2（抓 57%、假警報 65%）。量縮大漲/急漲乖離單獨不行；正價差/外資絕對門檻跨期不行（regime shift），改前 250 日百分位（不含今日）。
   - 做了什麼：①每日決策頁三週期判讀卡下方新增觀察卡（docs/js/fragile.js v1）：分數 0–5（量縮大漲/60MA 下/正價差≥p85/急漲乖離/外資淨空≤p20 各 1 分）、近 5 日窗最高分、各成分白話讀數、缺口成分（櫃買背離/台VIX/八大行庫/融資）只顯示不計分明標累積中、缺值不編造；日線偏多代理（站上 20MA 且 5 日漲>0）且 ≥3 分時文案明寫「偏多但脆弱」、信心上限中低、失效價收緊到前日低/20MA 較高者，≥4 分加不追高/反彈減碼（只改文案呈現，不改燈號計算）。②backtests/fragile_rebound.py（標準庫，live/selftest）：每日重算分數/成分、後 1/3/5 日大跌事件（單日≤-2% 或 3 日≤-4%）、前向累積（自 2026-12-24）抓到/漏報/假警報，寫 docs/data/fragile.json；daily_settle.py 結尾呼叫（08:35 與 Actions 同跑，失敗不影響 verify_log），成交金額向證交所 FMTQIK 補抓近 16 個月寫 cache/twse_amt_*.json。③⑦準確度新增待驗證條目（accuracy.js v60）。
@@ -411,4 +411,3 @@
 - 能修的 options-bias 相關問題開 PR 修（回測腳本進 `backtests/`）；空間內容問題列清單交 Muse 用 artifact edit 修。
 - 不改燈號、不新增未驗證推播；新指標先觀察層＋組合測試＋樣本外，達門檻才談升級。
 - 2026-12-24 07:35 Claude 預警群組改用原本的 bot（使用者：不要另開新 bot、不需要 alert_bot_token，預警仍送獨立群組、不混進原本推播）：alert_channel.py 改讀既有 telegram_bot_token，移除自己的 getUpdates（同一個 bot 兩邊同時輪詢會互搶/409）；綁定改由 telegram_control.py 處理——本人（from.id＝telegram_chat_id）在群組打 /start（或 /alerts）→ 寫 data/alert_channel_state.json，群組其他訊息一律不理、控制指令仍只收私訊；alert_channel 只送綁定的群組，沒綁或綁到私訊 id 一律不送。ALERT_CHANNEL.md 改寫步驟、config.example.json 拿掉 alert_bot_token。test_telegram_control 26 項通過＋群組綁定/路由模擬測試。已部署使用者電腦並重開 telegram_control（備份 *.bak-20261224b）。
-- 2026-12-24 08:05 Claude 預警改送原本 bot 私訊（使用者：「統一都用同個bot」）：alert_channel.py 預設送 telegram_chat_id 私訊，不需建群組或任何設定；訊息開頭標【預警頻道】並分🚨預警／⚠️風險升高，和原本推播區分；若曾在群組 /start 綁過才改送群組（telegram_control 的群組綁定保留為選用）。ALERT_CHANNEL.md 改寫。已部署使用者電腦（relay_sync 每次排程重新載入，不需重開）。
