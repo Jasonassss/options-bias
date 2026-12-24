@@ -52,11 +52,17 @@ const apiBase = () => String(S.cfg.api || '').trim().replace(/\/$/, '');
 // 使用者電腦的 Tailscale 位址（已寫在 HANDOFF）：手機 localStorage 網址遺失/存錯（如 127.0.0.1）時自動探測備援，
 // 連上就自動存回設定，使用者不用手填。tailnet 位址只有自己帳號的裝置連得到，公開也連不進來。
 const TAILSCALE_API = 'http://100.68.142.113:8765';
+// Tailscale HTTPS（tailscale serve 代理到後端 8765，2026-12-24 啟用）：https 網站只能連 https 後端，GitHub Pages 用這個直連即時資料
+const TAILSCALE_HTTPS = 'https://desktop-ndsohjm.taila2cad3.ts.net';
 const backendCandidates = () => {
-  const out = [], cur = apiBase();
-  const localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname);
+  const out = [], https = location.protocol === 'https:';
+  let cur = apiBase();
+  const localPage = /^(127\.|localhost|100\.|192\.168\.|10\.)/.test(location.hostname) || /\.ts\.net$/.test(location.hostname);
+  if (https && cur === TAILSCALE_API) cur = TAILSCALE_HTTPS; // 舊存的 http 位址在 https 網站必被擋，換成 https 版
+  if (https && !localPage && !out.includes(TAILSCALE_HTTPS) && cur !== TAILSCALE_HTTPS && /^http:\/\//.test(cur)) out.push(TAILSCALE_HTTPS);
   if (cur) out.push(cur);
-  if (!localPage && !out.includes(TAILSCALE_API)) out.push(TAILSCALE_API);
+  if (!localPage && !out.includes(TAILSCALE_HTTPS)) out.push(TAILSCALE_HTTPS);
+  if (!localPage && !https && !out.includes(TAILSCALE_API)) out.push(TAILSCALE_API);
   if (localPage && !out.includes('')) out.push('');
   return out;
 };
@@ -640,10 +646,10 @@ function renderBar() {
   if (hasTextSelection()) return; // 選字複製中：頂欄文字也不換，免得選取被洗掉
   const c = S.chain; if (!c) return;
   const b = $('badge'); b.className = 'badge ' + (S.mode === 'live' && c.demo ? 'demo' : S.mode === 'relay' ? 'eod' : S.mode);
-  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（瀏覽器擋 https 網站直連 http 後端・點這裡開即時直連版）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? (c.backend_status?.option_provider ? '即時報價（群益＋富邦選擇權）' : '即時報價（群益）') : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
-  // 中繼模式點頂欄：開電腦後端直接供出的同一網站（http 同源，不受 https→http 擋，即時報價）
+  b.textContent = S.mode === 'relay' ? `中繼資料・更新 ${(()=>{const q=tpeParts(parseTpe(S.relayDataAt));return q.hour+':'+q.minute+':'+q.second})()}（台北時間）・延遲約 ${Math.max(1, Math.round((Date.now() - Date.parse(S.relayDataAt || 0)) / 60000))} 分鐘${Date.now() - Date.parse(S.relayDataAt || 0) > 15 * 60 * 1000 ? '・⚠中繼已停更、即將退回盤後' : ''}（手機連不到電腦後端・點這裡開直連版）` : S.mode === 'eod' ? `盤後資料 ${c.data_date ? c.data_date.slice(5).replace('-', '/') : ''}${S.cfg.api ? '（後端／群益未連上）' : ''}` : S.mode === 'live' && c.demo ? '示範報價（後端）' : S.mode === 'live' ? (c.backend_status?.option_provider ? '即時報價（群益＋富邦選擇權）' : '即時報價（群益）') : S.mode === 'err' ? ((S.src === 'live' ? '連線中斷・最後資料' : '連不上後端・顯示盤後') + `（${apiBase() || '同源'}${S.beErr ? '・' + S.beErr : ''}）`) : '示範資料';
+  // 中繼模式點頂欄：開電腦後端經 Tailscale HTTPS 供出的同一網站（同源即時報價）
   b.style.cursor = S.mode === 'relay' ? 'pointer' : '';
-  b.onclick = S.mode === 'relay' ? () => { location.href = TAILSCALE_API + '/' + location.hash; } : null;
+  b.onclick = S.mode === 'relay' ? () => { location.href = TAILSCALE_HTTPS + '/' + location.hash; } : null;
   $('uname').textContent = (c.underlying.name || '台指期') + '・' + quoteSession(c);
   $('uprice').textContent = n(c.underlying.price);
   const uc = $('uchg'); const upct = c.underlying.pct ?? (c.underlying.change != null && c.underlying.price - c.underlying.change > 0 ? c.underlying.change / (c.underlying.price - c.underlying.change) * 100 : null);

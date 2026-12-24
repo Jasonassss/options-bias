@@ -434,3 +434,7 @@
 - 帳本數字（summary.md 為準）：前向候選 0、已結算 0、紅燈命中率尚無樣本、誤封頂 0；最新讀數仍為對照組 A 87.0 PROVISIONAL 非紅燈、B 59.0 NEEDS WORK 紅燈（皆組數缺失、不計前向樣本）。
 - 同步：⑦準確度頁新增「qsx 第二意見警戒器」待驗證條目（本 PR）；回測實驗室空間已加檢視紀錄。燈號邏輯未動、不改採用結論；只用本機 CLI 零外連，未碰 Overlay／Streamlit、未執行 assets.py。
 - 升級／淘汰照寫死條件：結算≥20且紅燈命中率≥70%且作者校準完成才考慮升候選排序參考（仍不進燈號）；命中率≈50%（結算≥20）、誤封頂佔紅燈結算≥40%、或外送邊界改變即停用並在⑦準確度頁列明。
+
+## 2026-12-24 09:58 Tailscale HTTPS 直連（Claude，使用者同意後執行）
+- 使用者已在 Tailscale 後台開 HTTPS 憑證；電腦已執行 `tailscale serve --bg 8765`：https://desktop-ndsohjm.taila2cad3.ts.net/ → http://127.0.0.1:8765（僅 tailnet 可連，重開機後仍保留；關閉：`tailscale serve --https=443 off`）。
+- core.js v54：https 網頁（GitHub Pages）優先連 TAILSCALE_HTTPS，舊存的 http://100.68.142.113:8765 在 https 頁自動換成 https 版；中繼時點頂欄開 https 同源版。後端 CORS 已允許 github.io（實測 ACAO 正確）。後端、config、帳密未動。
