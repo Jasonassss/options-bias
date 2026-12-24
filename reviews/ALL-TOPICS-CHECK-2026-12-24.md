@@ -41,7 +41,7 @@
 | keenspie 塚哥 `keenspie-zhong-ge-zhi-bo-xue-xi-yan-zheng` | — repo 完全沒有 | — | — | — | ？ | 沒寫不複製的原因（建議：直播主觀、字幕不全） |
 | Logan羅根 `loganluo-gen-ce-lue-yan-zheng` | 只有作者卡一列 | — | — | — | ？ | 「跌破 38,400 全面轉空未觸發」已觸發（12/23 加權收 37,271）；12/22 22:34 的主張用 12/22 13:30 收盤算命中＝事後主張；價位沒標加權或台指期 |
 | sweet `sweet-ce-lue-yan-zheng` | ✓ 標代理、預設關 | 部分：daily_settle ✓；原 #177 腳本沒留 | ✓（檔頭註解已修）；✗ STRATEGIES 沒有 sweet 一節 | ✗ | ？ | ⑦「5日勝82%」是近 250 日 verify_log 口徑，沒註明；作者卡停在 12/22，38,353 三根內站回沒結算；「留言補中繼」是否作者本人待確認 |
-| 徐國華 `xu-guo-hua-ce-lue-yan-zheng` | **與規則衝突**：溫度計代理卡在 options-bias（kchart.js:1410、multik.js:139） | ✗ 只在瀏覽器重算 | ✓ | ✗ | ？ | HANDOFF 說溫度計獨立不進 options-bias，**請使用者或 Muse 決定留或拿掉**；支撐二 38,000 已跌破沒結算 |
+| 徐國華 `xu-guo-hua-ce-lue-yan-zheng` | **已處理**：溫度計代理卡已從網站移除（使用者決定） | ✗ 只在瀏覽器重算 | ✓ | ✗ | ？ | HANDOFF 說溫度計獨立不進 options-bias，**請使用者或 Muse 決定留或拿掉**；支撐二 38,000 已跌破沒結算 |
 | YUNO `yuno-ce-lue-yan-zheng` | ✓ 標主觀計數 | ✗ 只在瀏覽器 | ✓ 分級；✗ ⑦讀數停 12/18「距失守 1,171 點」，12/23 台指期收 37,391 已跌破 38,400 | 部分 | ？ | 重數移線沒有版本紀錄（YUNO_DEF 還是 12/21 價位）；yunoting.com 在 repo 沒出現 |
 | 鄭詩翰 `zheng-shi-han-ce-lue-yan-zheng` | ✓ CB 預警標觀察級 | ✓ cb_warning.py selftest 通過 | ✓；名稱「鄭大」「鄭詩翰」不統一 | ✗ CB 未進組合 | ？ | 作者卡沒有鄭詩翰一列；粉專 403 期間不能說沒新文 |
 
@@ -54,9 +54,9 @@
 | 單邊行情預警 `dan-bian-xing-qing-yu-jing` | — 無 | — | — | — | ？ 07:12 不在 repo | ？ | 沒寫不複製原因（含美股 QQQ/SOXX，不能進 options-bias） |
 | 下跌中繼 CTA `xia-die-zhong-ji-cta` | ✓ ①第一屏、標觀察 | ✗ cta_proxy.py 一載入就連網、結束日寫死、沒 selftest | ✗ 只有上漲中繼一條 △，翻空沒條目；△ 是加權回測、卡用台指期，沒樣本外就給 △ | ✗ | ✓ cta_upcont 在 daily_settle | ？ | 上漲中繼**部分同步**：卡、⑦、daily_settle 有；沒進 trend_cont/combo_chip、STRATEGIES 沒條目；「前向結算」其實是全期重算沒凍結日；cta.js 卡上放 SPY/QQQ/SOXX 對照文字 |
 | 脆弱反彈 `cui-ruo-fan-dan-yu-jing-yan-zheng` | ✓ | ✓ fragile_rebound selftest；fragile_backtest 要連網 | ✓ wait；STRATEGIES 沒條目 | ✗ 只測反轉、沒兩兩／三項 | ✓ fragile.json 到 12/23，前向樣本 0 | ？ | — |
-| 市場溫度計 `shi-chang-wen-du-ji` | 衝突（同徐國華） | ✗ | ✓ | ✗ | ✗ shulog 只存瀏覽器 | ？ | 待決定 |
+| 市場溫度計 `shi-chang-wen-du-ji` | 已從 options-bias 移除 | — | — | — | — | ？ | 只在獨立空間追蹤 |
 | 癡心三角函數 `chi-xin-de-san-jiao-han-shu-duo-kong-zheng-he` | — 無 | — | — | — | ？ | ？ | 沒寫原因（來源是 Gmail、沒公式） |
-| 選擇權買賣量教學 `xuan-ze-quan-mai-mai-liang-jian-kong-jiao-xue-zhui-zong` | ✓ 差距翻轉卡標待驗證 | ✓ opflow_cross selftest | ✓；STRATEGIES 沒條目 | 原因有寫（沒歷史） | gaplog 在電腦後端 | ？ | 翻邊會觸發頁內提醒（decision.js:657），算不算「未驗證推播」請使用者決定 |
+| 選擇權買賣量教學 `xuan-ze-quan-mai-mai-liang-jian-kong-jiao-xue-zhui-zong` | ✓ 差距翻轉卡標待驗證 | ✓ opflow_cross selftest | ✓；STRATEGIES 沒條目 | 原因有寫（沒歷史） | gaplog 在電腦後端 | ？ | 已關翻邊頁內提醒、保留紀錄（使用者交 Claude 決定） |
 | Threads @howjc.young.5 `threads-te-ding-zhang-hao-fa-yan-zhui-zong` | ✓ ⑧ 標還原版 | ✗ | ✓ | 部分 | eylog 在電腦後端 | ？ | 主張只登記到 12/21（卡上有明標） |
 
 ### 其他 5（只核第一屏與更新時間，全部在空間端）
@@ -79,10 +79,11 @@
 6. **update.yml push paths** 漏 trend_cont、oi_wall、bchip、combo_search、fragile_rebound、haojiao_divergence（改了腳本不會自動觸發）。workflow 檔需 workflows 權限，Claude 沒動。
 7. **cta_proxy.py** 包成 main()＋selftest、結束日改今天、美股對照移出。
 
-## 要使用者決定
+## 使用者決定（2026-12-24 已處理，同一 PR）
 
-- 徐國華溫度計代理卡留在 options-bias 還是拿掉（HANDOFF 規則說獨立）。
-- 差距翻轉翻邊時的頁內提醒，要不要先關（還沒驗證）。
+- 徐國華溫度計：使用者「溫度計卡不用留在網頁」→ 已移除②K線卡、多週期詳情「市場溫度計(代理)」開關與說明、⑦兩條分級、改色面板兩項；STRATEGIES 該節標「已從網站移除」，研究紀錄保留。只在獨立空間「市場溫度計」追蹤。
+- 差距翻轉：使用者交給 Claude 決定 → 翻邊不再跳頁內提醒（還沒驗證），翻邊照常寫 gapLog 前向紀錄，卡片標「翻邊不跳提醒（只記錄）」；前向驗證有效再開。後端與 TG 本來就沒推這個訊號。
+- 回歸測試 bugcheck_20261223.test.js：改前改後都是 36 過 10 不過，失敗項與本 PR 無關。
 
 ## 實跑紀錄
 

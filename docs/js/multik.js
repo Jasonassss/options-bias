@@ -136,7 +136,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     ['elliott', '艾略特ABC', 60, '#b2ff59'], ['fibwin', '費氏時間窗', 60, '#ff80ff'],
     ['lucas', '魯卡斯時間窗', 60, '#00e676'], ['kd', 'KD', 9, '#d1ff1a'],
     ['macd', 'MACD', 35, '#00acc1'], ['htf', 'HTF大週期動能', 100, '#ff2e88'],
-    ['shu', '市場溫度計(代理)', 20, '#ffd54f'], ['vol', '量價確認', 11, '#ffd54f'],
+    ['vol', '量價確認', 11, '#ffd54f'],
     ['vrvp', 'VRVP成交密集區', 30, '#26c6da'], ['resonance', '共振區', 60, '#ff5252'],
     ['secondbuy', '第二買點(回測87/284)', 284, '#b388ff'], ['deduct', '扣抵倒數(87/284)', 87, '#c6ff00'],
     ['ma43m', '43月線', 43, '#a1887f'], ['chen', '三關價/乖離(飛鳥代理)', 250, '#c0ca33'],
@@ -152,7 +152,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     ['Abby 維加斯+斐波+PA（觀察・預設關・不進燈號）', ['vegas', 'fibo', 'fibozone', 'pa']],
     ['型態與通道', ['cloud', 'pagoda', 'bb', 'channel', 'levels', 'srzones', 'trend', 'pattern', 'candle', 'gaps', 'hsWatch', 'retrace', 'adam', 'elliott']],
     ['時間窗', ['fibwin', 'lucas']],
-    ['下方指標區與動能', ['kd', 'macd', 'htf', 'shu', 'mtf', 'divergence']],
+    ['下方指標區與動能', ['kd', 'macd', 'htf', 'mtf', 'divergence']],
     ['量價與其他', ['vol', 'vrvp', 'resonance', 'secondbuy', 'deduct', 'ma43m', 'chen', 'fib618']],
   ];
   const indOf = id => IND.find(x => x[0] === id);
@@ -587,7 +587,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         if (v != null) { const seg = hist.slice(-60).map(x => x == null ? null : { v: x });
           subs.push({ seg, series: [['v', '#ff2e88']], lo: -Math.max(...seg.filter(Boolean).map(x => Math.abs(x.v)), 1), hi: Math.max(...seg.filter(Boolean).map(x => Math.abs(x.v)), 1), label: 'HTF', hist: seg.map(x => x?.v ?? 0), raw: true });
           notes.push(`HTF週動能柱 ${v >= 0 ? '+' : ''}${v.toFixed(2)}（週RSI14減5週均，代理版）：${v >= 0 ? '大週期偏多' : '大週期偏空'}，只當方向濾網、不是進場訊號。`); } } }
-    if (c.on.shu) { if (!on('shu')) notes.push(`市場溫度計(代理)：${lackTxt(avail(key, 'shu'))}。`);
+    // 溫度計已移除（2026-12-24 使用者：不留在網頁，只在獨立空間追蹤）；舊設定 c.on.shu 不再顯示
+    if (false && c.on.shu) { if (!on('shu')) notes.push(`市場溫度計(代理)：${lackTxt(avail(key, 'shu'))}。`);
       else { const bb = lastOf(bollinger(closes)), pctB = bb && bb.up > bb.lo ? (last - bb.lo) / (bb.up - bb.lo) : .5;
         const t = .5 * (rsi(closes, 14) ?? 50) / 10 + .25 * (rsi(closes, 6) ?? 50) / 10 + .25 * Math.max(0, Math.min(1, pctB)) * 10;
         notes.push(`市場溫度計代理版 ${t.toFixed(2)}／10（${t < 2 ? '冰點、反彈觀察' : t > 8 ? '過熱、追價空間小' : t < 4 ? '偏冷' : t > 6 ? '偏熱' : '中性'}；原公式未公開、非原版）。`); } }
@@ -975,7 +976,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const A = analyze(key);
     if (!A.notes.length) return '尚未開啟任何指標：在上方開關區點選（均線／型態／時間窗／下方指標區／量價），這裡會逐項白話判讀；資料不足的項目會標明需幾根、目前幾根。';
     return A.notes.map(n => `<div class="multik-note">• ${n}</div>`).join('')
-      + '<div class="multik-note" style="opacity:.75">以上是狀態判讀、不是買賣建議，也不改法人選擇權燈號。代理版指標（溫度計/618/飛鳥/HTF）原公式未公開，已標明。</div>';
+      + '<div class="multik-note" style="opacity:.75">以上是狀態判讀、不是買賣建議，也不改法人選擇權燈號。代理版指標（618/飛鳥/HTF）原公式未公開，已標明。</div>';
   }
 
   // 拉條縮放＋往前看（原台指期主圖功能，2026-12-21 使用者要求加進全部清單標的詳情）
