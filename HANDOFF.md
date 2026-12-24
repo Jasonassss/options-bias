@@ -411,3 +411,8 @@
 - 能修的 options-bias 相關問題開 PR 修（回測腳本進 `backtests/`）；空間內容問題列清單交 Muse 用 artifact edit 修。
 - 不改燈號、不新增未驗證推播；新指標先觀察層＋組合測試＋樣本外，達門檻才談升級。
 - 2026-12-24 07:35 Claude 預警群組改用原本的 bot（使用者：不要另開新 bot、不需要 alert_bot_token，預警仍送獨立群組、不混進原本推播）：alert_channel.py 改讀既有 telegram_bot_token，移除自己的 getUpdates（同一個 bot 兩邊同時輪詢會互搶/409）；綁定改由 telegram_control.py 處理——本人（from.id＝telegram_chat_id）在群組打 /start（或 /alerts）→ 寫 data/alert_channel_state.json，群組其他訊息一律不理、控制指令仍只收私訊；alert_channel 只送綁定的群組，沒綁或綁到私訊 id 一律不送。ALERT_CHANNEL.md 改寫步驟、config.example.json 拿掉 alert_bot_token。test_telegram_control 26 項通過＋群組綁定/路由模擬測試。已部署使用者電腦並重開 telegram_control（備份 *.bak-20261224b）。
+
+## 2026-12-24 08:35 每日回測補跑（Muse，使用者同意執行 repo 內容後）
+- daily_settle.py 已跑：verify_log 最新 2026-12-23，sweet=收破區間下緣・失效警示（連續第2日）、fib=未觸及黃金區、buare=布林中軌站不回。事件統計不變：sweet回測守住11（20日勝64%均+4.65%）、fib反彈確認7（20日勝86%均+4.95%），維持◎複核中。新增 cta_upcont 欄位（分數1、未觸發翻多）。
+- daily_walkforward.py 已跑（2019-2023選/2024-2026驗、去重、扣0.10%）：基準20日驗證勝69%均+2.45%。做空類持續不行（跌破20日線20日勝19%均-4.37%、KD死叉勝27%均-3.09%），無新採用、燈號未改、分級無變動。
+- ⑦準確度 sweet/斐波結算日期更新至12/23。
