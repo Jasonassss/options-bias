@@ -71,7 +71,7 @@ body:not([data-route=tquote]) .tqb{display:none}
   <span class="sp"></span>
   <button id="atmBtn" class="tqb">回到價平</button>
   <button id="modeBtn" class="tqb">完整欄位</button>
-  <button id="cfgBtn" aria-label="連線設定">⚙ 設定</button>
+  <button id="cfgBtn" aria-label="連線設定">設定</button>
 </div>
 </header>
 
@@ -270,7 +270,7 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}
 /* 個股熱力圖與 VIX 警示 */
 .heat{position:relative;width:100%;height:min(68vh,560px);min-height:420px;border-radius:12px;overflow:hidden;background:#1d1618;container-type:inline-size;box-shadow:inset 0 0 0 1px var(--line)}
-.heatbox{position:absolute;border:2px solid #1d1618;border-radius:7px;color:#fff;padding:5px 7px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start;justify-content:flex-start;cursor:pointer;transition:filter .15s}
+.heatbox{position:absolute;box-sizing:border-box;max-width:100%;max-height:100%;border:2px solid #1d1618;border-radius:7px;color:#fff;padding:5px 7px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start;justify-content:flex-start;cursor:pointer;transition:filter .15s}
 .heatbox:hover,.heatbox:focus-visible{filter:brightness(1.25);z-index:2}
 .heatbox b{font-size:1em;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
 .heatbox span{font-size:.95em;font-weight:800;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
@@ -361,43 +361,43 @@ body button.pri{border-radius:8px;min-height:42px}
 
 <script src="js/calc.js?v=3"></script>
 <script src="js/steady.js?v=3"></script>
-<script src="js/core.js?v=57"></script>
-<script src="js/tquote.js?v=15"></script>
-<script src="js/pages.js?v=22"></script>
-<script src="js/turn.js?v=3"></script>
+<script src="js/core.js?v=58"></script>
+<script src="js/tquote.js?v=16"></script>
+<script src="js/pages.js?v=23"></script>
+<script src="js/turn.js?v=4"></script>
 <script src="js/edge.js?v=3"></script>
-<script src="js/vol.js?v=9"></script>
+<script src="js/vol.js?v=10"></script>
 <script src="js/compare.js?v=4"></script>
-<script src="js/kchart.js?v=50"></script>
-<script src="js/decision.js?v=18"></script>
-<script src="js/stocks.js?v=12"></script>
-<script src="js/bchip.js?v=1"></script>
+<script src="js/kchart.js?v=51"></script>
+<script src="js/decision.js?v=19"></script>
+<script src="js/stocks.js?v=13"></script>
+<script src="js/bchip.js?v=2"></script>
 <script src="js/trendcont.js?v=2"></script>
-<script src="js/accuracy.js?v=72"></script>
+<script src="js/accuracy.js?v=73"></script>
 <script src="js/endyoung.js?v=7"></script>
-<script src="js/global.js?v=8"></script>
-<script src="js/multik.js?v=43"></script>
-<script src="js/cbwarn.js?v=1"></script>
-<script src="js/cb.js?v=8"></script>
-<script src="js/collapse.js?v=4"></script>
-<script src="js/guide.js?v=11"></script>
-<script src="js/combo.js?v=2"></script>
+<script src="js/global.js?v=9"></script>
+<script src="js/multik.js?v=44"></script>
+<script src="js/cbwarn.js?v=2"></script>
+<script src="js/cb.js?v=9"></script>
+<script src="js/collapse.js?v=5"></script>
+<script src="js/guide.js?v=12"></script>
+<script src="js/combo.js?v=3"></script>
 <script src="js/vegaspa.js?v=9"></script>
 <script src="js/hushifib.js?v=3"></script>
 <script src="js/authors-daily.js?v=3"></script><!-- 作者最新主張與結算 2026-12-23 --><!-- 第一波菲波擴展 2026-12-23 -->
-<script src="js/divergence.js?v=5"></script><!-- 背離提示+自選清單 2026-12-22 -->
+<script src="js/divergence.js?v=6"></script><!-- 背離提示+自選清單 2026-12-22 -->
 <script src="js/sweetzone.js?v=4"></script>
 <script src="js/buare.js?v=1"></script>
 <script src="js/rollover.js?v=3"></script>
 <script src="js/linhou.js?v=3"></script>
 <script src="js/poc.js?v=2"></script>
 <script src="js/weekly-squeeze.js?v=1"></script><!-- 週線收斂突破 2026-12-25 --><!-- 量價累計成本區POC 2026-12-24 -->
-<script src="js/erge.js?v=2"></script><script src="js/haruto.js?v=3"></script><!-- haruto11d代理 A/B/浮動轉折 2026-12-23 --><!-- 二哥不接刀警戒代理 2026-12-23 --><!-- 林浩文外資合成多單代理 2026-12-23 --><!-- 摩台轉倉提醒 618哥 2026-12-23 --><!-- 無量反彈警戒 Buare優化版 2026-12-22 --><!-- 區間撐壓互換 sweet規則版 2026-12-22 --><!-- 背離提示+自選清單 2026-12-22 -->
+<script src="js/erge.js?v=3"></script><script src="js/haruto.js?v=3"></script><!-- haruto11d代理 A/B/浮動轉折 2026-12-23 --><!-- 二哥不接刀警戒代理 2026-12-23 --><!-- 林浩文外資合成多單代理 2026-12-23 --><!-- 摩台轉倉提醒 618哥 2026-12-23 --><!-- 無量反彈警戒 Buare優化版 2026-12-22 --><!-- 區間撐壓互換 sweet規則版 2026-12-22 --><!-- 背離提示+自選清單 2026-12-22 -->
 <script src="js/oicard.js?v=5"></script>
 <script src="js/spreadcalc.js?v=2"></script><!-- 價差單試算 2026-12-23 -->
-<script src="js/oiwall.js?v=4"></script><!-- 未平倉牆靠近/突破提醒 2026-12-23 -->
+<script src="js/oiwall.js?v=5"></script><!-- 未平倉牆靠近/突破提醒 2026-12-23 -->
 <script src="js/margin8.js?v=3"></script>
-<script src="js/fragile.js?v=1"></script>
+<script src="js/fragile.js?v=2"></script>
 <script src="js/haojiao.js?v=1"></script><script src="js/cta.js?v=2"></script><!-- CTA量化分數 2026-12-24 --><!-- 皓角護盤背離觀察 2026-12-24 --><!-- 脆弱反彈觀察 2026-12-24 --><!-- 融資+八大行庫 2026-12-22 --><!-- 每日OI圖卡匯出 2026-12-22 -->
 <script>
 {

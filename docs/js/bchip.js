@@ -49,7 +49,7 @@ ${D.stats[0].episodes.slice().reverse().map(e => `<tr><td>${e.d}</td><td class="
     if (!D) { box.innerHTML = '<h2>外資多空比風險預警（觀察中）</h2><p class="muted">載入中…</p>'; return }
     const s = D.stats[0];
     box.innerHTML = `<h2>外資多空比風險預警（觀察中）</h2>
-<p>最新 ${D.updated}：外資台指期 多÷空 <b class="num">${D.cur.toFixed(3)}</b>${D.warn ? `，<b style="color:var(--org)">⚠️ 低於 ${D.th}</b>` : `，高於 ${D.th}`}。
+<p>最新 ${D.updated}：外資台指期 多÷空 <b class="num">${D.cur.toFixed(3)}</b>${D.warn ? `，<b style="color:var(--org)">⚠ 低於 ${D.th}</b>` : `，高於 ${D.th}`}。
 低於 ${D.th} 之後 5 日內跌≥3% 的機率 <b class="num">${s.sig.p3 ?? '–'}%</b>，平常日子 ${s.base.p3}%；<b>但只和同一段行情（${s.recent_from || '–'} 起）比是 ${s.base_recent.p3 ?? '–'}%，差距小</b>。</p>
 <div class="bcc"></div><p class="bct num" style="min-height:2.4em;font-size:14px" aria-live="off"></p>` + table() + `
 <ul class="cmp-why">

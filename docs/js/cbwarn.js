@@ -30,7 +30,7 @@
 <div class="kpi"><span>加權離一年高點</span><b class="num">${sg(w.hi)}</b><small>大於 -5% 才算高檔</small></div>
 <div class="kpi"><span>CB 60天變化</span><b class="num">${w.d60 > 0 ? '+' : ''}${f1(w.d60)}</b><small>高檔時 ≤ -1.5 就預警</small></div>
 <div class="kpi"><span>破百占比</span><b class="num">${f1(w.b100)}%</b><small>≥ 25% 算冷</small></div>
-<div class="kpi"><span>加權距87日線</span><b class="num">${sg(w.ma_dist)}</b><small>87日線 ${n(w.ma)}</small></div>
+<div class="kpi"><span>加權距87日線</span><b class="num">${sg(w.ma_dist)}</b><small>87日線 ${n(w.ma)}（CB預警20年序列口徑）</small></div>
 </div>`;
   }
   /* 三張小圖共用同一條時間軸：加權、破百占比、CB價格 */

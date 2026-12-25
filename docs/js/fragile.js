@@ -97,7 +97,7 @@
     let conflict = '';
     if (cur.daily_bull && score >= 3) {
       const tight = Math.max(cur.prev_low || 0, cur.ma20 || 0);
-      conflict = `<div class="fr-row fr-amber">⚠️ 偏多但脆弱：日線代理偏多`
+      conflict = `<div class="fr-row fr-amber">⚠ 偏多但脆弱：日線代理偏多`
         + `（站上 20 日均線 ${F(cur.ma20)} 且 5 日漲幅為正），但脆弱分數 `
         + `${score} 分 ≥3——信心上限壓「中低」、失效價收緊到 `
         + `${F(tight)}（前一日低點 ${F(cur.prev_low)} 與 20MA 取較高者），`

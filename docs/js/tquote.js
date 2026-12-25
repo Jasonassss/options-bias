@@ -149,15 +149,15 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     const log = (type, text) => { try { const a = JSON.parse(localStorage.getItem('txo.chipAlertLog') || '[]'); a.push({ t: new Date().toISOString(), type, text, px, cp: Math.round(v.cp) }); localStorage.setItem('txo.chipAlertLog', JSON.stringify(a.slice(-200))) } catch (e) {} };
     const fire = (key, type, text, up) => { if (st.types[type] === false) return; if (Alerts.fire('chip:' + key, text, up, { sound: st.sound })) log(type, text) };
     if (Math.abs(prev.cp) > 200 && Math.abs(v.cp) > 200 && Math.sign(prev.cp) !== Math.sign(v.cp))
-      fire('flip' + Math.sign(v.cp), 'flip', `⚠️ 籌碼翻向：C−P淨流由${prev.cp > 0 ? '偏多' : '偏空'}翻成${v.cp > 0 ? '偏多' : '偏空'}（${s(v.cp)}），代表選擇權資金方向剛剛反轉，先別追原方向`, v.cp > 0);
+      fire('flip' + Math.sign(v.cp), 'flip', `⚠ 籌碼翻向：C−P淨流由${prev.cp > 0 ? '偏多' : '偏空'}翻成${v.cp > 0 ? '偏多' : '偏空'}（${s(v.cp)}），代表選擇權資金方向剛剛反轉，先別追原方向`, v.cp > 0);
     if (Math.abs(v.cp) > 500 && Math.abs(v.cp) > Math.abs(prev.cp) * 2)
-      fire('surge' + Math.sign(v.cp), 'surge', `⚠️ 籌碼淨流異常放大：C−P淨流衝到 ${s(v.cp)}，${v.cp > 0 ? '買權買盤突然湧入，短線偏多力道增強' : '賣權買盤突然湧入，避險/看跌力道增強'}`, v.cp > 0);
+      fire('surge' + Math.sign(v.cp), 'surge', `⚠ 籌碼淨流異常放大：C−P淨流衝到 ${s(v.cp)}，${v.cp > 0 ? '買權買盤突然湧入，短線偏多力道增強' : '賣權買盤突然湧入，避險/看跌力道增強'}`, v.cp > 0);
     if (v.main && prev.mainK && (v.main.k !== prev.mainK || v.main.sd !== prev.mainSd) && Math.abs(v.main.net) > 300)
-      fire('main' + v.main.k + v.main.sd, 'main', `⚠️ 主力履約價轉移：現在資金最集中在 ${n(v.main.k)} ${v.main.sd === 'c' ? '買權（賭漲）' : '賣權（賭跌）'}，淨流 ${s(v.main.net)}，這個價位附近容易有支撐/壓力`, v.main.sd === 'c');
+      fire('main' + v.main.k + v.main.sd, 'main', `⚠ 主力履約價轉移：現在資金最集中在 ${n(v.main.k)} ${v.main.sd === 'c' ? '買權（賭漲）' : '賣權（賭跌）'}，淨流 ${s(v.main.net)}，這個價位附近容易有支撐/壓力`, v.main.sd === 'c');
     for (const r of rows) for (const sd of ['c', 'p']) {
       const o = r[sd];
       if (o.inout != null && (o.vol || 0) >= 1000 && (o.inout > 80 || o.inout < 20))
-        fire(`inout${r.k}${sd}${o.inout > 80 ? 'hi' : 'lo'}`, 'inout', `⚠️ ${n(r.k)} ${sd === 'c' ? '買權' : '賣權'}內外盤比 ${n(o.inout, 0)}（量 ${n(o.vol)}）：${o.inout > 80 ? '幾乎都在主動買，有人急著進場' : '幾乎都在主動賣，有人急著出場'}`, o.inout > 80);
+        fire(`inout${r.k}${sd}${o.inout > 80 ? 'hi' : 'lo'}`, 'inout', `⚠ ${n(r.k)} ${sd === 'c' ? '買權' : '賣權'}內外盤比 ${n(o.inout, 0)}（量 ${n(o.vol)}）：${o.inout > 80 ? '幾乎都在主動買，有人急著進場' : '幾乎都在主動賣，有人急著出場'}`, o.inout > 80);
     }
   }
   function chipCard(c) {

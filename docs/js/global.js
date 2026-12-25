@@ -136,7 +136,7 @@ const Global = (() => {
       : `${label} <b>${n(v.value, 2)}</b>（官方收盤 ${esc(v.date)}${v.stale || Date.now() - Date.parse(v.date + 'T23:59:59+08:00') > 4 * 864e5 ? '・⚠資料已逾4天、可能停更（假日除外請留意）' : ''}，${s(v.chg, 2)}／${s(v.chg_pct, 1)}%）`
         + `・近 ${n(v.n)} 個交易日第 <b>${n(v.pctile, 0)}</b> 百分位`;
     if (rd) {
-      const icon = rd.kind.startsWith('bottom') ? '🟢' : rd.kind.startsWith('top') ? '🔴' : '⚪';
+      const icon = rd.kind.startsWith('bottom') ? '<span style="color:#35d07f">●</span>' : rd.kind.startsWith('top') ? '<span style="color:#ff5252">●</span>' : '<span style="color:#cbb">●</span>';
       return `<div class="vixalert ${rd.kind === 'none' ? 'sig-none' : sigCls(rd.kind)}" role="alert">
         <b>${icon} ${esc(rd.name)}：${head}</b>
         <span>${rd.why}${v.aux?.length ? '官方日線輔助：' + esc(v.aux.join('、')) + '。' : ''}
@@ -144,7 +144,7 @@ const Global = (() => {
     }
     if (v.signal) {
       return `<div class="vixalert ${sigCls(v.signal.kind)}" role="alert">
-        <b>${v.signal.kind.startsWith('bottom') ? '🟢' : '🔴'} ${esc(v.signal.name)}：${head}</b>
+        <b>${v.signal.kind.startsWith('bottom') ? '<span style="color:#35d07f">●</span>' : '<span style="color:#ff5252">●</span>'} ${esc(v.signal.name)}：${head}</b>
         <span>${esc(v.signal.why)}${v.aux?.length ? '輔助：' + esc(v.aux.join('、')) + '。' : ''}
         <a href="#ext">看訊號定義與歷史統計 →</a></span></div>`;
     }
@@ -194,7 +194,7 @@ ${vixBanner(label, v, lv)}
       <div class="lv-name">${title}</div>
       <div class="lv-price ${cls(q.pct)}">${n(q.price, q.price < 100 ? 2 : 2)}${unit}</div>
       <div class="lv-dist ${cls(q.pct)}">${q.chg != null ? s(q.chg, 2) + '（' + pctTxt(q.pct) + '）' : pctTxt(q.pct)}</div>
-      <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : (q.source ? q.source + ' ' : '') + q.date) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
+      <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((typeof overseasHoliday === 'function' && overseasHoliday(String(q.date).slice(0, 10)) ? '休市前最後報價（快照日期標 ' + String(q.date).slice(0, 10) + '，該市場休市、非今日盤中）' : (q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : (q.source ? q.source + ' ' : '') + q.date)) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
       + `${q.oi ? `・未平倉 ${n(q.oi)} 口` : ''}${q.night_close ? `・夜盤收 ${n(q.night_close, 1)}` : ''}`
       + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}</span></div></div>`;
   };
@@ -230,7 +230,7 @@ ${tx.night && tx.night_date === tx.date ? `<p>夜盤比日盤${tx.gap > 0 ? '高
 <div class="lvgrid">
 ${quoteCard('富台指（SGX 富時台灣期貨）', live.ftse || D.ftse_tw, '新加坡交易的富時台灣指數期貨，外資避險與布局台股的主要海外工具；台股休市時它先反映外資態度。')}
 ${quoteCard('摩台指（HKEX MSCI 台灣期貨）', live.msci || D.msci_tw, '港交所的 MSCI 台灣(美元)指數期貨，結算價；夜盤收盤看隔夜外資情緒。')}
-${quoteCard('費半（費城半導體指數 SOX）', D.sox, '美國半導體股指數，台積電 ADR、輝達、博通都在裡面。費半大漲的隔天，台股半導體族群通常跟著開高；費半大跌，台積電與半導體權值股容易被拖累。跟燈號對照：燈號偏多但費半連跌，半導體權重高的台股要打折看；燈號偏空但費半強彈，隔天可能有半導體帶頭的反彈。')}
+${quoteCard('費半（費城半導體指數 SOX）', D.sox, `美國半導體股指數，台積電 ADR、輝達、博通都在裡面。最新一筆${D.sox?.pct != null ? ` ${s(D.sox.pct, 2)}%（單日漲跌，本站只有最新快照、沒有連漲連跌序列，不寫「連跌」）` : ''}：費半大漲的隔天，台股半導體族群通常跟著開高；費半大跌，台積電與半導體權值股容易被拖累。跟燈號對照時只用這個單日數字打折或加分，連續走勢要等序列累積。`)}
 </div>
 <p class="muted">富台/摩台跟台指期方向不一致時（例如夜盤台指漲、富台跌），隔天開盤容易拉扯，先看誰的成交量大。資料：${esc(D.ftse_tw?.source || 'TradingView 延遲行情')}；${esc(D.msci_tw?.source || '港交所每日報告')}；${esc(D.sox?.source || 'TradingView 延遲行情 NASDAQ:SOX')}。</p></section>
 
@@ -242,9 +242,9 @@ ${quoteCard('費半（費城半導體指數 SOX）', D.sox, '美國半導體股�
 <p class="muted">台指期、富台期、摩台期、VIX 期貨在上方各區。看盤順序建議：先看那斯達克/S&P 期貨方向，再看費半與富台/摩台，最後對照台指期夜盤價差與法人燈號；方向一致時跳空較可信，互相矛盾時開盤容易拉扯。</p></section>
 
 ${vixCard('台股 VIX（臺指選擇權波動率指數）', D.tw_vix,
-      '台股 VIX 是用台指選擇權價格算出的恐慌程度：越高代表大家越怕、權利金越貴。衝到歷史高百分位常對應股市底部區（恐慌極端後賣壓衰竭），壓到低百分位常是高檔過度樂觀。跟 options-bias 燈號對照：燈號偏多但 VIX 在頂部訊號區，要小心追高；燈號偏空但 VIX 進底部訊號區，可能是最後一段恐慌。', live.tw)}
+      `目前判讀：台股 VIX ${n(D.tw_vix?.value, 2)}（${esc(D.tw_vix?.date || '')} 官方收盤），近 ${n(D.tw_vix?.n)} 個交易日第 ${n(D.tw_vix?.pctile, 0)} 百分位（樣本只有 ${n(D.tw_vix?.n)} 天、不是近一年，百分位不穩要打折），${D.tw_vix?.signal ? '目前訊號是「' + esc(D.tw_vix.signal.name) + '」' : '目前沒有頂/底訊號'}。一般說明（不是目前狀態）：台股 VIX 是用台指選擇權價格算出的恐慌程度，越高代表大家越怕、權利金越貴；衝到高百分位常對應底部區，壓到低百分位常是高檔過度樂觀，跟燈號對照時看目前訊號那一行，不要拿一般說明當目前位置。`, live.tw)}
 ${vixCard('美國 VIX（CBOE，標明為美國指標）', D.us_vix,
-      '美國 VIX 看美股恐慌，會傳染到台股：美國 VIX 急升的隔天，台股常開低。百分位用近 5 年算（全歷史含 2008、2020 極端值會失真，卡片有附全歷史百分位）。', live.us)}
+      `目前判讀：美國 VIX ${n(D.us_vix?.value, 2)}（${esc(D.us_vix?.date || '')}），近 ${n(D.us_vix?.n)} 個交易日第 ${n(D.us_vix?.pctile, 0)} 百分位，${D.us_vix?.signal ? '目前訊號是「' + esc(D.us_vix.signal.name) + '」' : '目前沒有頂/底訊號'}。一般說明：美國 VIX 看美股恐慌，會傳染到台股，急升的隔天台股常開低；百分位用近 5 年算（全歷史含 2008、2020 極端值會失真，卡片有附全歷史百分位）。`, live.us)}
 <section class="sec"><h2>美國 VIX 期貨（CBOE VX 近月）</h2>
 <div class="lvgrid">${quoteCard('VIX 期貨近月', vx, '期貨價格代表市場預期未來一個月的恐慌程度。')}</div>
 ${vx?.signal ? `<p>目前期貨比現貨 VIX 貴 <b class="num">${n(vx.signal.premium, 2)}</b> 點（${s(vx.signal.premium_pct, 1)}%）。${esc(vx.signal.note)}</p>` : ''}

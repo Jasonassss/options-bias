@@ -31,6 +31,18 @@
     [0, 80, 250, 600, 1200, 2200, 3500].forEach(t => setTimeout(() => { if (cancel) return;
       const m = document.querySelector('main'); if (m) m.scrollTop = sv.y; else scrollTo(0, sv.y); }, t)); };
 
+  // 原地生效：通知 multik/kchart 重讀設定＋重繪目前頁，保存捲動，不整頁 reload 跳頂（2026-12-25檢測B6）
+  function refreshInPlace() {
+    const m = document.querySelector('main'), y = m ? m.scrollTop : scrollY;
+    dispatchEvent(new CustomEvent('txo-multik-cfg-reload', { detail: {} }));
+    dispatchEvent(new CustomEvent('txo-kchart-cfg-reload', { detail: {} }));
+    if (location.hash !== '#kline') location.hash = 'kline';
+    if (typeof renderAll === 'function') renderAll(true);
+    mount(); filterCards();
+    const back = () => { const m2 = document.querySelector('main');
+      if (m2) m2.scrollTop = y; else scrollTo(0, y); };
+    requestAnimationFrame(back); setTimeout(back, 150);
+  }
   function applyCombo1() {
     const prev = {};
     CFG_KEYS.forEach(k => { prev[k] = getCfg(k) });
@@ -57,19 +69,14 @@
       mk[k] = c; });
     setCfg('txo.multik.ta.v2', mk);
     save({ active: 'combo1', prev, at: new Date().toISOString() });
-    dispatchEvent(new CustomEvent('txo-multik-cfg-reload', { detail: {} })); // 詳情開關先同步，reload 被擋也不留舊狀態
-    location.hash = 'kline';
-    saveScroll();
-    location.reload();
+    refreshInPlace();
   }
   function restore() {
     const st = load();
     // 只還原有備份的 key：舊版開啟中的組合 prev 沒有詳情開關備份，不可把使用者設定刪掉
     if (st.prev) CFG_KEYS.forEach(k => { if (k in st.prev) setCfg(k, st.prev[k] ?? null) });
     save({});
-    dispatchEvent(new CustomEvent('txo-multik-cfg-reload', { detail: {} }));
-    saveScroll();
-    location.reload();
+    refreshInPlace();
   }
 
   const style = document.createElement('style');

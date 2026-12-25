@@ -29,11 +29,31 @@ const tickOf = p => p < 10 ? 0.1 : p < 50 ? 0.5 : p < 500 ? 1 : p < 1000 ? 5 : 1
 const roundT = p => { const t = tickOf(p); return +(Math.round(p / t) * t).toFixed(1) };
 let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` };
-// 台指期時段（台北時間）：早盤 08:45–13:45、夜盤 15:00–次日05:00；空檔標上一盤已收盤
+// 台灣休市日（已知假日表，全站共用；實際以期交所/證交所公告為準，2026-12-25檢測新增）
+const TW_HOLIDAYS = new Set(['2026-01-01','2026-12-25','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']);
+const twTodayISO = () => new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10); // 台北日期
+const twIsHoliday = iso => TW_HOLIDAYS.has(iso);
+const twIsTradingDay = iso => { const dow = new Date(iso + 'T00:00:00Z').getUTCDay();
+  return dow > 0 && dow < 6 && !TW_HOLIDAYS.has(iso); };
+const twNextTradingDay = fromISO => { let t = Date.parse((fromISO || twTodayISO()) + 'T00:00:00Z');
+  do { t += 864e5 } while (!twIsTradingDay(new Date(t).toISOString().slice(0, 10)));
+  return new Date(t).toISOString().slice(0, 10); };
+const twMD = iso => iso ? (+iso.slice(5, 7)) + '/' + (+iso.slice(8, 10)) : '';
+// 今天休市（假日/週末）回「休市・下一交易日 M/D」，交易日回空字串
+const twClosedNote = () => { const t = twTodayISO();
+  return twIsTradingDay(t) ? '' : `休市・下一交易日 ${twMD(twNextTradingDay(t))}`; };
+// 海外市場（SGX/HKEX/美股）聖誕/元旦休市：該日快照不可標盤中（B13）
+const overseasHoliday = iso => /-(12-25|01-01)$/.test(iso || '');
+// 台指期時段（台北時間）：早盤 08:45–13:45、夜盤 15:00–次日05:00；空檔標上一盤已收盤；休市日標休市
 const txSession = (when) => {
-  const d = when ? new Date(when) : new Date();
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
-  const mins = (+parts.find(x => x.type === 'hour').value % 24) * 60 + +parts.find(x => x.type === 'minute').value;
+  const d = new Date((when ? Date.parse(when) : Date.now()) + 8 * 36e5); // 台北時間（無日光節約）
+  const mins = d.getUTCHours() * 60 + d.getUTCMinutes(), iso = d.toISOString().slice(0, 10);
+  if (!twIsTradingDay(iso)) {
+    // 前一交易日夜盤跨到休市日凌晨05:00前仍算夜盤；之後休市，不可寫「早盤08:45開盤」
+    const prev = new Date(Date.parse(iso + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+    if (mins < 300 && twIsTradingDay(prev)) return '夜盤';
+    return '休市';
+  }
   if (mins >= 525 && mins < 825) return '早盤';
   if (mins >= 900 || mins < 300) return '夜盤';
   return mins < 525 ? '夜盤已收盤' : '早盤已收盤';
@@ -44,7 +64,8 @@ const quoteSession = c => S.src === 'eod' ? `${(c.data_date || '').slice(5).repl
 // 平日 15:30 後盤後檔還是舊日期：明講今天的還沒進來
 const eodLate = c => { if (S.src !== 'eod' || !c.data_date) return false;
   const d = new Date(Date.now() + 8 * 36e5), day = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return day > 0 && day < 6 && m >= 930 && c.data_date < d.toISOString().slice(0, 10); };
+  const iso = d.toISOString().slice(0, 10);
+  return day > 0 && day < 6 && !twIsHoliday(iso) && m >= 930 && c.data_date < iso; }; // 休市日盤後檔舊日期是正常的
 const P = {};       // 各分頁：P[路由] = { render(el), tick?(el) }
 
 /* ---------- 連線 ---------- */
@@ -499,7 +520,7 @@ const Alerts = {
       const key = `${a}/${b}${up ? 'u' : 'd'}`;
       if (firedDay.keys.includes(key)) continue;
       firedDay.keys.push(key); changed = true;
-      const text = `⚠️ 均線${up ? '金叉' : '死叉'}：${a}日均線${up ? '上穿' : '下穿'}${b}日均線（${period}），現價 ${n(px)}。白話：${up ? upTxt : dnTxt}；盤中暫算，收盤守住才算確認，不要只靠它${up ? '追價' : '做空'}（交叉回測見⑦準確度）`;
+      const text = `⚠ 均線${up ? '金叉' : '死叉'}：${a}日均線${up ? '上穿' : '下穿'}${b}日均線（${period}），現價 ${n(px)}。白話：${up ? upTxt : dnTxt}；盤中暫算，收盤守住才算確認，不要只靠它${up ? '追價' : '做空'}（交叉回測見⑦準確度）`;
       this.beep(up); this.banner(text, up); toast(text);
       log.push({ date: today, time: new Date().toISOString(), pair: `${a}/${b}`, dir: up ? 'golden' : 'death', px, diff: Math.round(diff) });
     }
@@ -520,7 +541,7 @@ const Alerts = {
       if (!up && !down) continue;
       if (this.fired[key] && Date.now() - this.fired[key] < 30 * 60 * 1000) continue;
       this.fired[key] = Date.now();
-      const text = `⚠️ 台指期 ${up ? '突破' : '跌破'} ${lv.label} ${n(lv.p)}，現價 ${n(px)}`;
+      const text = `⚠ 台指期 ${up ? '突破' : '跌破'} ${lv.label} ${n(lv.p)}，現價 ${n(px)}`;
       this.beep(up); this.banner(text, up); toast(text);
     }
   },
@@ -673,10 +694,10 @@ function renderBar() {
     + (c.backend_status?.detail ? `・群益${c.backend_status.fubon_options ? '（期貨／指數／個股）' : ''}：${c.backend_status.detail}` : '')
     + (c.backend_status?.fubon_options ? `・選擇權：${c.backend_status.fubon_options.provider || '富邦'} ${c.backend_status.fubon_options.state === 'subscribed' ? '已訂閱 ' + (c.backend_status.fubon_options.subscribed ?? '') + ' 檔' : (c.backend_status.fubon_options.detail || c.backend_status.fubon_options.state || '')}` : '')
     + (c.quote_age_sec > 300 ? `・報價已 ${Math.round(c.quote_age_sec / 60)} 分鐘未更新` : '')
-    + (S.pipe.length ? `・⚠️管線：${S.pipe.join('；')}` : '')
+    + (S.pipe.length ? `・⚠管線：${S.pipe.join('；')}` : '')
     + (eodLate(c) ? '・今天的盤後資料還沒更新（休市日除外）' : '')
     + (c.oi_date && c.oi_date !== c.data_date ? `・未平倉 ${c.oi_date} 盤後` : '')
-    + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠️資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
+    + (c.data_date && (Date.now() - new Date(c.data_date + 'T23:59:59')) > 4 * 864e5 ? `・⚠資料日期 ${c.data_date} 已逾4天，管線可能停更` : '');
   // 頂欄高度只增不減（2026-12-24 使用者：頁面自己上下跳）：更新文字長短變化讓頂欄在 1～3 行間換行，
   // 下方內容跟著被推上推下。記住最高高度撐住，視窗寬度變了才重算。
   const bar = b.closest('.bar');
