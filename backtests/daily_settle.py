@@ -273,3 +273,12 @@ if __name__ == "__main__":
         weekly_squeeze.live()
     except Exception as ex:  # noqa: BLE001
         print(f"週線收斂突破結算失敗（不影響 verify_log）：{ex}")
+
+    # 月線量價背離中空觀察每日結算（2026-12-25 加入，觀察層不進燈號）：
+    # 更新加權月線量價讀數、登錄背離/確認事件、結算後3/6/12月與32k目標，
+    # 寫 docs/data/monthly_vol.json。抓取失敗保留舊檔。
+    try:
+        import monthly_vol_divergence
+        monthly_vol_divergence.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"月線量價背離結算失敗（不影響 verify_log）：{ex}")
