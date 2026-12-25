@@ -3464,11 +3464,11 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
       const at = channelAt(ind.bars, ch, gi); return [at.upper, at.lower];
     }) : [];
     let lo = Math.min(...k.map(b => b.l)), hi = Math.max(...k.map(b => b.h));
-    // 均線只在差不多範圍內才撐開座標，避免 240 均線離太遠把 K 棒壓扁
-    const adamVals = [...(adamA ? adamA.proj.map(x => x.p) : []), ...(ellA ? [ellA.mid.p, ellA.targets[0].p] : [])];
-    const span = hi - lo; for (const v of [...inView, ...lines, ...chanVals, ...adamVals]) { if (v > lo - span * .4 && v < hi + span * .4) { lo = Math.min(lo, v); hi = Math.max(hi, v) } }
-    for (const [v, , t] of patLines) if (t !== '測量目標') { lo = Math.min(lo, v); hi = Math.max(hi, v) }
-    const pad = (hi - lo) * .05; lo -= pad; hi += pad;
+    // 軸只由可視K棒＋5%邊距決定（B1二次修復 2026-12-25，與 multik 詳情主圖同口徑）：
+    // 均線/通道/亞當/艾略特/型態頸線頭部等指標一律不撐軸，圖外靠 clipPath 裁切、
+    // 型態水平線改軸邊箭頭標「圖外」。舊版 40% 內指標可撐軸＋頸線/頭部無上限撐軸，
+    // span 大時遠目標仍會把軸拉開、K棒擠成一團。
+    const pad = ((hi - lo) || Math.max(Math.abs(hi) * .01, 1)) * .05; lo -= pad; hi += pad;
     const y = Chart.scale(lo, hi, H - 4, padT), bw = (W - padR) / (k.length + FUT), x = i => i * bw + bw / 2;
     const vmax = Math.max(...k.map(b => b.v), 1), vy = v => H + VH - v / vmax * (VH - 6);
     let g = `<svg width="${W}" height="${H + VH + 18}" role="img" aria-label="台指期 K 線圖"><defs><clipPath id="kclip"><rect x="0" y="0" width="${W - padR}" height="${H}"/></clipPath></defs>`;
@@ -3567,7 +3567,7 @@ ${COL_ITEMS.map(([k, t]) => `<label style="display:flex;align-items:center;gap:8
     }
     for (const [v, col, t] of patLines) {
       if (v >= lo && v <= hi) g += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${col}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="4" y="${y(v) - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)}</text>`;
-      else if (t === '測量目標') g += `<text x="4" y="${v > hi ? padT + 11 : H - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)} ${v > hi ? '↑（圖外）' : '↓（圖外）'}</text>`;
+      else g += `<text x="4" y="${v > hi ? padT + 11 : H - 4}" class="ax" fill="${col}" style="paint-order:stroke;stroke:#151012;stroke-width:3px;font-weight:700">${t} ${n(v)} ${v > hi ? '↑（圖外）' : '↓（圖外）'}</text>`;
     }
     // W底／M頭兩底（兩高）與頸線點標記
     if (showPat && pat.levels && lv.auto?.pattern?.pts) {

@@ -876,6 +876,21 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     });
   }
 
+  // 主圖價格軸（B1 二次修復 2026-12-25）：只由「可視 K 棒」高低＋4% 邊距決定，
+  // 任何指標線/水平線/斐波延伸目標/色帶都不撐軸（圖外水平線只在軸邊標箭頭、
+  // 圖外色帶裁到軸邊、圖外線段不畫）。上一版「指標最多撐 12%」在 240 根可視
+  // span 很大（台指期 28,705–50,194）時 12%＝2,579 點，斐波 1.618 遠目標
+  // 26,150 剛好落在 capLo 26,126 之內被納入，軸底被拉到 26,150、大片空白，
+  // 拉回 240 根也還原不了——所以改成指標完全不參與軸計算。
+  const axisRange = bars => {
+    let hi = -Infinity, lo = Infinity;
+    for (const b of bars) { if (isFinite(b.h)) hi = Math.max(hi, b.h); if (isFinite(b.l)) lo = Math.min(lo, b.l); }
+    if (!isFinite(hi) || !isFinite(lo)) return { hi: 1, lo: 0 };
+    const pad = (hi - lo) * .04 || Math.max(Math.abs(hi) * .01, 1);
+    return { hi: hi + pad, lo: lo - pad };
+  };
+  if (typeof window !== 'undefined') window.__txoMultikAxis = { axisRange };
+
   function chart(key, barsIn, detail = false) {
     const c = cfg(key);
     if (!detail) { // 列表小圖：只畫基本均線/布林/KD/MACD，不擠
@@ -890,14 +905,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     c.off = Math.max(0, Math.min(c.off || 0, N - showN));
     const endI = N - c.off, off = endI - showN, k = all.slice(off, endI), fut = c.off ? 0 : A.fut;
     const W = 720, H = 300, padR = 86, padT = 8, padB = 20, dec = decOf(key), slots = showN + fut;
-    let hi = Math.max(...k.map(b => b.h)), lo = Math.min(...k.map(b => b.l));
-    // 價格軸以可視K棒為準，指標線/水平線/色帶最多各撐開12%（2026-12-25檢測B1：
-    // 斐波1.618遠目標25,443曾把Y軸撐開、K棒擠左上角，縮放拉回也不恢復）
-    const span0 = (hi - lo) || 1, capHi = hi + span0 * .12, capLo = lo - span0 * .12, cand = [];
-    A.lines.forEach(l => cand.push(...l.arr.slice(off, off + slots)));
-    A.hlines.forEach(h => cand.push(h.p));
-    A.zones.forEach(z => { if (z.hi > lo && z.lo < hi) cand.push(Math.max(z.lo, capLo), Math.min(z.hi, capHi)); });
-    for (const v of cand) if (v != null && isFinite(v) && v >= capLo && v <= capHi) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+    // 軸只看可視K棒（axisRange），指標/斐波遠目標/色帶不撐軸（B1二次修復，見 axisRange 註解）
+    const { hi, lo } = axisRange(k);
     const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
     const bw = Math.max(1, (W - padR) / slots * .65);
     let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
@@ -919,8 +928,12 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${Math.min(X(i) + 2, W - padR - 60)}" y="${padT + 12 + vLabelRow * 13}" font-size="11" fill="${v.col}">${v.label}</text>`; } });
     k.forEach((b, i) => { const col = b.c >= b.o ? '#ff4d4f' : '#35d07f';
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(b.h)}" y2="${Y(b.l)}" stroke="${col}"/><rect x="${X(i) - bw / 2}" y="${Y(Math.max(b.o, b.c))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b.o) - Y(b.c)))}" fill="${col}"><title>${b.d} 開${fmt(b.o, dec)} 高${fmt(b.h, dec)} 低${fmt(b.l, dec)} 收${fmt(b.c, dec)}</title></rect>`; });
-    const line = (arr, col, dash = '') => { const pts = arr.map((v, i) => v == null || !isFinite(v) ? null : `${X(i).toFixed(1)},${Y(Math.max(lo, Math.min(hi, v))).toFixed(1)}`).filter(Boolean);
-      return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" ${dash}/>` : ''; };
+    // 指標線超出軸範圍的線段直接斷開不畫，不可夾到軸邊畫成假水平線（B1二次修復）
+    const line = (arr, col, dash = '') => { let out = '', run = [];
+      const flush = () => { if (run.length > 1) out += `<polyline points="${run.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" ${dash}/>`; run = []; };
+      arr.forEach((v, i) => { if (v == null || !isFinite(v) || v < lo || v > hi) flush();
+        else run.push(`${X(i).toFixed(1)},${Y(v).toFixed(1)}`); });
+      flush(); return out; };
     A.lines.forEach(l => { g += line(l.arr.slice(off, off + slots), l.col, l.dash || ''); });
     A.hlines.forEach(h => { if (h.p < lo || h.p > hi) {
         // 圖外目標只在軸邊標箭頭+文字，不撐開座標（遠目標看得到、圖不崩）
