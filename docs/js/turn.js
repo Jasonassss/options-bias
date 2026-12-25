@@ -39,7 +39,7 @@ const Turn = (() => {
     return `<div class="sig"><div><b>${esc(a.title)}</b><span class="bd ${kc}">${kname}</span></div>
 <p>${esc(a.plain)}</p>
 ${a.detail ? `<p class="muted">${esc(a.date)}：${esc(a.detail)}${a.strong ? '（Call 同時增加，訊號較強）' : ''}</p>` : `<p class="muted">${esc(a.date)}</p>`}
-${a.regime_note ? `<p class="warn">⚠️ ${esc(a.regime_note)}</p>` : ''}
+${a.regime_note ? `<p class="warn">⚠ ${esc(a.regime_note)}</p>` : ''}
 <p class="muted">看多久：${esc(a.horizon)}・${esc(GRADE[a.grade] || '')}</p></div>`;
   };
 
@@ -55,11 +55,11 @@ ${a.regime_note ? `<p class="warn">⚠️ ${esc(a.regime_note)}</p>` : ''}
 ${reg ? `<p><span class="bd">${esc(reg.title)}</span> ${esc(reg.detail || '')}：${esc(reg.plain)}</p>` : ''}
 ${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="muted">這個週期今天沒有出現回測有效的訊號。</p>'}`;
   }
-  function ovCard() {
+  function ovCard(hideTitle) {
     if (!D) { load(); return '' }
     if (D.error) return '';
     const cyc = a => a.cycle || (D.strategies[a.id]?.cycle) || 'short';
-    return `<section class="sec turn"><h2>轉折警示</h2>
+    return `<section class="sec turn">${hideTitle ? '' : '<h2>轉折警示</h2>'}
 ${CYC.map(([c]) => block(D.alerts.filter(a => cyc(a) === c), c)).join('')}
 <p class="muted">${esc(D.data_date || '')} 盤後計算。<a href="#turn">看全部策略、歷史紀錄、開啟通知 →</a></p></section>`;
   }
@@ -84,7 +84,7 @@ ${CYC.map(([c]) => block(D.alerts.filter(a => cyc(a) === c), c)).join('')}
       : Notification.permission === 'granted' ? '已開啟：之後打開這個網頁時，有新的警示會跳系統通知。'
       : Notification.permission === 'denied' ? '通知被封鎖了，要到瀏覽器設定裡把這個網站的通知打開。' : '';
     el.innerHTML = `<section class="hero"><h1>轉折警示</h1><p>只放回測過、至少「有條件有用」的策略。每天盤後自動計算；不是買賣建議。</p></section>
-${ovCard().replace('<a href="#turn">看全部策略、歷史紀錄、開啟通知 →</a>', '')}
+${ovCard(true).replace('<a href="#turn">看全部策略、歷史紀錄、開啟通知 →</a>', '')}
 <section class="sec"><h2>通知</h2><p>${perm || '開啟後，打開這個網頁時如果有新的低點訊號或風險警示，會跳出系統通知。'}</p>
 ${'Notification' in window && Notification.permission === 'default' ? '<button class="pill" id="turnNotify">開啟通知</button>' : ''}
 <p class="muted">網頁本身沒辦法在你沒打開時主動推播；要手機背景推播，需要另外接推播服務。</p></section>

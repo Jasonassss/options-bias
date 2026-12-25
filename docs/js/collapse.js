@@ -8,7 +8,7 @@
 
   const style = document.createElement('style');
   style.textContent = `
-.sec>h2,.hero>h1,.lvbox>h2{display:flex;align-items:flex-start;gap:10px;justify-content:flex-start} /* space-between會把標題文字節點撐開字距（④標題） */
+.sec>h2,.hero>h1,.lvbox>h2{display:flex;align-items:flex-start;gap:10px;justify-content:flex-start;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere} /* 標題長時換行，隱藏按鈕不壓字（2026-12-25檢測B9）；space-between會把標題文字節點撐開字距（④標題） */
 .sec>h2 .collapse-btn,.hero>h1 .collapse-btn,.lvbox>h2 .collapse-btn{margin-left:auto}
 .collapse-btn{flex:none;min-height:40px;min-width:76px;padding:6px 12px;border-radius:999px;border:1px solid #8a6d1f;background:#3a3216;color:var(--yel);font-size:14px;font-weight:700;line-height:1.2}
 .collapse-btn:active{filter:brightness(1.3)}

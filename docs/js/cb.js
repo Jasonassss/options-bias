@@ -49,7 +49,7 @@
       try { const log = ld('txo.vixdivlog', []); const rec = { d: cur.d, div: isDiv, vix: cur.vix, c: cur.c };
         if (!log.length || log[log.length - 1].d !== cur.d) { log.push(rec); save('txo.vixdivlog', JSON.stringify(log.slice(-400))); } } catch (e) {}
       vixHtml = `<h3>鄭詩翰 VIX 背離（自動偵測）</h3>
-<p style="font-size:17px"><b>${isDiv ? '🔴 背離觸發中' : '目前無背離'}</b>（${cur.d}：加權 ${n(cur.c)}、台VIX ${cur.vix.toFixed(2)}，前20日VIX高 ${Math.max(...prior20.map(x => x.vix)).toFixed(2)}）。白話：指數破底但恐慌沒創新高＝聰明錢可能進場，只當分批低接觀察、不是見底保證。</p>
+<p style="font-size:17px"><b>${isDiv ? '● 背離觸發中' : '目前無背離'}</b>（${cur.d}：加權 ${n(cur.c)}、台VIX ${cur.vix.toFixed(2)}，前20日VIX高 ${Math.max(...prior20.map(x => x.vix)).toFixed(2)}）。白話：指數破底但恐慌沒創新高＝聰明錢可能進場，只當分批低接觀察、不是見底保證。</p>
 <ul class="cmp-why">
 <li><b>定義（寫死）：</b>收盤版＝加權收盤創20日新低且台VIX未創20日新高；盤中版＝加權盤中低創20日新低且VIX較前日下降（作者12/16案例：盤中破底34,847、VIX降至39.11，收盤未破底故收盤版不觸發）。</li>
 <li><b>最近盤中版事件：</b>${last ? `${last.d}（加權收 ${n(last.c)}、VIX ${last.vix.toFixed(2)}），至今 ${since}%` : '無'}；事件清單：${evIntra.map(i => aligned[i].d).join('、') || '無'}。</li>
@@ -69,7 +69,7 @@
 <div class="kpi"><span>PR75（75%在這之下）</span><b class="num" style="font-size:30px">${cb.p75?.toFixed(1) ?? '–'}</b><small>作者判底核心之一</small></div>
 <div class="kpi"><span>PR90（90%在這之下）</span><b class="num" style="font-size:30px">${cb.p90?.toFixed(1) ?? '–'}</b><small>高價尾巴有多長</small></div>
 <div class="kpi"><span>低於110占比</span><b class="num" style="font-size:30px">${cb.below110_pct ?? '–'}%</b><small>作者判底核心之一</small></div>
-${cb.traded != null ? `<div class="kpi"><span>今天有成交</span><b class="num" style="font-size:30px">${cb.traded}/${cb.n}</b><small>共${n(cb.vol)}張，其餘用參考價</small></div>` : `<div class="kpi"><span>舊價格檔數</span><b class="num" style="font-size:30px">${cb.stale30 ?? '–'}</b><small>超過30天沒成交用舊收盤</small></div>`}
+${cb.traded != null ? `<div class="kpi"><span>${cb.d ? cb.d.slice(5).replace('-', '/') + ' 有成交' : '有成交'}</span><b class="num" style="font-size:30px">${cb.traded}/${cb.n}</b><small>共${n(cb.vol)}張，其餘用參考價</small></div>` : `<div class="kpi"><span>舊價格檔數</span><b class="num" style="font-size:30px">${cb.stale30 ?? '–'}</b><small>超過30天沒成交用舊收盤</small></div>`}
 </div>
 <div class="scroll"><table class="mini"><thead><tr><th>CB價格區間</th><th>檔數</th><th>占比</th><th></th></tr></thead><tbody>
 ${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td class="num">${b.pct}%</td><td>${bar(b.pct)}</td></tr>`).join('')}
@@ -94,7 +94,7 @@ ${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td c
         const cur = rs.state === key;
         return `<tr${cur ? ' style="outline:2px solid #c65d8f"' : ''}><td><b>${lab}${cur ? ' ←目前' : ''}</b></td><td class="num">${b.days ?? '–'}天</td><td class="num">${b.d20 ? b.d20.win + '%／' + (b.d20.avg > 0 ? '+' : '') + b.d20.avg + '%' : '–'}</td><td class="num">${b.d60 ? b.d60.win + '%／' + (b.d60.avg > 0 ? '+' : '') + b.d60.avg + '%' : '–'}</td></tr>`; };
       rsHtml = `<h3>櫃買相對強弱四格（鄭詩翰87MA）</h3>
-<p style="font-size:17px"><b>目前：${names[rs.state] || rs.state}</b>，已持續第${rs.streak}個交易日（自${rs.since}）。櫃買代理006201收${rs.otc_close}、距87MA ${rs.otc_dist_pct}%；加權${n(rs.tw_close)}、距87MA ${rs.tw_dist_pct}%（${rs.d}${rs.stale ? '，⚠本次抓取失敗沿用上次' : ''}）。</p>
+<p style="font-size:17px"><b>目前：${names[rs.state] || rs.state}</b>，已持續第${rs.streak}個交易日（自${rs.since}）。櫃買代理006201收${rs.otc_close}、距87MA ${rs.otc_dist_pct}%；加權${n(rs.tw_close)}、距87MA ${rs.tw_dist_pct}%（${rs.d}${rs.stale ? '，⚠本次抓取失敗沿用上次' : ''}）。87MA口徑：本卡用加權日K 87日均線，上方CB預警卡用其20年序列87日線，起算資料不同、數字差約0.2個百分點屬口徑差，方向判讀相同、不要當兩個訊號。</p>
 <p><b>RS60 ${rs.rs60}%</b>（近60日櫃買代理${rs.otc60_pct}% vs 加權${rs.tw60_pct}%的相對差距；負數=中小型股跑輸大型股）。白話：櫃買是中小型股溫度計，它先弱、加權靠權值股硬撐，就是「背離」；兩個都弱代表不是單一族群問題。</p>
 <div class="scroll"><table class="mini"><thead><tr><th>狀態（2016起回測）</th><th>天數</th><th>後20日勝率／均</th><th>後60日勝率／均</th></tr></thead><tbody>
 ${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${cell('otc_up_tw_down', '櫃強權弱')}${cell('both_down', '雙弱')}
@@ -150,7 +150,7 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
     el.innerHTML = `<section class="sec"><h2>⑨ CB可轉債專頁（鄭詩翰CB策略）</h2>
 <div id="cbWarn"></div>
-<h3>今天的CB溫度與作者ABC劇本</h3>
+<h3>${cb?.d ? cb.d.slice(5).replace('-', '/') + ' 的' : ''}CB溫度與作者ABC劇本${typeof twClosedNote === 'function' && twClosedNote() ? '（今天' + twClosedNote() + '，顯示上一交易日盤後）' : ''}</h3>
 <div class="kpis">
 <div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
 <div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(1) ?? '–'}</b><small>一半CB在這之下</small></div>

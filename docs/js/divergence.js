@@ -163,7 +163,7 @@
       for (const r of res) {
         const ev = r.top.last;
         if (!ev || ev.confirmDate !== recDate || alerted.includes(r.id)) continue;
-        const text = `⚠️ 頂背離警示（${r.label}△普通）：${ev.date}價格創${r.W}日新高、指標沒跟上，今日收盤轉弱確認（現價 ${F(ctx.price)}${ctx.provisional ? '，盤中暫算、收盤才定版' : ''}）。白話：漲勢力竭警示，先不追高/考慮減碼；回測頂背離後20日平均仍漲（${r.stat}），不是做空訊號。`;
+        const text = `⚠ 頂背離警示（${r.label}△普通）：${ev.date}價格創${r.W}日新高、指標沒跟上，今日收盤轉弱確認（現價 ${F(ctx.price)}${ctx.provisional ? '，盤中暫算、收盤才定版' : ''}）。白話：漲勢力竭警示，先不追高/考慮減碼；回測頂背離後20日平均仍漲（${r.stat}），不是做空訊號。`;
         let fired = false;
         try { fired = typeof Alerts !== 'undefined' && Alerts.fire('div-' + r.id + '-' + ev.date, text, false, { sound: cfg.sound }); } catch (e) {}
         if (fired) alerted.push(r.id);
@@ -190,13 +190,13 @@
     const closes = ctx.bars.map(b => b.c);
     const hi20 = Math.max(...closes.slice(-21, -1)), lo20 = Math.min(...closes.slice(-21, -1));
     const nowTxt = anyTop.length
-      ? `<b style="color:#ff8a80">⚠️ 目前有頂背離成立：${anyTop.map(r => r.label).join('、')}</b>（確認日 ${anyTop.map(r => r.top.last.confirmDate).join('、')}，20日觀察期內）。先不追高、考慮減碼；不要做空——回測頂背離後20日平均仍漲、只是漲得比平常少。`
+      ? `<b style="color:#ff8a80">⚠ 目前有頂背離成立：${anyTop.map(r => r.label).join('、')}</b>（確認日 ${anyTop.map(r => r.top.last.confirmDate).join('、')}，20日觀察期內）。先不追高、考慮減碼；不要做空——回測頂背離後20日平均仍漲、只是漲得比平常少。`
       : anyPend.length
         ? `<b style="color:#ffd740">頂背離形成中、待確認：${anyPend.map(r => r.label).join('、')}</b>（價格創高但指標沒跟上，3日內收盤轉弱才算成立；沒轉弱就取消，先不追高）。`
         : `<b>目前無頂背離</b>（現價 ${F(ctx.price)} 距20日高收盤 ${F(hi20)} 為 ${pct((ctx.price / hi20 - 1) * 100)}，還沒創高就沒有頂背離可言）。`;
     const cell = r => {
       const t = r.top, b = r.bottom;
-      const tTxt = t.state === 'confirmed' ? `⚠️ 頂背離成立（${t.last.date}創${r.W}日高、${t.last.confirmDate}收盤轉弱確認，指標落後前高 ${F1(t.last.lagPct)}%全距）`
+      const tTxt = t.state === 'confirmed' ? `⚠ 頂背離成立（${t.last.date}創${r.W}日高、${t.last.confirmDate}收盤轉弱確認，指標落後前高 ${F1(t.last.lagPct)}%全距）`
         : t.state === 'pending' ? `形成中待確認（${t.last.date}創${r.W}日高、指標落後 ${F1(t.last.lagPct)}%全距，3日內收盤轉弱才成立）`
         : `無頂背離（距${r.W}日高收盤 ${pct(t.distPct)}，指標現值 ${F1(t.curVal)}、落後前高 ${F1(t.lagNow)}%全距）`;
       const bTxt = b.state === 'confirmed' ? `底背離出現（${b.last.date}創${r.W}日低、${b.last.confirmDate}確認）——✗回測不行、不當抄底`

@@ -70,7 +70,7 @@
         : r.near
           ? '一邊已極端、另一邊還沒跟上，接近黃燈但未同時極端：先提高警戒、不追空也不急接，兩邊都衝上百分位 80 才亮黃燈。'
           : `兩邊未同時極端，黃燈未觸發。目前散戶百分位 ${L.retail_pct}、賣方壓百分位 ${L.seller_pct}，要兩邊都 ≥80 才算不接刀警戒；解除條件是散戶退潮（百分位 <60）＋站回關鍵價${r.ma20 ? ` ${F(r.ma20)}` : ''}。`;
-    setHtml(judgeEl, `<b>對行情判斷【${r.yellow ? '🟡 黃燈・不接刀' : r.released ? '警戒解除・觀察反彈' : r.near ? '接近黃燈' : '未觸發'}】</b>（1～5 日）：${judge}本卡觀察層，不進法人燈號。`);
+    setHtml(judgeEl, `<b>對行情判斷【${r.yellow ? '● 黃燈・不接刀' : r.released ? '警戒解除・觀察反彈' : r.near ? '接近黃燈' : '未觸發'}】</b>（1～5 日）：${judge}本卡觀察層，不進法人燈號。`);
   }
   function mount(force) {
     const route = document.body.dataset.route || location.hash.slice(1);

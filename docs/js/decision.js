@@ -93,7 +93,7 @@
     const diff = ind.ma50 - ind.ma200;
     const comps = [
       { name: '法人選擇權偏向', w: 30, score: pf == null ? 50 : (pf * 2 + (pd ?? 50)) / 3,
-        why: pf == null ? '沒有法人資料，用中性 50 分' : `外資百分位 ${pf.toFixed(1)}、自營商 ${pd?.toFixed(1)}（近 ${bias.dates.length} 天，2:1 加權）；百分位越高代表押多越擁擠` },
+        why: pf == null ? '沒有法人資料，用中性 50 分' : `外資百分位 ${pf.toFixed(1)}、自營商 ${pd == null ? '–' : pd.toFixed(1)}（近 ${bias.dates.length} 天，2:1 加權）；百分位越高代表押多越擁擠` },
       { name: '50/200 日線趨勢', w: 20, score: clamp(50 + diff / L.c * 100 * 20),
         why: `50 日線 ${n(ind.ma50)}、200 日線 ${n(ind.ma200)}，差 ${s(diff)} 點（差 1% 約 ±20 分）` },
       { name: '一目均衡雲帶', w: 15, score: L.c > ind.cloudTop ? 90 : L.c < ind.cloudBot ? 10 : 50,
@@ -158,7 +158,7 @@
 <tbody>${bt.buckets.map(b => `<tr${b === cur ? ' style="background:#3a2f14;font-weight:700"' : ''}>
 <td class="tl">${b === cur ? '▶ ' : ''}${b.name}</td><td>${b.n}${b.n < 20 ? '（樣本少）' : ''}</td>
 <td>${cell(b.f1)}</td><td>${cell(b.f5)}</td><td>${cell(b.f20)}</td></tr>`).join('')}</tbody></table></div>
-<p class="muted">⚠️ 極端區（偏冷/偏熱）樣本數見上表天數欄，樣本少時平均與勝率都不穩定；狀態型樣本彼此重疊、不是獨立事件。
+<p class="muted">⚠ 極端區（偏冷/偏熱）樣本數見上表天數欄，樣本少時平均與勝率都不穩定；狀態型樣本彼此重疊、不是獨立事件。
 溫度是狀態彙整、不是預測分數，分桶結果只供對照，不改燈號、不是買賣建議。</p></section>`;
   }
   function consolCard(bars, px) {
@@ -210,7 +210,7 @@
 <label>C 已用（元）<input id="capUsedC" type="number" inputmode="numeric" min="0" step="1000" value="${cap.usedC}"></label>
 </div>
 <div class="seg"><button type="submit" class="pri">儲存銀彈分級</button><span class="muted">預設依現價動態產生（A現價+1.4%／B-4.4%／C-10.1%），改過就固定用你的數字；存在這台裝置。</span></div></form>
-<p class="muted">⚠️ <b>槓桿與質押風險：</b>分級加碼不是保證攤平成功；用融資/質押/期貨槓桿時，跌破 C 級防線可能被追繳或斷頭，損失會超過投入比例。
+<p class="muted">⚠ <b>槓桿與質押風險：</b>分級加碼不是保證攤平成功；用融資/質押/期貨槓桿時，跌破 C 級防線可能被追繳或斷頭，損失會超過投入比例。
 先確認總資金是輸得起的錢、每一級都有停損或失效條件，不要把生活費與借款押進來。這是資金規劃工具，不是買賣建議。</p></section>`;
   }
 
@@ -326,7 +326,7 @@ DIF 在 DEA <b>${mm.dif >= mm.dea ? '上方' : '下方'}</b>、零軸<b>${mm.dif
 <div class="sig" style="border-top:4px solid #35d07f"><div><b>2008 類比情境（前高 -60%）</b></div>
 <p><b class="num" style="font-size:20px">${n(hiBar.h * 0.4)}</b>（距現價 ${s(hiBar.h * 0.4 / last.c * 100 - 100, 1)}%）</p></div>
 </div>
-<p class="muted">⚠️ 情境價只是把 2008（約 -60%）、2022（約 -43%）的歷史跌幅套到本次前高，<b>是類比、不是預測</b>；
+<p class="muted">⚠ 情境價只是把 2008（約 -60%）、2022（約 -43%）的歷史跌幅套到本次前高，<b>是類比、不是預測</b>；
 本站日 K 只從 ${bars[0].t} 起，沒有 2008 年資料可驗證當時乖離，百分位也只涵蓋這段期間。
 乖離負值代表價格在長線均線下方，歷史上可以長時間維持，不要單靠乖離摸底。</p></section>`;
   }
@@ -452,7 +452,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     const hm = (d.last_at||'').slice(11,16) || new Date().toTimeString().slice(0,5);
     // 翻象限提醒＋記錄（量太少不判，避免開盤噪音）
     if (bcspPrev?.day === day && bcspPrev.key !== q.key && (d.classified_contracts||0) >= 200) {
-      const text = `🧭 OP四象限翻轉：${BCSP[bcspPrev.key][0]} → ${label}（強度 ${q.strength}）`;
+      const text = `◆ OP四象限翻轉：${BCSP[bcspPrev.key][0]} → ${label}（強度 ${q.strength}）`;
       bcspLog({ key:`bcsp-${day}-${hm}-${q.key}`, date:day, time:hm, type:'flip',
                 from:bcspPrev.key, to:q.key, strength:q.strength, px,
                 sc_walls:walls.SC, sp_walls:walls.SP, text });
@@ -465,10 +465,10 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
       const broken = dist != null && ((kind==='SC' && dist < 0) || (kind==='SP' && dist > 0));
       if (near && on && !d.demo && (d.classified_contracts||0) >= 200)
         Alerts.fire(`bcsp-wall-${day}-${kind}${w.strike}-${hm.slice(0,2)}`,
-          `🧱 現價 ${n(px)} 接近 ${n(w.strike)}${kind} ${kind==='SC'?'壓力':'支撐'}牆（賣方 ${n(w.contracts)} 口），小心被擋`, kind==='SP');
+          `■ 現價 ${n(px)} 接近 ${n(w.strike)}${kind} ${kind==='SC'?'壓力':'支撐'}牆（賣方 ${n(w.contracts)} 口），小心被擋`, kind==='SP');
       return `<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:4px 8px;border-radius:8px;${near?'background:rgba(255,176,32,.18);outline:1px solid #ffb020':''}">
-<span>${i===0?'👑':''} <b style="color:${color};font-size:19px">${n(w.strike)}${kind}</b> 賣方累積 <b class="num">${n(w.contracts)} 口</b>／${wan(w.premium)}元</span>
-<span>${dist==null?'':broken?'<b style="color:#ffb020">⚠️ 已穿牆，賣方可能回補</b>':near?`<b style="color:#ffb020">⚠️ 接近牆（距 ${n(Math.abs(dist))} 點）</b>`:`距現價 ${n(Math.abs(dist))} 點（${(Math.abs(dist)/px*100).toFixed(2)}%）`}</span></div>`;
+<span>${i===0?'★':''} <b style="color:${color};font-size:19px">${n(w.strike)}${kind}</b> 賣方累積 <b class="num">${n(w.contracts)} 口</b>／${wan(w.premium)}元</span>
+<span>${dist==null?'':broken?'<b style="color:#ffb020">⚠ 已穿牆，賣方可能回補</b>':near?`<b style="color:#ffb020">⚠ 接近牆（距 ${n(Math.abs(dist))} 點）</b>`:`距現價 ${n(Math.abs(dist))} 點（${(Math.abs(dist)/px*100).toFixed(2)}%）`}</span></div>`;
     }).join('') : '<p class="muted">尚無賣方累積量。</p>';
     const hist = (d.bcsp_history||[]).slice().reverse();
     const histHtml = hist.length ? `<p class="muted">每日紀錄（隔日驗證牆有沒有擋住）：${hist.map(r=>
@@ -482,8 +482,8 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
 <div style="display:flex;gap:8px;flex-wrap:wrap">${['bull','bear','buyer','seller'].map(quadCell).join('')}</div>
 ${legend}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:8px">
-<div><b style="color:#ff4d4f">🧱 SC 壓力牆（賣Call最多前3）</b>${wallHtml(walls.SC,'SC','#ff4d4f')}</div>
-<div><b style="color:#35d07f">🧱 SP 支撐牆（賣Put最多前3）</b>${wallHtml(walls.SP,'SP','#35d07f')}</div></div>
+<div><b style="color:#ff4d4f">■ SC 壓力牆（賣Call最多前3）</b>${wallHtml(walls.SC,'SC','#ff4d4f')}</div>
+<div><b style="color:#35d07f">■ SP 支撐牆（賣Put最多前3）</b>${wallHtml(walls.SP,'SP','#35d07f')}</div></div>
 ${histHtml}${toggle}
 <p class="muted">牆＝當日逐履約價賣方（內盤）累積權利金前3名（舊 tick-rule 口徑，嚴格口徑並行對照中）、非未平倉；賣方也可能是避險/價差單，牆不是保證擋得住。每日象限與牆位置自動記錄，08:35排程隔日驗證價格是否被牆擋住/穿牆後走勢，累積20個交易日再評分級。不改燈號。</p></div>`;
   }
@@ -549,13 +549,13 @@ ${histHtml}${toggle}
     const day = d.day || todayISO(), hm = P.pts[P.pts.length - 1].t;
     const events = [];
     if (P.ready && purplePrev && purplePrev.day === day) {
-      if (purplePrev.state !== 'breakUp' && P.state === 'breakUp') events.push(['breakUp', `🟣 紫線突破上門檻 ${n(P.upper)}，紫值 ${n(P.cur)}，偏多觀察`, true]);
-      if (purplePrev.state !== 'breakDown' && P.state === 'breakDown') events.push(['breakDown', `🟣 紫線跌破下門檻 ${n(P.lower)}，紫值 ${n(P.cur)}，偏空觀察`, false]);
+      if (purplePrev.state !== 'breakUp' && P.state === 'breakUp') events.push(['breakUp', `● 紫線突破上門檻 ${n(P.upper)}，紫值 ${n(P.cur)}，偏多觀察`, true]);
+      if (purplePrev.state !== 'breakDown' && P.state === 'breakDown') events.push(['breakDown', `● 紫線跌破下門檻 ${n(P.lower)}，紫值 ${n(P.cur)}，偏空觀察`, false]);
       for (const tg of [1000, 2000, -1000, -2000])
         if ((purplePrev.cur - tg) * (P.cur - tg) < 0 || (purplePrev.cur < tg && P.cur >= tg) || (purplePrev.cur > tg && P.cur <= tg))
-          events.push(['target' + tg, `🟣 紫線到 ${n(tg)} 紫點（現 ${n(P.cur)}），趨勢目標刻度`, tg > 0]);
+          events.push(['target' + tg, `● 紫線到 ${n(tg)} 紫點（現 ${n(P.cur)}），趨勢目標刻度`, tg > 0]);
     }
-    if (div) events.push(['div' + div.kind, `🟣 紫線${div.kind}：${div.txt}`, div.up]);
+    if (div) events.push(['div' + div.kind, `● 紫線${div.kind}：${div.txt}`, div.up]);
     for (const [type, text, up] of events) {
       const key = `purple-${day}-${type}-${hm.slice(0, 2)}`;
       purpleLog({ key, date: day, time: hm, type, text, px, purple: Math.round(P.cur),
@@ -578,7 +578,7 @@ ${hline(P.upper, '#7fe8a8', '上門檻')}${hline(P.lower, '#7fe8a8', '下門檻'
 <div><b style="color:#c99aff;font-size:17px">紫線 OP 籌碼突破（自家版）${d.demo ? '・示範模式' : ''}</b><span class="bd">待驗證</span></div>
 <p>紫值 <b style="color:#c99aff;font-size:28px">${n(P.cur)}</b> 紫點（C−P 累積淨流 ${wanS(d.cp_net)} ÷ ${n(cfg.scale)} 元）・上門檻 <b style="color:#7fe8a8;font-size:18px">${n(P.upper)}</b>・下門檻 <b style="color:#7fe8a8;font-size:18px">${n(P.lower)}</b></p>
 <p><b style="color:${stTxt[1]};font-size:20px">${stTxt[0]}</b>　${stTxt[2]}。</p>
-${div ? `<p><b class="${div.up ? 'r' : 'g'}">⚠️ ${div.kind}：${div.txt}。</b></p>` : '<p class="muted">背離檢查：期貨與紫線近15分鐘方向未明顯相反（頁面開啟後取樣，開頁未滿10分鐘不判背離）。</p>'}
+${div ? `<p><b class="${div.up ? 'r' : 'g'}">⚠ ${div.kind}：${div.txt}。</b></p>` : '<p class="muted">背離檢查：期貨與紫線近15分鐘方向未明顯相反（頁面開啟後取樣，開頁未滿10分鐘不判背離）。</p>'}
 ${chart}
 <p class="muted">定義寫明：紫線＝本站後端 C−P 累積淨流（買Call/賣Put偏多、賣Call/買Put偏空，快照內外盤估算）÷ ${n(cfg.scale)} 元正規化；1000紫點＝${wan(1000 * cfg.scale)}元淨流、2000紫點＝${wan(2000 * cfg.scale)}元。門檻＝${P.winFrom} 起前 ${cfg.win} 分鐘紫線高 ${n(P.hi)}／低 ${n(P.lo)} ± 緩衝 ${cfg.buffer} 紫點，觀察窗到 ${P.winTo}，之後門檻固定當日不移動${d.first_at && d.first_at.slice(11, 16) > '08:50' ? '（後端晚啟動，觀察窗從有資料起算、不是真正開盤）' : ''}。概念來自 Threads @annie_gemsilica 分享，原作者公式保密、門檻是動態的；這是自家定義、不是同一條線，突破準度未驗證，訊號已記錄供每日08:35驗證後續期貨走勢。不改燈號、不是買賣建議，趨勢盤才順勢、盤整盤突破容易假突破。</p>${form}</div>`;
   }
@@ -630,7 +630,7 @@ ${chart}
       log.push(rec); Store.save('gaplog', log.slice(-500)); } catch (e) {}
   }
   const GAP = {
-    strongBear: ['🚨 差距翻負・強空警戒', '#35d07f', 'CALL 賣壓已經超過 PUT 賣壓：賣 Call 壓上方的人比賣 Put 撐下方的人還積極，這是這站最值得學的警訊。反彈容易被壓、跌破支撐容易加速，先守紀律、別接刀；差距翻回正才解除警戒'],
+    strongBear: ['【警戒】 差距翻負・強空警戒', '#35d07f', 'CALL 賣壓已經超過 PUT 賣壓：賣 Call 壓上方的人比賣 Put 撐下方的人還積極，這是這站最值得學的警訊。反彈容易被壓、跌破支撐容易加速，先守紀律、別接刀；差距翻回正才解除警戒'],
     bull: ['差距為正・偏多格局', '#ff4d4f', 'CALL 買盤累積贏過 PUT，資金偏多；拉回守支撐偏多看，追高仍看 SC 壓力牆'],
     calmBull: ['PUT 淨賣撐盤・不看跌格局', '#ff8a8a', 'PUT 賣方守下方、CALL 賣壓還沒擴大，格局不看跌；但 PUT 淨賣是長期部位、不保證今天不跌（12/22 就是這樣跌 853 點），當天方向看下面斜率'],
     mixed: ['差距拉扯・方向未定', '#f5c518', 'CALL 與 PUT 累積互相拉扯，沒有一邊明顯贏；等差距翻邊或斜率同向再判，不猜'] };
@@ -650,7 +650,7 @@ ${chart}
     const day = d.day || todayISO(), hm = (d.last_at || '').slice(11, 16);
     // 翻邊提醒＋前向驗證紀錄（量太少不判，避免開盤噪音）
     if (gapPrev?.day === day && gapPrev.state !== G.state && (d.classified_contracts || 0) >= 200) {
-      const text = `⚖️ 差距翻邊：${GAP[gapPrev.state][0]} → ${label}（CALL累積 ${s(G.cc)} 口、PUT累積 ${s(G.pc)} 口、差距 ${s(G.gap)} 口）`;
+      const text = ` 差距翻邊：${GAP[gapPrev.state][0]} → ${label}（CALL累積 ${s(G.cc)} 口、PUT累積 ${s(G.pc)} 口、差距 ${s(G.gap)} 口）`;
       gapLog({ key: `gap-${day}-${hm}-${G.state}`, date: day, time: hm, type: 'flip',
                from: gapPrev.state, to: G.state, cc: G.cc, pc: G.pc, gap: G.gap,
                slope_call: G.sc, slope_put: G.sp, px, text });
@@ -763,7 +763,7 @@ ${chart}
     const mtf = P2.multiTfInfo(bars, raw5m);
     const yi2 = x => x == null ? '–' : x >= 1e12 ? (x / 1e12).toFixed(3) + ' 兆' : Math.round(x / 1e8).toLocaleString('en-US') + ' 億';
     const tfLine = x => !x?.ok ? `${x?.label || ''}資料不足（${x?.n || 0} 根，不編造）`
-      : `${x.label} ${x.last.t} 收 <b class="num">${n(x.last.c)}</b>・KD <b class="num">K ${x.kd.k.toFixed(1)}／D ${x.kd.d.toFixed(1)}</b>${x.kd.k >= 80 ? '（<b class="r">過熱</b>）' : ''}・MACD DIF <b class="num">${n(x.macd.dif)}</b>／DEA <b class="num">${n(x.macd.dea)}</b>・布林上軌 <b class="c-res">${n(x.bb.upper)}</b> %B <b class="num">${x.bb.pctB.toFixed(2)}</b>・型態 <b>${x.pattern ? x.pattern.kind : '無明確 M 頭/W 底'}</b>${x.kdExtreme ? `<br><b class="r">⚠️ KD 極端值警示：K ${x.kd.k.toFixed(1)}（${x.kdExtreme === 'high' ? 'K&gt;95 極端過熱' : 'K&lt;5 極端超賣'}），距布林中線 ${s(x.distMid)} 點；只用小部位、先寫停損，強趨勢會鈍化、極端不等於馬上反轉（規則待回測驗證）</b>` : ''}`;
+      : `${x.label} ${x.last.t} 收 <b class="num">${n(x.last.c)}</b>・KD <b class="num">K ${x.kd.k.toFixed(1)}／D ${x.kd.d.toFixed(1)}</b>${x.kd.k >= 80 ? '（<b class="r">過熱</b>）' : ''}・MACD DIF <b class="num">${n(x.macd.dif)}</b>／DEA <b class="num">${n(x.macd.dea)}</b>・布林上軌 <b class="c-res">${n(x.bb.upper)}</b> %B <b class="num">${x.bb.pctB.toFixed(2)}</b>・型態 <b>${x.pattern ? x.pattern.kind : '無明確 M 頭/W 底'}</b>${x.kdExtreme ? `<br><b class="r">⚠ KD 極端值警示：K ${x.kd.k.toFixed(1)}（${x.kdExtreme === 'high' ? 'K&gt;95 極端過熱' : 'K&lt;5 極端超賣'}），距布林中線 ${s(x.distMid)} 點；只用小部位、先寫停損，強趨勢會鈍化、極端不等於馬上反轉（規則待回測驗證）</b>` : ''}`;
     return `<section class="sec" id="vol-mtf"><h2>量價確認・多週期衝突（短線 vs 中線劇本）</h2>
 ${v ? `<p>上市成交金額（證交所盤後 ${v.last.d}）<b style="font-size:18px">${yi2(v.last.amt)}</b>，量比（前5日均）<b class="num" style="font-size:18px">${v.ratio5.toFixed(2)} 倍</b>、前10日均量比 <b class="num">${v.ratio10.toFixed(2)} 倍</b>。<b>${v.verdict}。</b></p>
 <p>W 底量能條件：${v.wStatus}</p>` : '<p class="muted">上市成交金額資料不足，不編造量價判讀。</p>'}
@@ -852,7 +852,7 @@ ${mtf ? `<p><b>週期衝突判讀：${mtf.conflict}</b></p>` : ''}
       const v5 = verify(r, 5, 'mid');
       return `<tr><td>${r.date}${r.backfill ? '（回補）' : ''}</td><td>${n(r.px)}</td><td style="color:${col(r.short)}">${r.short}</td>
 <td style="color:${col(r.mid)}">${r.mid}</td><td style="color:${col(r.long)}">${r.long}</td>
-<td>${v5 ? `5日 ${s(v5.r, 1)}% ${v5.hit ? '✅命中' : '❌未中'}` : '待驗證'}</td></tr>`;
+<td>${v5 ? `5日 ${s(v5.r, 1)}% ${v5.hit ? '✓命中' : '✗未中'}` : '待驗證'}</td></tr>`;
     }).join('');
     return `<section class="sec" id="tf-judge"><h2>三週期多空判讀（持續驗證）</h2>
 <div class="sigs">${j.rows.map(r => `<div class="sig" style="border-top:4px solid ${col(r.bias)}">

@@ -514,7 +514,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     if (c.on.hsWatch) { if (!on('hsWatch')) notes.push(`右肩觀察：${lackTxt(avail(key, 'hsWatch'))}。`);
       else notes.push(patInfo?.kind.includes('頭肩頂') ? `右肩觀察：疑似頭肩頂形成中，右肩高點不過頭部、跌破頸線 ${F(patInfo.neck)} 才確認，未跌破前不提前做空。` : '右肩觀察：目前無明確頭肩頂右肩候選，不硬湊。'); }
     if (c.on.candle) { if (!on('candle')) notes.push(`K棒型態：${lackTxt(avail(key, 'candle'))}。`);
-      else { const name = i => { const b = bars[i], p = bars[i - 1], rng = Math.max(1e-9, b.h - b.l), body = Math.abs(b.c - b.o);
+      else { const flatBar = b => b && (b.closeOnly || (b.o === b.h && b.h === b.l && b.l === b.c)); // OHLC以收盤暫代/無影線資料
+        const name = i => { const b = bars[i], p = bars[i - 1], rng = Math.max(1e-9, b.h - b.l), body = Math.abs(b.c - b.o);
+          if (flatBar(b)) return null; // 暫代OHLC不可判型態（2026-12-25檢測：加權12/24誤判孕線）
           if (body / rng < .1) return '十字線（拉鋸）';
           if (p && p.c < p.o && b.c > b.o && b.c >= p.o && b.o <= p.c) return '多方吞噬';
           if (p && p.c > p.o && b.c < b.o && b.c <= p.o && b.o >= p.c) return '空方吞噬';
@@ -522,7 +524,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           if ((b.h - Math.max(b.o, b.c)) > body * 2 && (Math.min(b.o, b.c) - b.l) < body) return '射擊之星（上影長）';
           if (body / rng > .8) return b.c >= b.o ? '長紅K' : '長黑K'; return null; };
         for (let i = Math.max(1, N - 60); i < N; i++) { const nm = name(i); if (nm) markers.push({ i, p: bars[i].c >= bars[i].o ? bars[i].l : bars[i].h, col: '#ffb300', txt: nm }); }
-        notes.push(`K棒型態：最新一根${name(N - 1) ? '是「' + name(N - 1) + '」' : '無明顯型態'}，型態需隔日確認、單根沒有明顯預測力（回測），當拉鋸痕跡看。`); } }
+        notes.push(flatBar(bars[N - 1])
+          ? `K棒型態：最新一根（${bars[N - 1].d}）OHLC不全（開高低以收盤暫代），停判型態、不當多空訊號；等官方OHLC更新後自動恢復判讀。`
+          : `K棒型態：最新一根${name(N - 1) ? '是「' + name(N - 1) + '」' : '無明顯型態'}，型態需隔日確認、單根沒有明顯預測力（回測），當拉鋸痕跡看。`); } }
     if (c.on.gaps) { if (!on('gaps')) notes.push(`缺口：${lackTxt(avail(key, 'gaps'))}。`);
       else { const open = [];
         for (let i = 1; i < N; i++) { const p = bars[i - 1], b = bars[i];
@@ -593,13 +597,19 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         const t = .5 * (rsi(closes, 14) ?? 50) / 10 + .25 * (rsi(closes, 6) ?? 50) / 10 + .25 * Math.max(0, Math.min(1, pctB)) * 10;
         notes.push(`市場溫度計代理版 ${t.toFixed(2)}／10（${t < 2 ? '冰點、反彈觀察' : t > 8 ? '過熱、追價空間小' : t < 4 ? '偏冷' : t > 6 ? '偏熱' : '中性'}；原公式未公開、非原版）。`); } }
     if (c.on.vol) { if (!on('vol')) notes.push(`量價確認：${lackTxt(avail(key, 'vol'))}。`);
-      else { const vols = bars.map(b => b.v || 0), cur = vols[vols.length - 1];
-        const avg5 = vols.slice(-6, -1).reduce((s, v) => s + v, 0) / 5, ratio = avg5 ? cur / avg5 : null;
+      else { const volBars = bars.filter(b => b.v > 0), lv = volBars[volBars.length - 1];
         subs.push({ volBars: bars.slice(-120), label: '成交量' });
-        notes.push(`量價：最新量 ${fmt(cur, 0)}，量比（對前5根均量）${ratio?.toFixed(2)} 倍${ratio >= 1.5 ? '（明顯放量）' : ratio <= .6 ? '（量縮）' : ''}，配合漲跌看：量增價漲健康、量增價跌警戒。`); } }
+        if (!lv) notes.push('量價：無公開量資料（—），不判量比、不寫0。');
+        else { const prior = volBars.slice(-6, -1), avg5 = prior.length ? prior.reduce((s, b) => s + b.v, 0) / prior.length : null;
+          const ratio = avg5 ? lv.v / avg5 : null;
+          const ratioTxt = ratio == null ? '量比 —（前5根有量資料不足）'
+            : `量比（對前${prior.length}根有量均量）${ratio.toFixed(2)} 倍${ratio >= 1.5 ? '（明顯放量）' : ratio <= .6 ? '（量縮）' : ''}`;
+          notes.push(lv === bars[bars.length - 1]
+            ? `量價：最新量 ${fmt(lv.v, 0)}，${ratioTxt}，配合漲跌看：量增價漲健康、量增價跌警戒。`
+            : `量價：最新一根（${bars[bars.length - 1].d}）無公開量資料（—，不寫0）；最近有量的是 ${lv.d} 量 ${fmt(lv.v, 0)}，${ratioTxt}。`); } } }
     let vrvp = null;
     if (c.on.vrvp || c.on.resonance) {
-      if (avail(key, 'vrvp').ok) { const w = bars.slice(-180).filter(b => b.v > 0);
+      if (avail(key, 'vrvp').ok && bars.slice(-180).some(b => b.v > 0)) { const w = bars.slice(-180).filter(b => b.v > 0);
         const lo = Math.min(...w.map(b => b.l)), hi = Math.max(...w.map(b => b.h)), bins = Array(24).fill(0);
         w.forEach(b => { const i = Math.min(23, Math.floor((b.c - lo) / Math.max(1e-9, hi - lo) * 24)); bins[i] += b.v; });
         const tot = bins.reduce((s, v) => s + v, 0), pocI = bins.indexOf(Math.max(...bins));
@@ -608,7 +618,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         const px = i => lo + (i + .5) / 24 * (hi - lo);
         vrvp = { poc: px(pocI), vah: lo + (b2 + 1) / 24 * (hi - lo), val: lo + a / 24 * (hi - lo), share: bins[pocI] / tot * 100 };
         if (c.on.vrvp) { hlines.push({ p: vrvp.poc, col: '#26c6da', label: 'VRVP POC ' + F(vrvp.poc) }, { p: vrvp.vah, col: '#26c6da', label: '價值區上緣 ' + F(vrvp.vah) }, { p: vrvp.val, col: '#26c6da', label: '價值區下緣 ' + F(vrvp.val) });
-          notes.push(`VRVP（近${w.length}根量價分布）：最大量價 POC ${F(vrvp.poc)}（量佔 ${vrvp.share.toFixed(1)}%）、70%價值區 ${F(vrvp.val)}–${F(vrvp.vah)}，價格在${last > vrvp.vah ? '價值區上' : last < vrvp.val ? '價值區下' : '價值區內'}。`); } }
+          notes.push(`VRVP（近${w.length}根有量K量價分布，量資料至 ${w[w.length - 1].d}）：最大量價 POC ${F(vrvp.poc)}（量佔 ${tot > 0 ? vrvp.share.toFixed(1) + '%' : '—（無量資料）'}）、70%價值區 ${F(vrvp.val)}–${F(vrvp.vah)}，價格在${last > vrvp.vah ? '價值區上' : last < vrvp.val ? '價值區下' : '價值區內'}。`); } }
+      else if (c.on.vrvp) notes.push('VRVP成交密集區：無公開量資料（—），不算量占比、不寫0.0%。');
       else if (c.on.vrvp) notes.push(`VRVP成交密集區：${lackTxt(avail(key, 'vrvp'))}。`); }
     if (c.on.resonance) { if (!on('resonance')) notes.push(`共振區：${lackTxt(avail(key, 'resonance'))}。`);
       else { const lv = [];
@@ -647,7 +658,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         const gate = { up: L.h + rng * .382, mid: (L.h + L.l) / 2, down: L.l - rng * .382 };
         hlines.push({ p: gate.up, col: '#c0ca33', label: '上關 ' + F(gate.up) }, { p: gate.mid, col: '#c0ca33', label: '中關 ' + F(gate.mid) }, { p: gate.down, col: '#c0ca33', label: '下關 ' + F(gate.down) });
         const m250 = lastOf(sma(daily.map(b => b.c), 250)), bias = m250 ? (L.c / m250 - 1) * 100 : null;
-        notes.push(`傳統三關價（飛鳥改良版未公開、代理）：上關 ${F(gate.up)}／中關 ${F(gate.mid)}／下關 ${F(gate.down)}，只是強弱描述、無預測力；年線乖離 ${bias?.toFixed(1)}%${bias <= -8 ? '（極端弱反彈區）' : bias >= 8 ? '（過熱警戒）' : ''}。`); } }
+        notes.push(`傳統三關價（飛鳥改良版未公開、代理）：上關 ${F(gate.up)}／中關 ${F(gate.mid)}／下關 ${F(gate.down)}，只是強弱描述、無預測力；年線乖離 ${bias == null ? '—（年線資料不足）' : bias.toFixed(1) + '%'}${bias <= -8 ? '（極端弱反彈區）' : bias >= 8 ? '（過熱警戒）' : ''}。`); } }
     if (c.on.fib618) { if (!on('fib618')) notes.push(`618回撤：${lackTxt(avail(key, 'fib618'))}。`);
       else { const seg = n => { const w = bars.slice(-n), hi = w.reduce((a, b) => b.h > a.h ? b : a, w[0]), lo = w.reduce((a, b) => b.l < a.l ? b : a, w[0]);
           const upSeg = bars.indexOf(lo) < bars.indexOf(hi);
@@ -747,7 +758,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
             for (const e of r.bottom.events) evs.push({ i: e.i, p: bars[e.i].l, col: '#35d07f', txt: `${r.label}底背離（回測✗不行、不當抄底）`, label: '底背離✗' + r.label });
           }
           evs.sort((a, b) => a.i - b.i).slice(-12).forEach(m => markers.push(m));
-          const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠️成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
+          const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
           notes.push(`背離提示（做什麼用：價格創高但KD-K/RSI14/MACD柱沒跟上＝漲勢力竭警示，底背離反之；看多久：${tfName}，KD/RSI看60根新高、MACD柱看20根新高，成立後看後20根；目前${res.map(line).join('、')}；對後續影響：頂背離成立先不追高/減碼、不要做空——台指日K回測（選參2019–2023/驗證2024–2026，基準20日+2.56%）KD-K超額+0.89%(n22)、MACD柱+0.34%(n23)、RSI14+0.26%(n20)，分級△普通、頂背離後平均仍漲只是漲得少；底背離全不行/樣本不足（超額-1.00%~-7.59%）✗不當抄底；MACD線/ROC/威廉/量比/SNR/OBV背離✗不採用。規格：創W日新高＋指標落後前高≥近250日全距5%＋3日內收盤轉弱確認${c.tf === 'D' ? '' : '；回測只驗證日K，' + tfName + '背離未驗證、只當觀察'}。預設關、各指數各自保存、不進燈號）。`); } } }
     if (c.on.sweetzone) { if (!on('sweetzone')) notes.push(`區間撐壓互換：${lackTxt(avail(key, 'sweetzone'))}。`);
       else if (!window.__txoSweetZone) notes.push('區間撐壓互換：計算模組載入中，稍後自動出現。');
@@ -880,10 +891,13 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const endI = N - c.off, off = endI - showN, k = all.slice(off, endI), fut = c.off ? 0 : A.fut;
     const W = 720, H = 300, padR = 86, padT = 8, padB = 20, dec = decOf(key), slots = showN + fut;
     let hi = Math.max(...k.map(b => b.h)), lo = Math.min(...k.map(b => b.l));
-    const span0 = (hi - lo) || 1, cand = [];
+    // 價格軸以可視K棒為準，指標線/水平線/色帶最多各撐開12%（2026-12-25檢測B1：
+    // 斐波1.618遠目標25,443曾把Y軸撐開、K棒擠左上角，縮放拉回也不恢復）
+    const span0 = (hi - lo) || 1, capHi = hi + span0 * .12, capLo = lo - span0 * .12, cand = [];
     A.lines.forEach(l => cand.push(...l.arr.slice(off, off + slots)));
-    A.hlines.forEach(h => { if (h.p > lo - span0 * .3 && h.p < hi + span0 * .3) cand.push(h.p); }); A.zones.forEach(z => { if (z.hi > lo && z.lo < hi) cand.push(Math.max(z.lo, lo - span0 * .15), Math.min(z.hi, hi + span0 * .15)); });
-    for (const v of cand) if (v != null && isFinite(v) && v > lo - span0 * .45 && v < hi + span0 * .45) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
+    A.hlines.forEach(h => cand.push(h.p));
+    A.zones.forEach(z => { if (z.hi > lo && z.lo < hi) cand.push(Math.max(z.lo, capLo), Math.min(z.hi, capHi)); });
+    for (const v of cand) if (v != null && isFinite(v) && v >= capLo && v <= capHi) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
     const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
     const bw = Math.max(1, (W - padR) / slots * .65);
     let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
@@ -897,7 +911,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity="${z.opacity ?? 0.13}"/>`
         + (z.strong ? `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="none" stroke="${z.col}" stroke-width="2.5"/>` : '')
         + (y2 - y1 >= 16 ? (() => { const ly = Math.max(Math.min(y2 - 4, y1 + 17), zoneLabelY + 16); zoneLabelY = ly;
-            return ly <= y2 + 12 ? `<text x="6" y="${ly}" font-size="15" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label}</text>` : ''; })() : ''); });
+            return ly <= y2 + 12 ? `<text x="6" y="${ly}" font-size="13" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label.length > 34 ? z.label.slice(0, 34) + '…' : z.label}</text>` : ''; })() : ''); });
     let vLabelRow = 0, lastVX = -999;
     A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots) {
       if (X(i) - lastVX < 70) vLabelRow = (vLabelRow + 1) % 3; else vLabelRow = 0;
@@ -908,7 +922,10 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const line = (arr, col, dash = '') => { const pts = arr.map((v, i) => v == null || !isFinite(v) ? null : `${X(i).toFixed(1)},${Y(Math.max(lo, Math.min(hi, v))).toFixed(1)}`).filter(Boolean);
       return pts.length > 1 ? `<polyline points="${pts.join(' ')}" fill="none" stroke="${col}" stroke-width="1.6" ${dash}/>` : ''; };
     A.lines.forEach(l => { g += line(l.arr.slice(off, off + slots), l.col, l.dash || ''); });
-    A.hlines.forEach(h => { if (h.p < lo || h.p > hi) return;
+    A.hlines.forEach(h => { if (h.p < lo || h.p > hi) {
+        // 圖外目標只在軸邊標箭頭+文字，不撐開座標（遠目標看得到、圖不崩）
+        rightLabels.push({ y: h.p > hi ? padT + 10 : H - padB - 2,
+          txt: (h.p > hi ? '↑' : '↓') + h.label + '（圖外）', col: h.col, fs: 11.5 }); return; }
       g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/>`;
       rightLabels.push({ y: Y(h.p) + 4, txt: h.label, col: h.col, fs: 11.5 }); });
     rightLabels.sort((a, b) => a.y - b.y);
@@ -918,9 +935,12 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       rightLabels[i].y = Math.min(rightLabels[i].y, H - padB);
       if (i && rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i - 1].y = rightLabels[i].y - 13;
     }
-    rightLabels.forEach(l => { g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${l.fs}" fill="${l.col}">${l.txt}</text>`; });
+    rightLabels.forEach(l => { // 右軸標籤依長度縮字，不超出SVG右緣被截斷（B9）
+      const wEst = [...l.txt].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? .55 : 1), 0);
+      const fs = Math.max(8, Math.min(l.fs, (padR - 6) / Math.max(wEst, 1)));
+      g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${fs.toFixed(1)}" fill="${l.col}">${l.txt}</text>`; });
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
-      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${X(i)}" y="${Y(m.p) - 6}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
+      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${Math.max(26, Math.min(W - padR - 26, X(i)))}" y="${Math.max(11, Y(m.p) - 6)}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<g class="mk-cross" hidden pointer-events="none"><line class="mk-cv" y1="${padT}" y2="${H - padB}" stroke="#ffffff88" stroke-dasharray="4 3"/><line class="mk-ch" x1="0" x2="${W - padR}" stroke="#ffffff55" stroke-dasharray="4 3"/><circle class="mk-cdot" r="4" fill="none" stroke="#f5c518" stroke-width="2"/><rect class="mk-ctag" x="${W - padR + 1}" width="${padR - 2}" height="20" rx="3" fill="#f5c518"/><text class="mk-cprice" x="${W - padR + 4}" font-size="13" font-weight="800" fill="#1a1300"></text></g>`;
@@ -956,7 +976,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     }
     const last = lastOf(seg);
     g += `<text x="${W - padR + 4}" y="16" font-size="13" fill="#cbb">${label}</text>`
-      + (last ? series.map(([f, col], j) => `<text x="${W - padR + 4}" y="${34 + j * 16}" font-size="13" fill="${col}">${last[f]?.toFixed(1)}</text>`).join('') : '')
+      + (last ? series.map(([f, col], j) => `<text x="${W - padR + 4}" y="${34 + j * 16}" font-size="13" fill="${col}">${last[f] == null ? '—' : last[f].toFixed(1)}</text>`).join('') : '')
       + '</svg>';
     return g;
   }
@@ -1012,6 +1032,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
+<p class="multik-sub"><b>作用範圍：</b>這裡的開關只影響「${data?.items[key]?.label || key} 詳情」這張主圖與下方判讀；②K線頁上方設定區是台指期判讀卡的開關，兩邊互不影響、不要混著調。</p>
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
 ${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：分K涵蓋期間只用08:45–13:45合成、更早為公開日K（台指期公開日K本身即日盤）':'全盤：日盤+夜盤合併'}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
@@ -1034,6 +1055,13 @@ ${groups}
   const tpClock = () => { const d = tpNow(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); };
   function sessionOf(key) {
     const d = tpNow(), mins = d.getHours() * 60 + d.getMinutes(), dow = d.getDay();
+    if (typeof twIsHoliday === 'function' && twIsHoliday(tpToday())) {
+      // 休市日不可寫「未開盤・約08:55開盤」；台指期前一交易日夜盤到凌晨05:00仍算夜盤
+      const prev = new Date(Date.parse(tpToday() + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10);
+      if (key === 'tx' && mins < 300 && twIsTradingDay(prev)) return { open: true, label: '夜盤交易中（15:00–05:00）' };
+      if (!['taiex', 'tpex', 'twvix', 'tx'].includes(key) && !isWatch(key)) return { open: true, label: '海外即時' };
+      return { open: false, label: `休市・下一交易日 ${twMD(twNextTradingDay(tpToday()))}，顯示上一交易日收盤`, next: '下一交易日開盤自動切即時' };
+    }
     if (dow === 0 || dow === 6) return { open: false, label: '週末未開盤・顯示上一交易日收盤', next: '下個交易日開盤自動切即時' };
     if (key === 'tx') {
       if (mins >= 525 && mins < 825) return { open: true, label: '早盤交易中（08:45–13:45）' };
@@ -1076,6 +1104,7 @@ ${groups}
       if (w?.relay && sess.open) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${w.relayAt || ''}（延遲約${w.relayDelayMin || '?'}分鐘）</span>`;
       if (w && sess.open) return `<span class="r" style="font-weight:800">● 證交所即時 ${watchLiveAt ? new Date(watchLiveAt).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : ''}</span>`;
       if (!sess.open) {
+        if (sess.label.startsWith('休市')) return `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}（${mdOf(lastD)} 收盤）</span>`;
         if (haveToday) return `<span style="color:#c9b8b8;font-weight:800">○ 已收盤・今日收盤 ${mdOf(today)}</span>`;
         return `<span style="color:#f5c518;font-weight:800">○ ${tpMins() < 540 ? '未開盤' : '已收盤'}・顯示 ${mdOf(lastD)} 收盤（今日資料未更新）</span>`;
       }
@@ -1087,7 +1116,9 @@ ${groups}
       const staleRelay = window.__relayStaleAt ? `・中繼停在 ${window.__relayStaleAt} 已過期不用` : '';
       const overseas = !['taiex', 'tpex', 'twvix', 'tx'].includes(key);
       // 海外今日日K是盤中快照（富台/摩台/美元），未收盤不可標「收盤」
-      const ddTxt = dd ? (overseas && dd === tpToday() ? `・今日 ${dd} 盤中快照（未收盤）` : `・日K ${dd} 收盤`) : '';
+      const ddTxt = dd ? (overseas && typeof overseasHoliday === 'function' && overseasHoliday(dd)
+        ? `・休市前最後報價（快照日期標 ${dd}，該市場休市、非今日盤中）`
+        : overseas && dd === tpToday() ? `・今日 ${dd} 盤中快照（未收盤）` : `・日K ${dd} 收盤`) : '';
       return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${ddTxt}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
         : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? '・日K ' + dd : ''}${staleRelay}</span>`; }
     if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
@@ -1127,7 +1158,9 @@ ${groups}
     const q = liveOf(key);
     const last = q ? q.price : it.last; let pct = q ? q.pct : it.pct, chg = q ? q.chg : it.chg;
     const overseas = !['taiex', 'tpex', 'twvix', 'tx'].includes(key);
-    const dateTag = (!q && it.date && it.date !== tpToday() ? ` <small style="font-size:12px;color:#c9b8b8">${it.date.slice(5).replace('-', '/')}收</small>`
+    const dateTag = (!q && overseas && typeof overseasHoliday === 'function' && overseasHoliday(it.date)
+      ? ' <small style="font-size:12px;color:#c9b8b8">休市前最後報價（非今日盤中）</small>'
+      : !q && it.date && it.date !== tpToday() ? ` <small style="font-size:12px;color:#c9b8b8">${it.date.slice(5).replace('-', '/')}收</small>`
       : !q && overseas && it.date === tpToday() ? ' <small style="font-size:12px;color:#f5c518">今日未收盤</small>' : '')
       + (key === 'tx' ? ' <small style="font-size:12px;color:#c9b8b8">（對昨收盤；頂欄對昨結算）</small>' : '');
     if (q && pct == null && it.last) { chg = +(q.price - it.last).toFixed(2); pct = +((q.price / it.last - 1) * 100).toFixed(2); }
@@ -1320,10 +1353,10 @@ ${groups}
     if (z) { c.n = +z.value >= total ? 0 : +z.value;
       const val = document.querySelector(`[data-mk-zoom-val="${key}"]`);
       if (val) val.textContent = `顯示 ${Math.min(+z.value, total)}／${total} 根`;
+      const maxOff = Math.max(0, total - Math.min(+z.value, total));
+      c.off = Math.max(0, Math.min(c.off || 0, maxOff)); // 無往前看拉條也要夾，縮放拉回才還原（B1）
       const offEl = document.querySelector(`[data-mk-off="${key}"]`);
-      if (offEl) { const maxOff = Math.max(0, total - Math.min(+z.value, total));
-        c.off = Math.min(c.off || 0, maxOff);
-        offEl.max = maxOff; offEl.value = maxOff - c.off; } }
+      if (offEl) { offEl.max = maxOff; offEl.value = maxOff - c.off; } }
     if (o) c.off = +o.max - +o.value;
     save();
     if (zoomQueued) return; zoomQueued = true;

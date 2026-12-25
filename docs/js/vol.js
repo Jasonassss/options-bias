@@ -8,7 +8,7 @@ const Vol = (() => {
     z2: ['權利金偏貴', '買方要看得更準才賺得到；賣方收得比較多，但記得設停損或用價差。'],
     z3: ['權利金很貴', '買方容易「方向看對還是賠」：恐慌退燒時 IV 下降，權利金會一起縮水。賣方收得多，但行情可能非常大，一定要用價差或嚴格停損。'],
   };
-  const pctOf = (a, v) => a.length ? a.filter(x => x < v).length / a.length * 100 : null;
+  const pctOf = (a, v) => a.length ? a.filter(x => x <= v).length / a.length * 100 : null; // 含今日同值計入，與①global百分位同口徑（37.88/78天=62.8→63）
   const U = () => S.chain?.underlying?.price;
   const vixList = () => (S.market?.vix || []).filter(x => x && x.v > 0).sort((a, b) => a.d < b.d ? -1 : 1);
   // 台指期日 K 的 20 日實際波動（年化 %）
@@ -31,7 +31,7 @@ const Vol = (() => {
     const z = zoneOf(last.v), hv = hv20(), iv = atmIV();
     const u = U() || (S.market?.kline || []).at(-1)?.c, dte = Calc.daysTo(S.chain.expiry_date);
     const mv = days => u ? u * last.v / 100 * Math.sqrt(days / 365) : null;
-    return { L, last, vals, peak, d5, z, hv, iv, u, dte, pct: pctOf(vals.slice(0, -1), last.v), fromPeak: (last.v / peak.v - 1) * 100,
+    return { L, last, vals, peak, d5, z, hv, iv, u, dte, pct: pctOf(vals, last.v), fromPeak: (last.v / peak.v - 1) * 100,
       mDay: u ? u * last.v / 100 / Math.sqrt(252) : null, mExp: mv(Math.max(dte, 1 / 24)), m30: mv(30) };
   }
   const trendTxt = st => { const d1 = st.L.length > 1 ? st.last.v - st.L.at(-2).v : null; return st.d5 == null ? '' : st.fromPeak < -20 && st.d5 < 0 ? '恐慌在降溫' : st.d5 > 3 || d1 > 1 ? '恐慌在升溫' : st.d5 < -3 || d1 < -1 ? '在回落' : '持平'; }; // 單日大跳（如12/23 +1.72）不可只看5日寫持平
@@ -46,7 +46,7 @@ const Vol = (() => {
     const lv0 = typeof Global !== 'undefined' ? Global.twLive?.() : null;
     const lv = lv0 && !lv0.approx ? lv0 : null; // 自算近似是週選價平IV（到期近偏高），不是官方VIX，不可當VIX顯示
     const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;
-    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・今天約 ±${n(st.mDay)} 點・30天約 ±${n(st.m30)} 點</small></a>` : '';
+    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・${twClosedNote() ? '下一交易日約' : '今天約'} ±${n(st.mDay)} 點・30天約 ±${n(st.m30)} 點</small></a>` : '';
     const e = `<a class="vmini ${end ? 'z3' : ''}" href="#endday"><span>${end ? '今天是末日（結算日）' : '下一次結算'}</span><b>${end ? n(dte * 24, 1) + ' 小時' : n(dte, 1) + ' 天'}</b><small>${esc(S.chain.expiry || '')}・${end ? '價外權利金會快速歸零' : '看末日玩法與風險'}</small></a>`;
     return `<div class="vminis">${v}${e}</div>${biasCard()}`;
   }
@@ -114,7 +114,7 @@ const Vol = (() => {
     const [adT, adB] = ADVICE[st.z[3]], ratio = st.hv ? st.last.v / st.hv : null;
     const rng = (lbl, m, sub) => m == null ? '' : `<div class="mv"><span>${lbl}<small>${sub}</small></span><div class="mvb"><i style="left:${50 - Math.min(48, m / st.u * 100 * 6)}%;right:${50 - Math.min(48, m / st.u * 100 * 6)}%"></i><em></em></div><b>±${n(m)} 點<small>${n(st.u - m)} – ${n(st.u + m)}</small></b></div>`;
     el.innerHTML = `<section class="hero"><h1>台指 VIX ${n(st.last.v, 1)}：${st.z[2]}區${trendTxt(st) ? '，' + trendTxt(st) : ''}</h1>
-<p>VIX 是用台指選擇權價格算出的「市場預期未來 30 天會動多大」（年化 %），越高代表大家越緊張、權利金越貴。官方最新收盤 ${esc(st.last.d)}；盤中近似/即時值看下方橫幅（有標來源與時間）。</p></section>
+<p>VIX 是用台指選擇權價格算出的「市場預期未來 30 天會動多大」（年化 %），越高代表大家越緊張、權利金越貴。官方最新收盤 ${esc(st.last.d)}${twClosedNote() ? `；今天${twClosedNote()}，顯示上一交易日收盤` : ''}；盤中近似/即時值看下方橫幅（有標來源與時間）。</p></section>
 ${typeof Global !== 'undefined' ? Global.vixBanner() : ''}
 ${expVolCard(st)}
 <section class="sec vix ${st.z[3]}"><div class="vt"><h2>現在權利金貴不貴？</h2><b>${adT}</b></div>
@@ -122,14 +122,14 @@ ${gauge(st.last.v)}
 <p class="tip">${adB}</p>
 <div class="kv vkv"><span>5 天變化</span><span class="${cls(st.d5)}">${st.d5 == null ? '–' : s(st.d5, 1) + ' 點'}</span>
 <span>近 3 個月高點</span><span>${n(st.peak.v, 1)}（${esc(st.peak.d.slice(5))}），現在${st.fromPeak < 0 ? '低' : '高'} ${n(Math.abs(st.fromPeak), 0)}%</span>
-<span>在手上 ${st.vals.length} 天資料裡</span><span>比 ${n(st.pct, 0)}% 的日子高</span>
+<span>在手上 ${st.vals.length} 天資料裡</span><span>第 ${n(st.pct, 0)} 百分位（樣本含今日，與①同口徑）</span>
 <span>週選價平 IV</span><span>${S.src === 'demo' || S.chain?.demo ? '示範報價不顯示（接上券商報價後顯示）' : st.iv ? n(st.iv, 1) + (S.src === 'eod' ? '%（盤後結算價反推）' : '%（即時，從 T 字報價反推）') : '–'}</span>
 <span>台指期實際波動（20 天）</span><span>${st.hv ? n(st.hv, 1) + '%' : '–'}${ratio ? `・VIX 是它的 ${n(ratio, 2)} 倍${ratio > 1.3 ? '（權利金比實際波動貴）' : ratio < 0.9 ? '（權利金比實際波動便宜）' : ''}` : ''}</span></div>
 <p class="muted">長期來看，台指 VIX 大多落在 15–25；30 以上通常是大跌或重大事件期間。</p></section>
 <section class="sec"><h2>換算成點數：市場預期會動多大</h2>
 <p class="muted">用 VIX 換算，大約三分之二的時候會落在這個範圍裡（一個標準差）。</p>
-${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `${n(st.dte, 1)} 天`)}${rng('一個月', st.m30, '30 天')}
-<p>舉例：今天 ±${n(st.mDay)} 點的意思是，台指期今天收在 ${n(st.u - st.mDay)}–${n(st.u + st.mDay)} 之間算正常；跑出這個範圍，就是比市場預期還大的行情。</p></section>
+${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `${n(st.dte, 1)} 天`)}${rng('一個月', st.m30, '30 天')}
+<p>舉例：${twClosedNote() ? '下一交易日' : '今天'} ±${n(st.mDay)} 點的意思是，台指期${twClosedNote() ? '下一交易日' : '今天'}收在 ${n(st.u - st.mDay)}–${n(st.u + st.mDay)} 之間算正常；跑出這個範圍，就是比市場預期還大的行情。</p></section>
 <section class="sec"><h2>VIX 走勢 <small class="muted">黃線＝台指期收盤（右軸）</small></h2><div class="chart" id="vixc"></div>
 <p>VIX 跟指數大多反向：指數急跌時 VIX 衝高，跌勢穩下來後 VIX 才慢慢回落。VIX 從高點明顯回落，常出現在跌勢趨緩的時候，但不保證會反彈。</p></section>
 <p class="muted">資料：${flag()}。台指 VIX 由期交所依 CBOE VIX 公式計算。白話說明只是幫你看懂，不是買賣建議。</p>`;
@@ -155,17 +155,38 @@ ${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `$
   const P_ = { prev: false };
   const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   function nextDates() {
-    const t = new Date(), out = [], d = new Date(t.getFullYear(), t.getMonth(), t.getDate());
-    if (t.getHours() * 60 + t.getMinutes() >= 13 * 60 + 30) d.setDate(d.getDate() + 1);
-    // 2026-12-25行憲紀念日休市，週五週選順延12/28結算，不可列12/25（2026-12-24檢測）
-    const HOL = new Set(['2026-01-01','2026-12-25','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']); // 已知假日（順延，實際以期交所公告為準）
-    for (let i = 0; i < 40 && out.length < 4; i++, d.setDate(d.getDate() + 1)) {
+    // 結算日：名目週三/週五遇假日或週末順延到下一營業日（2026-12-25檢測：
+    // 12/25休市週五週選順延12/28、2027-01-01休市順延1/4，舊版直接跳過漏列）
+    const t = new Date(), out = [], seen = new Set();
+    const start = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    if (t.getHours() * 60 + t.getMinutes() >= 13 * 60 + 30) start.setDate(start.getDate() + 1);
+    const HOL = typeof TW_HOLIDAYS !== 'undefined' ? TW_HOLIDAYS
+      : new Set(['2026-01-01','2026-12-25','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']);
+    const isBiz = d => d.getDay() > 0 && d.getDay() < 6 && !HOL.has(ymd(d));
+    for (let i = 0; i < 70 && out.length < 5; i++) {
+      const d = new Date(start); d.setDate(d.getDate() + i);
       const w = d.getDay(); if (w !== 3 && w !== 5) continue;
-      if (HOL.has(ymd(d))) continue; // 假日不列結算日（順延到下一個營業日）
+      const nominal = ymd(d), sd = new Date(d);
+      while (!isBiz(sd)) sd.setDate(sd.getDate() + 1); // 順延
+      const key = ymd(sd);
+      if (seen.has(key) || sd < start) continue;
+      seen.add(key);
       const third = w === 3 && d.getDate() >= 15 && d.getDate() <= 21;
-      out.push({ d: ymd(d), lbl: `${d.getMonth() + 1}/${d.getDate()}（週${'日一二三四五六'[w]}）`, kind: third ? '月選結算（第三個週三）' : w === 3 ? '週三週選結算' : '週五週選結算' });
+      const shifted = key !== nominal;
+      out.push({ d: key, lbl: `${sd.getMonth() + 1}/${sd.getDate()}（週${'日一二三四五六'[sd.getDay()]}）`,
+        kind: (third ? '月選結算（第三個週三）' : w === 3 ? '週三週選結算' : '週五週選結算')
+          + (shifted ? `・原${d.getMonth() + 1}/${d.getDate()}休市順延` : '') });
     }
-    return out;
+    // 目前合約一定要列出來並標明（舊版清單從下一組起算，使用者找不到自己這組）
+    const cur = S.chain?.expiry_date;
+    if (cur && cur >= ymd(new Date(t.getFullYear(), t.getMonth(), t.getDate()))) {
+      const hit = out.find(x => x.d === cur);
+      if (hit) hit.kind += '・目前合約';
+      else { const cd = new Date(cur + 'T00:00:00');
+        out.unshift({ d: cur, lbl: `${cd.getMonth() + 1}/${cd.getDate()}（週${'日一二三四五六'[cd.getDay()]}）`,
+          kind: '目前合約結算' }); }
+    }
+    return out.slice(0, 5);
   }
   function endday(el) {
     const c = S.chain, F = U(), M = c.multiplier || 50, realT = Calc.yearsTo(c.expiry_date);
@@ -216,7 +237,7 @@ ${rng('今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `$
 <li>VIX 高的時候，末日權利金比平常貴，買方更難回本；VIX 低時便宜，但大行情也比較少。</li>
 <li>週五結算前一晚有美股財報、CPI 等消息時，波動常常特別大。</li>
 <li>合約在 13:30 停止交易，價內部位自動以現金結算，不用自己平倉。</li></ul></section>
-<section class="sec"><h2>接下來的結算日</h2><div class="kv">${ND.map(x => `<span>${x.lbl}</span><span>${x.kind}</span>`).join('')}</div>
+<section class="sec"><h2>接下來的結算日（含目前合約 ${esc(c.expiry_date || '')}）</h2><div class="kv">${ND.map(x => `<span>${x.lbl}</span><span>${x.kind}</span>`).join('')}</div>
 <p class="muted">遇到假日會順延到下一個營業日，實際日期以期交所公告為準。</p></section></div>
 <p class="muted">報價：${S.chain?.demo ? '示範報價（不是真實行情）' : S.src === 'relay' ? '中繼資料（群益真報價延遲約數分鐘）' : S.src === 'live' ? '券商即時報價' : S.src === 'eod' ? esc(S.chain.source || '期交所盤後資料') + '；末日當天盤中的變化要接券商即時報價才看得到' : '示範報價'}。白話說明只是幫你看懂，不是買賣建議。</p>`;
     $('edPrev').onclick = () => { P_.prev = !P_.prev; endday(el) };

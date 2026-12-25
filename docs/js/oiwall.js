@@ -57,8 +57,8 @@
       if (s === 'far' || (s === 'broke' && old == null) || st.done[l.k + s]) continue;
       const side = l.up ? 'Call' : 'Put';
       const text = s === 'near'
-        ? `🧱 台指期 ${n(px)} 靠近${l.name} ${n(l.k)}（${side} 未平倉 ${n(l.oi)} 口，差 ${n(Math.abs(l.k - px))} 點）。位置提醒，不是${l.up ? '放空' : '接多'}訊號`
-        : `🧱 台指期 ${n(px)} 已${l.up ? '站上' : '跌破'}${l.name} ${n(l.k)}，看收盤守不守得住`;
+        ? `■ 台指期 ${n(px)} 靠近${l.name} ${n(l.k)}（${side} 未平倉 ${n(l.oi)} 口，差 ${n(Math.abs(l.k - px))} 點）。位置提醒，不是${l.up ? '放空' : '接多'}訊號`
+        : `■ 台指期 ${n(px)} 已${l.up ? '站上' : '跌破'}${l.name} ${n(l.k)}，看收盤守不守得住`;
       if (Alerts.fire('oiwall:' + st.id + l.k + s, text, s === 'near' ? !l.up : l.up, { sound: g.sound })) st.done[l.k + s] = 1;
     }
     if (dirty) wr(KEY, st);
