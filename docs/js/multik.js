@@ -889,7 +889,23 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const pad = (hi - lo) * .04 || Math.max(Math.abs(hi) * .01, 1);
     return { hi: hi + pad, lo: lo - pad };
   };
-  if (typeof window !== 'undefined') window.__txoMultikAxis = { axisRange };
+  // 可視窗＋x 座標（B1 三次修復 2026-12-25）：抽成純函式統一計算，
+  // 初始渲染與拉條重繪走同一條路，不可各算各的。showN/off 一律夾在
+  // [1,total]/[0,total-showN]；未來投影 fut 最多佔可視根數 1/5（且≤40），
+  // K 棒至少填滿繪圖寬 83%，不可被投影區擠到左邊、右下大片空白；
+  // 往前看（off>0）不留投影。wantN=0 表示全部。
+  const chartLayout = (total, wantN, wantOff, futIn, W = 720, padR = 86) => {
+    const N = Math.max(0, Math.floor(total) || 0);
+    const showN = !wantN ? N : Math.min(Math.max(Math.floor(wantN) || 1, 1), Math.max(N, 1));
+    const off = Math.max(0, Math.min(Math.floor(wantOff) || 0, Math.max(0, N - showN)));
+    const end = N - off, start = end - showN;
+    const fut = off ? 0 : Math.max(0, Math.min(Math.floor(futIn) || 0, 40, Math.floor(showN / 5)));
+    const slots = Math.max(1, showN + fut), plotW = W - padR;
+    const x = i => (i + .5) * plotW / slots;
+    const bw = Math.max(1, plotW / slots * .65);
+    return { N, showN, off, start, end, fut, slots, plotW, x, bw };
+  };
+  if (typeof window !== 'undefined') window.__txoMultikAxis = { axisRange, chartLayout };
 
   function chart(key, barsIn, detail = false) {
     const c = cfg(key);
@@ -901,15 +917,17 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     }
     const A = analyze(key), all = A.bars, N = all.length;
     if (!N) return '<p class="multik-sub">資料暫缺</p>';
-    const showN = c.n === 0 ? N : Math.min(Math.max(c.n, 1), N);
-    c.off = Math.max(0, Math.min(c.off || 0, N - showN));
-    const endI = N - c.off, off = endI - showN, k = all.slice(off, endI), fut = c.off ? 0 : A.fut;
-    const W = 720, H = 300, padR = 86, padT = 8, padB = 20, dec = decOf(key), slots = showN + fut;
+    const W = 720, H = 300, padR = 86, padT = 8, padB = 20, dec = decOf(key);
+    const L = chartLayout(N, c.n, c.off, A.fut, W, padR);
+    c.off = L.off;
+    const showN = L.showN, off = L.start, k = all.slice(L.start, L.end), fut = L.fut, slots = L.slots;
     // 軸只看可視K棒（axisRange），指標/斐波遠目標/色帶不撐軸（B1二次修復，見 axisRange 註解）
     const { hi, lo } = axisRange(k);
-    const span = (hi - lo) || 1, X = i => (i + .5) * (W - padR) / slots, Y = v => padT + (hi - v) / span * (H - padT - padB);
-    const bw = Math.max(1, (W - padR) / slots * .65);
-    let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
+    const span = (hi - lo) || 1, X = L.x, Y = v => padT + (hi - v) / span * (H - padT - padB);
+    const bw = L.bw;
+    // svg 尺寸寫 inline，不只靠注入的 stylesheet：CSS 若被頁面重繪洗掉/未套用，
+    // 無 width/height 的 svg 會縮成預設 300x150 貼左上角、右下大片空白（B1三次修復）
+    let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
     const rightLabels = []; // 右軸標籤防重疊：收集後依 y 排序、最小間距 13px 推開
     for (const v of [hi, (hi + lo) / 2, lo]) {
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/>`;
@@ -957,7 +975,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<g class="mk-cross" hidden pointer-events="none"><line class="mk-cv" y1="${padT}" y2="${H - padB}" stroke="#ffffff88" stroke-dasharray="4 3"/><line class="mk-ch" x1="0" x2="${W - padR}" stroke="#ffffff55" stroke-dasharray="4 3"/><circle class="mk-cdot" r="4" fill="none" stroke="#f5c518" stroke-width="2"/><rect class="mk-ctag" x="${W - padR + 1}" width="${padR - 2}" height="20" rx="3" fill="#f5c518"/><text class="mk-cprice" x="${W - padR + 4}" font-size="13" font-weight="800" fill="#1a1300"></text></g>`;
-    g += `<text x="0" y="${H - 4}" font-size="12" fill="#cbb">${k[0].d.slice(2)}</text><text x="${X(showN - 1)}" y="${H - 4}" font-size="12" fill="#cbb" text-anchor="end">${k[k.length - 1].d.slice(2)}${fut ? ' →未來投影' : ''}</text></svg>`;
+    // 日期標籤用完整 YYYY-MM-DD（舊版 slice(2) 的「25-12-30」易誤讀），
+    // 右標籤錨在繪圖區右緣，不因未來投影 slots 停在圖中間（B1三次修復）
+    g += `<text x="0" y="${H - 4}" font-size="12" fill="#cbb">${k[0].d.slice(0, 10)}</text><text x="${W - padR}" y="${H - 4}" font-size="12" fill="#cbb" text-anchor="end">${k[k.length - 1].d.slice(0, 10)}${fut ? ' →未來投影' : ''}</text></svg>`;
     crossState[key] = { k, all, off, showN, slots, W, H, padR, padT, padB, hi, lo, dec, lines: A.lines, subs: A.subs };
     crossState[key].latestHtml = crossInfo(crossState[key], showN - 1)
       + '<br><span class="multik-sub">十字線：滑鼠移上圖、或手指在圖上橫拖，看單根K棒；放開/移開恢復最新。</span>';
@@ -966,7 +986,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     if (legend) g += `<div class="multik-legend">${legend}</div>`;
     for (const s of A.subs) {
       if (s.volBars) { const vb = k.some(b => b.v > 0) ? k : s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
-        let vg = `<svg viewBox="0 0 ${W} 70" role="img" aria-label="成交量">`;
+        let vg = `<svg viewBox="0 0 ${W} 70" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="成交量">`;
         vb.forEach((b, i) => { const x = (i + .5) * (W - padR) / vb.length, h = (b.v || 0) / mx * 54;
           vg += `<rect x="${x - bw / 2}" y="${58 - h}" width="${bw}" height="${Math.max(1, h)}" fill="${b.c >= b.o ? '#ff4d4f' : '#35d07f'}" opacity=".6"/>`; });
         g += vg + `<text x="${W - padR + 4}" y="16" font-size="13" fill="#cbb">成交量</text></svg>`; continue; }
@@ -980,7 +1000,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const W = 720, H = 90, padR = 86;
     const X = i => (i + .5) * (W - padR) / Math.max(seg.length, 1);
     const Y = v => 5 + (hi - v) / ((hi - lo) || 1) * (H - 16);
-    let g = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">`;
+    let g = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="${label}">`;
     if (lo < 0) g += `<line x1="0" x2="${W - padR}" y1="${Y(0)}" y2="${Y(0)}" stroke="#ffffff33"/>`;
     if (hist) hist.forEach((v, i) => { g += `<rect x="${X(i) - 1.5}" y="${Y(Math.max(0, v))}" width="3" height="${Math.max(1, Math.abs(Y(v) - Y(0)))}" fill="${v >= 0 ? '#ff4d4f' : '#35d07f'}" opacity=".6"/>`; });
     for (const [field, col] of series) {
@@ -1373,10 +1393,15 @@ ${groups}
     if (o) c.off = +o.max - +o.value;
     save();
     if (zoomQueued) return; zoomQueued = true;
-    requestAnimationFrame(() => { zoomQueued = false;
+    // rAF 被節流/丟棄時 zoomQueued 會永遠卡 true，之後拉條再怎麼拉都不重繪、
+    // 拉回原根數也不還原（B1三次修復）：加 setTimeout 備援，先到先重繪
+    let ran = false;
+    const run = () => { if (ran) return; ran = true; zoomQueued = false;
       const detail = document.getElementById('multik-detail-card');
       if (detail && detailKey === key) setDetailChart(detail, key, false);
-    });
+    };
+    requestAnimationFrame(run);
+    setTimeout(run, 80);
   });
   document.addEventListener('click', e => {
     const last = e.target.closest?.('[data-mk-last]');
