@@ -86,12 +86,29 @@ for (const bad of [[N, NaN, NaN, NaN], [N, -5, -9, -3], [0, 240, 0, 26], [N, '23
 // 靜態檢查：chart() 走 chartLayout、svg inline 尺寸、rAF 備援、日期全格式
 assert(src.includes('const L = chartLayout(N, c.n, c.off, A.fut, W, padR);'),
   'chart() 須用 chartLayout 統一算可視窗');
-assert(src.includes('class="mk-main-svg"') && src.includes('style="display:block;width:100%;height:auto"'),
+assert(src.includes('class="mk-main-svg"') && src.includes('style="display:block;width:100%;height:auto;max-width:100%"'),
   '主圖 svg 須 inline 尺寸，不只靠注入 stylesheet');
-assert((src.match(/style="display:block;width:100%;height:auto"/g) || []).length >= 3,
+assert((src.match(/style="display:block;width:100%;height:auto;max-width:100%"/g) || []).length >= 3,
   '主圖/成交量/副圖 svg 都須 inline 尺寸');
 assert(src.includes('setTimeout(run, 80)'), '拉條重繪須有 rAF 備援，不可 queued 卡死');
 assert(src.includes('k[0].d.slice(0, 10)') && !src.includes('k[0].d.slice(2)'),
   '日期標籤須完整 YYYY-MM-DD');
+
+// B1 四次修復（防禦性自我修復）靜態檢查：cfg 消毒、svg 固有尺寸、
+// 重繪後量測驗證（svg 寬≥容器90%、K棒 x 填滿70%、根數=showN）、
+// 強制尺寸→整卡重建兩段修復、slider 值夾限、resize 再驗
+assert(src.includes("c.n = c.n == null || !isFinite(+c.n)"), 'cfg 須消毒持久化 n');
+assert(src.includes("c.off = c.off == null || !isFinite(+c.off)"), 'cfg 須消毒持久化 off');
+assert(src.includes('Array.isArray(c.ma)'), 'cfg 須消毒持久化 ma');
+assert((src.match(/width="\$\{W\}"/g) || []).length >= 3, 'svg 須有固有 width/height');
+assert(src.includes('function verifyChart(detail, key, attempt)'), '須有重繪後量測驗證');
+assert(src.includes('svg.getBoundingClientRect().width < cw * .9'), '驗證須量 svg 實際寬佔容器比');
+assert(src.includes('xMax < (720 - 86) * .7'), '驗證須量 K 棒 x 填滿比');
+assert(src.includes("svg.style.setProperty('width', '100%', 'important')"), '第一段修復須 inline !important 強制尺寸');
+assert(src.includes('box.innerHTML = detailHtml(key)'), '第二段修復須走初始渲染路徑整卡重建');
+assert(src.includes('attempt >= 2'), '自我修復須有輪數上限不無限重繪');
+assert(src.includes('scheduleVerify(key)'), '重繪/openDetail 後須排驗證');
+assert(src.includes("addEventListener('resize'"), 'resize/展開後須再驗');
+assert(src.includes('Math.max(20, Math.min(total, Math.floor(+z.value)'), 'slider 值須夾回 [20,total]');
 
 console.log('B1 slider layout OK: 1939根 240→239→240 窗/軸正確還原、bar x 填滿繪圖寬>=80%、60根/off/全部/異常輸入皆有效');

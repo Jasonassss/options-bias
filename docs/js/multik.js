@@ -26,8 +26,14 @@
   if (!Object.keys(ta).length) { try { const old = JSON.parse(localStorage.getItem('txo.multik.ta.v1') || '{}');
     for (const [k, v] of Object.entries(old)) ta[k] = { tf: 'D', n: 120, ma: v.ma || [5, 13, 20, 34, 55, 60, 89], levels: '', on: { bb: !!v.bb, kd: !!v.kd, macd: !!v.macd } }; } catch (e) {} }
   const cfg = k => { const c = ta[k] || (ta[k] = { tf: 'D', n: 120, ma: [5, 13, 20, 34, 55, 60, 89], levels: '', on: {} });
+    // 持久化 cfg 型別消毒（B1 四次修復）：舊版/組合測試寫入的字串 n/off、非陣列 ma、
+    // 非物件 on 一律夾回合法型別，不讓髒狀態進 chart() 算出異常可視窗
+    c.n = c.n == null || !isFinite(+c.n) || +c.n < 0 ? 120 : Math.floor(+c.n);
+    c.off = c.off == null || !isFinite(+c.off) || +c.off < 0 ? 0 : Math.floor(+c.off);
+    c.ma = Array.isArray(c.ma) ? c.ma.filter(p => isFinite(+p) && +p > 0).map(Number) : [5, 13, 20, 34, 55, 60, 89];
+    c.on = c.on && typeof c.on === 'object' ? c.on : {};
     if (!c.fibInit) { c.fibInit = 1; for (const p of [13, 34, 55, 89]) if (!c.ma.includes(p)) c.ma.push(p); c.ma.sort((a, b) => a - b); }
-    c.tf = c.tf || 'D'; c.session = c.session || 'all'; c.n = c.n ?? 120; c.off = c.off || 0; c.ma = c.ma || [5, 13, 20, 34, 55, 60, 89]; c.on = c.on || {}; c.levels = c.levels || ''; return c; };
+    c.tf = c.tf || 'D'; c.session = c.session || 'all'; c.levels = c.levels || ''; return c; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ta)) } catch (e) { } };
 
   const style = document.createElement('style');
@@ -927,7 +933,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const bw = L.bw;
     // svg 尺寸寫 inline，不只靠注入的 stylesheet：CSS 若被頁面重繪洗掉/未套用，
     // 無 width/height 的 svg 會縮成預設 300x150 貼左上角、右下大片空白（B1三次修復）
-    let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
+    let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
     const rightLabels = []; // 右軸標籤防重疊：收集後依 y 排序、最小間距 13px 推開
     for (const v of [hi, (hi + lo) / 2, lo]) {
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/>`;
@@ -986,7 +992,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     if (legend) g += `<div class="multik-legend">${legend}</div>`;
     for (const s of A.subs) {
       if (s.volBars) { const vb = k.some(b => b.v > 0) ? k : s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
-        let vg = `<svg viewBox="0 0 ${W} 70" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="成交量">`;
+        let vg = `<svg viewBox="0 0 ${W} 70" width="${W}" height="70" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%" role="img" aria-label="成交量">`;
         vb.forEach((b, i) => { const x = (i + .5) * (W - padR) / vb.length, h = (b.v || 0) / mx * 54;
           vg += `<rect x="${x - bw / 2}" y="${58 - h}" width="${bw}" height="${Math.max(1, h)}" fill="${b.c >= b.o ? '#ff4d4f' : '#35d07f'}" opacity=".6"/>`; });
         g += vg + `<text x="${W - padR + 4}" y="16" font-size="13" fill="#cbb">成交量</text></svg>`; continue; }
@@ -1000,7 +1006,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const W = 720, H = 90, padR = 86;
     const X = i => (i + .5) * (W - padR) / Math.max(seg.length, 1);
     const Y = v => 5 + (hi - v) / ((hi - lo) || 1) * (H - 16);
-    let g = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto" role="img" aria-label="${label}">`;
+    let g = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%" role="img" aria-label="${label}">`;
     if (lo < 0) g += `<line x1="0" x2="${W - padR}" y1="${Y(0)}" y2="${Y(0)}" stroke="#ffffff33"/>`;
     if (hist) hist.forEach((v, i) => { g += `<rect x="${X(i) - 1.5}" y="${Y(Math.max(0, v))}" width="3" height="${Math.max(1, Math.abs(Y(v) - Y(0)))}" fill="${v >= 0 ? '#ff4d4f' : '#35d07f'}" opacity=".6"/>`; });
     for (const [field, col] of series) {
@@ -1243,6 +1249,7 @@ ${groups}
       if (el) el.hidden = true;
     }
     if (scroll) box.scrollIntoView({ block: 'start' });
+    scheduleVerify(key);
   }
   window.__mkCloseDetail = silent => { if (detailKey) { setDetailKey(null); const b = document.getElementById('multik-detail'); if (b) { b.hidden = true; b.innerHTML = '' } for (const id of ['multik-nav']) { const el = document.getElementById(id); if (el) el.hidden = false } } };
   function closeDetail() {
@@ -1263,7 +1270,59 @@ ${groups}
     if (ch) ch.innerHTML = chart(key, data.items[key].bars || [], true);
     if (rebuildZoom) { const zb = detail.querySelector('[data-mk-zoombar]');
       if (zb) zb.innerHTML = zoomBar(key); }
+    scheduleVerify(key);
   }
+  // B1 四次修復（防禦性自我修復）：正式站拉條 240→239 後主圖擠左上、右下空白、
+  // 拉回 240 不還原、切 60 正常切回 240 仍崩；headless Chromium 帶持久化 cfg
+  //（舊 off/組合測試/斐波覆寫/n=0）、390px/1280px、鍵盤與合成 input 都無法重現，
+  // 座標與軸公式已證明正確。改在每次重繪後量測實際版面：svg 寬須≥容器寬 90%、
+  // K 棒 x 須填到繪圖寬 70% 以上；不合格先以 inline !important 強制尺寸，
+  // 仍不合格就走初始渲染路徑整卡重建（保留捲動），最多兩輪不無限重繪。
+  let verifyToken = 0;
+  function scheduleVerify(key) {
+    const tok = ++verifyToken;
+    const run = () => { if (tok !== verifyToken) return;
+      const detail = document.getElementById('multik-detail-card');
+      if (detail && detailKey === key) verifyChart(detail, key, 0); };
+    requestAnimationFrame(run);
+    setTimeout(run, 150); // rAF 被節流時備援，與拉條重繪同口徑
+  }
+  function verifyChart(detail, key, attempt) {
+    const ch = detail.querySelector('.multik-chart');
+    const svg = ch?.querySelector('svg.mk-main-svg');
+    if (!ch || !svg) return;
+    const cw = ch.clientWidth;
+    if (cw <= 50) { // 容器隱藏/摺疊中量不到寬：等展開（resize）再驗，不誤判不重繪
+      if (attempt < 3) setTimeout(() => { const d = document.getElementById('multik-detail-card');
+        if (d && detailKey === key) verifyChart(d, key, attempt + 1); }, 400);
+      return;
+    }
+    let xMax = 0, bars = 0;
+    svg.querySelectorAll('rect').forEach(x => { if (x.querySelector('title')) {
+      bars++; xMax = Math.max(xMax, +x.getAttribute('x') || 0); } });
+    const st = crossState[key];
+    const bad = () => svg.getBoundingClientRect().width < cw * .9
+      || (bars > 0 && xMax < (720 - 86) * .7)
+      || (st && bars !== st.showN);
+    if (!bad()) return;
+    // 第一段：強制 svg 尺寸（inline !important 蓋過任何外來 stylesheet）
+    svg.setAttribute('width', '720'); svg.setAttribute('height', '300');
+    svg.style.setProperty('display', 'block', 'important');
+    svg.style.setProperty('width', '100%', 'important');
+    svg.style.setProperty('height', 'auto', 'important');
+    svg.style.setProperty('max-width', '100%', 'important');
+    if (!bad() || attempt >= 2) return;
+    // 第二段：以初始渲染路徑整卡重建（detailHtml），保留捲動位置
+    const box = document.getElementById('multik-detail');
+    if (!box || detailKey !== key || !data?.items[key]) return;
+    const m = document.querySelector('main'), y = m ? m.scrollTop : null;
+    box.innerHTML = detailHtml(key);
+    if (m && y != null) m.scrollTop = y;
+    requestAnimationFrame(() => { const d = document.getElementById('multik-detail-card');
+      if (d && detailKey === key) verifyChart(d, key, attempt + 1); });
+  }
+  addEventListener('resize', () => { if (detailKey) scheduleVerify(detailKey); });
+  setInterval(() => { if (detailKey && !mkDragging) scheduleVerify(detailKey); }, 3000); // 崩在重繪外也巡檢修回
   function refreshDetail(key) {
     const detail = document.getElementById('multik-detail-card');
     if (!detail || detailKey !== key || !data?.items[key]) return;
@@ -1383,14 +1442,15 @@ ${groups}
     mkDragging = true; // 鍵盤調整也算拖曳中，直到 change
     const key = (z || o).dataset.mkZoom || (z || o).dataset.mkOff, c = cfg(key);
     const total = barsForTf(key, c.tf).length;
-    if (z) { c.n = +z.value >= total ? 0 : +z.value;
+    if (z) { const v = Math.max(20, Math.min(total, Math.floor(+z.value) || 20)); // 拉條值夾回 [20,total]（B1四次）
+      c.n = v >= total ? 0 : v;
       const val = document.querySelector(`[data-mk-zoom-val="${key}"]`);
-      if (val) val.textContent = `顯示 ${Math.min(+z.value, total)}／${total} 根`;
-      const maxOff = Math.max(0, total - Math.min(+z.value, total));
+      if (val) val.textContent = `顯示 ${v}／${total} 根`;
+      const maxOff = Math.max(0, total - v);
       c.off = Math.max(0, Math.min(c.off || 0, maxOff)); // 無往前看拉條也要夾，縮放拉回才還原（B1）
       const offEl = document.querySelector(`[data-mk-off="${key}"]`);
       if (offEl) { offEl.max = maxOff; offEl.value = maxOff - c.off; } }
-    if (o) c.off = +o.max - +o.value;
+    if (o) c.off = Math.max(0, Math.min(Math.floor(+o.max) || 0, (Math.floor(+o.max) || 0) - (Math.floor(+o.value) || 0)));
     save();
     if (zoomQueued) return; zoomQueued = true;
     // rAF 被節流/丟棄時 zoomQueued 會永遠卡 true，之後拉條再怎麼拉都不重繪、
