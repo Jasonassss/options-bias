@@ -77,7 +77,7 @@ ${cb.dist.map(b => `<tr><td>${esc(b.label)}</td><td class="num">${b.n}</td><td c
 <ul class="cmp-why">
 <li><b>白話：</b>均價會被少數高價CB拉高（目前均價${cb.avg}但中位數只有${cb.median}，≥120的尾巴占${cb.dist[5]?.pct ?? '–'}%）。PR75=把全部CB由低到高排，75%那一檔的價格；低於110占比=有多少CB還沒被炒上去。兩個一起看，才知道是「全面回暖」還是「少數飆股拉均價」。</li>
 <li><b>作者判底參照（2022年底）：</b>低於110占比86%、PR75只有103.65。目前低於110占比${cb.below110_pct}%、PR75 ${cb.p75}——離2022年底那種全面便宜還很遠，不要把現在當歷史大底。</li>
-<li><b>固定門檻會漂移✗：</b>110/103.65是當年市場結構下的數字，CB檔數、利率、發行條件變了門檻就該重估；2007年起的歷史已重建（見上方CB預警），不把固定數字當永遠有效的買訊。轉換價值/溢價率需要現行轉換價（公開清單只有發行時轉換價、沒含調整），算出來不可靠，先不做、不編造。</li>
+<li><b>固定門檻會漂移✗：</b>110/103.65是當年市場結構下的數字，CB檔數、利率、發行條件變了門檻就該重估；2007年起的歷史已重建（見上方CB預警），不把固定數字當永遠有效的買訊。逐檔轉換價值/溢價率見上方專區：現行轉換價改用公開資訊觀測站月檔（公開清單只有發行時轉換價、沒含調整，不可用），期別與覆蓋率明標。</li>
 </ul>`;
     }
 
@@ -150,6 +150,7 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
     el.innerHTML = `<section class="sec"><h2>⑨ CB可轉債專頁（鄭詩翰CB策略）</h2>
 <div id="cbWarn"></div>
+<div id="cbPremium"></div>
 <h3>${cb?.d ? cb.d.slice(5).replace('-', '/') + ' 的' : ''}CB溫度與作者ABC劇本${typeof twClosedNote === 'function' && twClosedNote() ? '（今天' + twClosedNote() + '，顯示上一交易日盤後）' : ''}</h3>
 <div class="kpis">
 <div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
@@ -178,6 +179,7 @@ ${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="s
 <button type="submit" class="pri">儲存手動備援</button><span class="muted">自動值優先，手動只當備援。</span></div></form>
 </section>`;
     window.CBWarn?.mount(el);
+    window.CBPremium?.mount(el);
     el.querySelector('#cbForm2').onsubmit = e => { e.preventDefault();
       cfg = { avg: el.querySelector('#cbAvg2').value.trim(), below: el.querySelector('#cbBelow2').value.trim(), date: el.querySelector('#cbDate2').value };
       save('txo.cbTemp.v1', JSON.stringify(cfg)); render(el); };
@@ -185,6 +187,7 @@ ${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="s
   P.cb = { render, tick: el => { // 長開頁面：market 每分鐘重抓，CB/43MA 資料變了就重畫（打字中不洗掉輸入）
     if (el.contains(document.activeElement) && /INPUT/.test(document.activeElement.tagName)) return;
     window.CBWarn?.tick();
+    window.CBPremium?.tick();
     const bars2 = (S.market?.kline || []).filter(b => b.c > 0);
     const key = [S.market?.cb?.d, S.market?.cb?.avg, S.market?.cb?.below_pct, bars2[bars2.length - 1]?.d, bars2[bars2.length - 1]?.c].join('|');
     if (key !== lastKey) { lastKey = key; render(el); }

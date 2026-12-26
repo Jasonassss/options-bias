@@ -290,3 +290,12 @@ if __name__ == "__main__":
         monthly_black_breakout.live()
     except Exception as ex:  # noqa: BLE001
         print(f"月黑K高點突破結算失敗（不影響 verify_log）：{ex}")
+
+    # CB逐檔溢價率與事件觀察每日結算（觀察層不進燈號）：
+    # 更新逐檔溢價率排行、保存每日快照、登錄低溢價/量增事件結算後5/20日，
+    # 寫 docs/data/cb_premium.json。抓取失敗保留舊檔。
+    try:
+        import cb_premium
+        cb_premium.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"CB逐檔溢價率結算失敗（不影響 verify_log）：{ex}")
