@@ -282,3 +282,11 @@ if __name__ == "__main__":
         monthly_vol_divergence.live()
     except Exception as ex:  # noqa: BLE001
         print(f"月線量價背離結算失敗（不影響 verify_log）：{ex}")
+
+    # 月黑K高點突破觀察每日結算（2026-12-26 加入，觀察層不進燈號）：
+    # 更新觸發狀態與目前讀數、結算觸發後2個月，寫 docs/data/monthly_black.json。
+    try:
+        import monthly_black_breakout
+        monthly_black_breakout.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"月黑K高點突破結算失敗（不影響 verify_log）：{ex}")
