@@ -1,0 +1,172 @@
+{
+ "updated": "2026-12-24",
+ "source": "backtests/how_seller_gex.py 自算 docs/data/chain.json（期交所盤後逐履約價OI/結算價，履約價±1500點截斷）",
+ "note": "觀察層不進燈號。最大痛點吸引力與GEX牆擋住率回測皆不顯著（max_pain.py／gex_random.py，作者圖自註亦同），不可單靠做多做空。",
+ "current": {
+  "date": "2026-12-24",
+  "code": "202612F4",
+  "expiry": "12/28 週五週選（F4）",
+  "expiry_date": "2026-12-28",
+  "fut_close": 38306,
+  "strike_range": [
+   36800,
+   39800
+  ],
+  "total_oi": 48350,
+  "pain": {
+   "max_pain": 37350,
+   "breakeven_lo": 35923,
+   "breakeven_hi": 38489,
+   "premium_pts": 23330638
+  },
+  "gex": {
+   "wall_up": 39000,
+   "wall_dn": 37500,
+   "net_up": 39000,
+   "net_dn": 37900,
+   "net_yi": 39.8
+  },
+  "walls": {
+   "max_call_wall": 39000,
+   "max_call_oi": 2341,
+   "first_call": 39000,
+   "first_call_oi": 2341,
+   "first_put": 37600,
+   "first_put_oi": 1071,
+   "max_put_wall": 37500,
+   "max_put_oi": 2081
+  }
+ },
+ "author_check": {
+  "basis": "本站 chain.json 2026-12-24 盤後（202612F4、台指期收38,306、履約價36,800–39,800截斷）自算；權利金用結算價市值估算",
+  "max_pain": {
+   "author": 37350,
+   "ours": 37350,
+   "diff": 0
+  },
+  "breakeven_hi": {
+   "author": 38504,
+   "ours": 38489,
+   "diff": -15
+  },
+  "breakeven_lo": {
+   "author": 36008,
+   "ours": 35923,
+   "diff": -85
+  },
+  "gex_up": {
+   "author": 39000,
+   "ours_wall": 39000,
+   "ours_net": 39000
+  },
+  "gex_dn": {
+   "author": 37900,
+   "ours_wall": 37500,
+   "ours_net": 37900,
+   "note": "作者37,900=淨Gamma最大下方價位口徑；本站牆口徑（下方賣權Gamma最大）為37,500，兩口徑不同不混"
+  },
+  "gex_net_yi": {
+   "author": 48.9,
+   "ours": 39.8,
+   "diff": -9.1,
+   "note": "差異可能來自履約價範圍截斷、IV/T/標的價口徑，本站不湊數"
+  },
+  "oi_mass": {
+   "author": 37500,
+   "ours_max_put_wall": 37500,
+   "ours_max_put_oi": 2081,
+   "ours_first_put": 37600
+  },
+  "supertrend": {
+   "author": 38314,
+   "note": "參數未公開，本站無法複算，只登錄價位結算"
+  }
+ },
+ "claim": {
+  "id": "how-20261227-1228",
+  "author": "How@howrrr.07",
+  "posted": "2026-12-27T14:43:00+08:00",
+  "url": "https://www.threads.com/@howrrr.07/post/DhcT6i3kh-7",
+  "target_date": "2026-12-28",
+  "contract": "202612F4（12/28 到期；作者圖稱 W4）",
+  "author_numbers": {
+   "max_pain": 37350,
+   "breakeven_lo": 36008,
+   "breakeven_hi": 38504,
+   "gex_net_yi": 48.9,
+   "gex_up": 39000,
+   "gex_dn": 37900,
+   "oi_mass": 37500,
+   "supertrend": 38314,
+   "night_high": 38746,
+   "night_pullback": 37988,
+   "fut_close_1224": 38306
+  },
+  "items": [
+   {
+    "key": "open_low_close_high",
+    "label": "開低走高",
+    "def": "12/28 台指期日盤開盤<38,306（前收）且收盤>開盤"
+   },
+   {
+    "key": "red_k",
+    "label": "日K收紅",
+    "def": "12/28 收盤>開盤"
+   },
+   {
+    "key": "above_38314",
+    "label": "站回38,314",
+    "def": "12/28 收盤>38,314（SuperTrend參數未公開，只結算價位）"
+   },
+   {
+    "key": "hold_37900",
+    "label": "守37,900",
+    "def": "12/28 日低≥37,900（跌破拉回不算守，收盤另記）"
+   },
+   {
+    "key": "hold_37500",
+    "label": "守37,500",
+    "def": "12/28 日低≥37,500（跌破拉回不算守，收盤另記）"
+   }
+  ],
+  "status": "待結算",
+  "settlement": null
+ },
+ "history": [
+  {
+   "date": "2026-12-24",
+   "code": "202612F4",
+   "expiry": "12/28 週五週選（F4）",
+   "expiry_date": "2026-12-28",
+   "fut_close": 38306,
+   "strike_range": [
+    36800,
+    39800
+   ],
+   "total_oi": 48350,
+   "pain": {
+    "max_pain": 37350,
+    "breakeven_lo": 35923,
+    "breakeven_hi": 38489,
+    "premium_pts": 23330638
+   },
+   "gex": {
+    "wall_up": 39000,
+    "wall_dn": 37500,
+    "net_up": 39000,
+    "net_dn": 37900,
+    "net_yi": 39.8
+   },
+   "walls": {
+    "max_call_wall": 39000,
+    "max_call_oi": 2341,
+    "first_call": 39000,
+    "first_call_oi": 2341,
+    "first_put": 37600,
+    "first_put_oi": 1071,
+    "max_put_wall": 37500,
+    "max_put_oi": 2081
+   }
+  }
+ ]
+}
