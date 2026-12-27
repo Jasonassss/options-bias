@@ -1,0 +1,914 @@
+{
+ "updated": "2026-12-24 13:40",
+ "method": "本站代理版（非南哥原版）：4H與1H結構趨勢（最後一次BOS方向：收上擺盪高=多、收破擺盪低=空，日盤K合成）同向，5分K刺破36根內最近擺盪低/高Sweep、3根內收回、12根內BOS實體穿越內部擺盪高/低、12根內回測BOS價0.1%內同向K確認，下一根日盤K開盤進場；停損Sweep極值外0.2%、停利2R、最多抱5個交易日、夜盤只監控停損停利不出新倉；來回成本滑價7點。資料=期交所每筆成交合成kline_5m（量最大月合約，免費歷史約30個交易日、repo累積保留60個交易日）",
+ "reading": {
+  "data_through": "2026-12-24 13:40",
+  "data_through_session": "日盤",
+  "last_day_close": 38306,
+  "last_day_date": "2026-12-24",
+  "bars_total": 7515,
+  "day_bars": 1971,
+  "first_bar": "2026-11-09 15:00",
+  "bos_day": {
+   "trend4": 1,
+   "trend4_why": "12/21收39,873站上擺盪高37,829後未跌破擺盪低",
+   "trend1": -1,
+   "trend1_why": "12/24收38,190跌破擺盪低39,276後未站上擺盪高"
+  },
+  "bos_all": {
+   "trend4": -1,
+   "trend4_why": "12/24收37,989跌破擺盪低38,053後未站上擺盪高",
+   "trend1": 1,
+   "trend1_why": "12/24收38,060站上擺盪高37,964後未跌破擺盪低"
+  },
+  "structure_day": {
+   "trend4": 1,
+   "trend4_why": "HH 37,829->39,965、HL 34,982->37,305",
+   "trend1": -1,
+   "trend1_why": "LH 39,965->38,471、LL 39,276->37,305"
+  },
+  "structure_all": {
+   "trend4": -1,
+   "trend4_why": "LH 40,074->39,094、LL 38,053->37,272",
+   "trend1": 1,
+   "trend1_why": "HH 37,964->38,471、HL 37,272->37,777"
+  },
+  "ma_day": {
+   "trend4": -1,
+   "trend4_why": "收38,306<MA10 38,637且均線向下",
+   "trend1": -1,
+   "trend1_why": "收38,306<MA20 38,719且均線向下"
+  },
+  "ma_all": {
+   "trend4": 1,
+   "trend4_why": "收38,306>MA10 38,005且均線向上",
+   "trend1": 1,
+   "trend1_why": "收38,306>MA20 37,873且均線向上"
+  },
+  "primary_stats": {
+   "n": 8,
+   "open": 0,
+   "win_pct": 37.5,
+   "expectancy_r": 0.109,
+   "total_r": 0.88,
+   "median_r": -1.012,
+   "best_r": 1.99,
+   "worst_r": -1.03,
+   "max_dd_r": -5.09,
+   "avg_pts": 189.8,
+   "total_pts": 1518.0,
+   "avg_risk_pts": 521.1,
+   "r_dist": {
+    "stop": 5,
+    "target": 3,
+    "time_exit": 0
+   },
+   "long_n": 2,
+   "short_n": 6,
+   "exit_night": 7,
+   "exit_day": 1
+  },
+  "open_position": null
+ },
+ "backtest_frozen": {
+  "frozen_on": "2026-12-24 13:40",
+  "variants": {
+   "primary_BOS趨勢_日盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.109,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -5.09,
+     "avg_pts": 189.8,
+     "total_pts": 1518.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "BOS趨勢_全盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.11,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.02,
+     "max_dd_r": -4.06,
+     "avg_pts": 159.8,
+     "total_pts": 1278.1,
+     "avg_risk_pts": 537.0,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 3,
+     "short_n": 5,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "嚴格HHHL趨勢_日盤趨勢": {
+    "stats": {
+     "n": 3,
+     "open": 0,
+     "win_pct": 0.0,
+     "expectancy_r": -1.02,
+     "total_r": -3.06,
+     "median_r": -1.019,
+     "best_r": -1.01,
+     "worst_r": -1.03,
+     "max_dd_r": -3.06,
+     "avg_pts": -397.3,
+     "total_pts": -1191.8,
+     "avg_risk_pts": 390.3,
+     "r_dist": {
+      "stop": 3,
+      "target": 0,
+      "time_exit": 0
+     },
+     "long_n": 0,
+     "short_n": 3,
+     "exit_night": 3,
+     "exit_day": 0
+    },
+    "setups": 29,
+    "skipped_trend": 24
+   },
+   "均線趨勢_日盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 25.0,
+     "expectancy_r": -0.265,
+     "total_r": -2.12,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -6.09,
+     "avg_pts": -171.0,
+     "total_pts": -1368.2,
+     "avg_risk_pts": 575.4,
+     "r_dist": {
+      "stop": 6,
+      "target": 2,
+      "time_exit": 0
+     },
+     "long_n": 3,
+     "short_n": 5,
+     "exit_night": 8,
+     "exit_day": 0
+    },
+    "setups": 29,
+    "skipped_trend": 17
+   },
+   "均線趨勢_全盤趨勢": {
+    "stats": {
+     "n": 7,
+     "open": 0,
+     "win_pct": 42.9,
+     "expectancy_r": 0.269,
+     "total_r": 1.88,
+     "median_r": -1.014,
+     "best_r": 1.99,
+     "worst_r": -1.02,
+     "max_dd_r": -3.05,
+     "avg_pts": 312.2,
+     "total_pts": 2185.7,
+     "avg_risk_pts": 485.0,
+     "r_dist": {
+      "stop": 4,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 5,
+     "exit_night": 6,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 19
+   },
+   "無趨勢濾網_只看5分型態": {
+    "stats": {
+     "n": 21,
+     "open": 0,
+     "win_pct": 33.3,
+     "expectancy_r": -0.102,
+     "total_r": -2.14,
+     "median_r": -1.013,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -10.19,
+     "avg_pts": -50.4,
+     "total_pts": -1059.1,
+     "avg_risk_pts": 487.2,
+     "r_dist": {
+      "stop": 14,
+      "target": 6,
+      "time_exit": 1
+     },
+     "long_n": 8,
+     "short_n": 13,
+     "exit_night": 14,
+     "exit_day": 7
+    },
+    "setups": 29,
+    "skipped_trend": 0
+   },
+   "區間版進場_BOS趨勢": {
+    "stats": {
+     "n": 3,
+     "open": 0,
+     "win_pct": 66.7,
+     "expectancy_r": 0.991,
+     "total_r": 2.97,
+     "median_r": 1.991,
+     "best_r": 1.99,
+     "worst_r": -1.01,
+     "max_dd_r": -1.01,
+     "avg_pts": 831.7,
+     "total_pts": 2495.1,
+     "avg_risk_pts": 779.8,
+     "r_dist": {
+      "stop": 1,
+      "target": 2,
+      "time_exit": 0
+     },
+     "long_n": 0,
+     "short_n": 3,
+     "exit_night": 2,
+     "exit_day": 1
+    },
+    "setups": 9,
+    "skipped_trend": 5
+   },
+   "primary_日盤收盤出場": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 75.0,
+     "expectancy_r": -0.01,
+     "total_r": -0.08,
+     "median_r": 0.146,
+     "best_r": 0.34,
+     "worst_r": -0.7,
+     "max_dd_r": -1.12,
+     "avg_pts": -11.0,
+     "total_pts": -88.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 0,
+      "target": 0,
+      "time_exit": 8
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 0,
+     "exit_day": 8
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "primary_夜盤也進場_對照": {
+    "stats": {
+     "n": 27,
+     "open": 0,
+     "win_pct": 33.3,
+     "expectancy_r": -0.071,
+     "total_r": -1.91,
+     "median_r": -1.015,
+     "best_r": 2.46,
+     "worst_r": -1.91,
+     "max_dd_r": -8.26,
+     "avg_pts": -61.1,
+     "total_pts": -1650.8,
+     "avg_risk_pts": 359.2,
+     "r_dist": {
+      "stop": 18,
+      "target": 9,
+      "time_exit": 0
+     },
+     "long_n": 5,
+     "short_n": 22,
+     "exit_night": 16,
+     "exit_day": 11
+    },
+    "setups": 157,
+    "skipped_trend": 82
+   },
+   "primary_回測容忍0.2%": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.109,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -5.09,
+     "avg_pts": 189.8,
+     "total_pts": 1518.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 32,
+    "skipped_trend": 19
+   },
+   "primary_成本0點": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.125,
+     "total_r": 1.0,
+     "median_r": -1.0,
+     "best_r": 2.0,
+     "worst_r": -1.0,
+     "max_dd_r": -5.0,
+     "avg_pts": 196.8,
+     "total_pts": 1574.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "primary_成本15點": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.092,
+     "total_r": 0.73,
+     "median_r": -1.026,
+     "best_r": 1.98,
+     "worst_r": -1.06,
+     "max_dd_r": -5.19,
+     "avg_pts": 181.8,
+     "total_pts": 1454.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   }
+  },
+  "primary_trades": [
+   {
+    "direction": -1,
+    "sweep_time": "2026-11-17 11:30",
+    "bos_time": "2026-11-17 12:00",
+    "retest_time": "2026-11-17 12:05",
+    "entry_time": "2026-11-17 12:10",
+    "entry": 40362,
+    "stop": 41202.2,
+    "target": 38681.5,
+    "risk_pts": 840.2,
+    "risk_pct": 2.08,
+    "bos_level": 40551,
+    "sweep_extreme": 41120,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停利2R",
+    "exit_time": "2026-11-19 11:05",
+    "exit": 38681.5,
+    "pts": 1673.5,
+    "r": 1.992,
+    "exit_session": "日盤"
+   },
+   {
+    "direction": -1,
+    "sweep_time": "2026-11-20 11:45",
+    "bos_time": "2026-11-20 12:20",
+    "retest_time": "2026-11-20 12:25",
+    "entry_time": "2026-11-20 12:30",
+    "entry": 35972,
+    "stop": 36711.3,
+    "target": 34493.4,
+    "risk_pts": 739.3,
+    "risk_pct": 2.06,
+    "bos_level": 36062,
+    "sweep_extreme": 36638,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停利2R",
+    "exit_time": "2026-11-21 01:00",
+    "exit": 34493.4,
+    "pts": 1471.6,
+    "r": 1.991,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": 1,
+    "sweep_time": "2026-12-01 12:15",
+    "bos_time": "2026-12-01 12:35",
+    "retest_time": "2026-12-01 12:55",
+    "entry_time": "2026-12-01 13:00",
+    "entry": 41880,
+    "stop": 41388.1,
+    "target": 42863.9,
+    "risk_pts": 491.9,
+    "risk_pct": 1.17,
+    "bos_level": 41832,
+    "sweep_extreme": 41471,
+    "trend4": 1,
+    "trend1": 1,
+    "exit_reason": "停損",
+    "exit_time": "2026-12-01 15:25",
+    "exit": 41388.1,
+    "pts": -498.9,
+    "r": -1.014,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": -1,
+    "sweep_time": "2026-12-09 09:55",
+    "bos_time": "2026-12-09 10:55",
+    "retest_time": "2026-12-09 11:05",
+    "entry_time": "2026-12-09 11:10",
+    "entry": 38338,
+    "stop": 39059.0,
+    "target": 36896.1,
+    "risk_pts": 721.0,
+    "risk_pct": 1.88,
+    "bos_level": 38432,
+    "sweep_extreme": 38981,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停損",
+    "exit_time": "2026-12-09 20:35",
+    "exit": 39059.0,
+    "pts": -728.0,
+    "r": -1.01,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": -1,
+    "sweep_time": "2026-12-10 11:35",
+    "bos_time": "2026-12-10 12:10",
+    "retest_time": "2026-12-10 12:15",
+    "entry_time": "2026-12-10 12:20",
+    "entry": 38939,
+    "stop": 39346.5,
+    "target": 38123.9,
+    "risk_pts": 407.5,
+    "risk_pct": 1.05,
+    "bos_level": 39005,
+    "sweep_extreme": 39268,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停損",
+    "exit_time": "2026-12-10 21:30",
+    "exit": 39346.5,
+    "pts": -414.5,
+    "r": -1.017,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": -1,
+    "sweep_time": "2026-12-11 11:30",
+    "bos_time": "2026-12-11 12:00",
+    "retest_time": "2026-12-11 12:50",
+    "entry_time": "2026-12-11 12:55",
+    "entry": 36624,
+    "stop": 36996.8,
+    "target": 35878.3,
+    "risk_pts": 372.8,
+    "risk_pct": 1.02,
+    "bos_level": 36633,
+    "sweep_extreme": 36923,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停損",
+    "exit_time": "2026-12-11 19:50",
+    "exit": 36996.8,
+    "pts": -379.8,
+    "r": -1.019,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": -1,
+    "sweep_time": "2026-12-14 12:00",
+    "bos_time": "2026-12-14 12:20",
+    "retest_time": "2026-12-14 12:30",
+    "entry_time": "2026-12-14 12:35",
+    "entry": 37126,
+    "stop": 37387.6,
+    "target": 36602.7,
+    "risk_pts": 261.6,
+    "risk_pct": 0.7,
+    "bos_level": 37153,
+    "sweep_extreme": 37313,
+    "trend4": -1,
+    "trend1": -1,
+    "exit_reason": "停損",
+    "exit_time": "2026-12-14 15:10",
+    "exit": 37387.6,
+    "pts": -268.6,
+    "r": -1.027,
+    "exit_session": "夜盤"
+   },
+   {
+    "direction": 1,
+    "sweep_time": "2026-12-18 12:05",
+    "bos_time": "2026-12-18 12:20",
+    "retest_time": "2026-12-18 12:35",
+    "entry_time": "2026-12-18 12:40",
+    "entry": 38681,
+    "stop": 38346.2,
+    "target": 39350.7,
+    "risk_pts": 334.8,
+    "risk_pct": 0.87,
+    "bos_level": 38602,
+    "sweep_extreme": 38423,
+    "trend4": 1,
+    "trend1": 1,
+    "exit_reason": "停利2R",
+    "exit_time": "2026-12-18 22:40",
+    "exit": 39350.7,
+    "pts": 662.7,
+    "r": 1.979,
+    "exit_session": "夜盤"
+   }
+  ]
+ },
+ "backtest_latest": {
+  "as_of": "2026-12-24 13:40",
+  "variants": {
+   "primary_BOS趨勢_日盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.109,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -5.09,
+     "avg_pts": 189.8,
+     "total_pts": 1518.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "BOS趨勢_全盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.11,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.02,
+     "max_dd_r": -4.06,
+     "avg_pts": 159.8,
+     "total_pts": 1278.1,
+     "avg_risk_pts": 537.0,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 3,
+     "short_n": 5,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "嚴格HHHL趨勢_日盤趨勢": {
+    "stats": {
+     "n": 3,
+     "open": 0,
+     "win_pct": 0.0,
+     "expectancy_r": -1.02,
+     "total_r": -3.06,
+     "median_r": -1.019,
+     "best_r": -1.01,
+     "worst_r": -1.03,
+     "max_dd_r": -3.06,
+     "avg_pts": -397.3,
+     "total_pts": -1191.8,
+     "avg_risk_pts": 390.3,
+     "r_dist": {
+      "stop": 3,
+      "target": 0,
+      "time_exit": 0
+     },
+     "long_n": 0,
+     "short_n": 3,
+     "exit_night": 3,
+     "exit_day": 0
+    },
+    "setups": 29,
+    "skipped_trend": 24
+   },
+   "均線趨勢_日盤趨勢": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 25.0,
+     "expectancy_r": -0.265,
+     "total_r": -2.12,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -6.09,
+     "avg_pts": -171.0,
+     "total_pts": -1368.2,
+     "avg_risk_pts": 575.4,
+     "r_dist": {
+      "stop": 6,
+      "target": 2,
+      "time_exit": 0
+     },
+     "long_n": 3,
+     "short_n": 5,
+     "exit_night": 8,
+     "exit_day": 0
+    },
+    "setups": 29,
+    "skipped_trend": 17
+   },
+   "均線趨勢_全盤趨勢": {
+    "stats": {
+     "n": 7,
+     "open": 0,
+     "win_pct": 42.9,
+     "expectancy_r": 0.269,
+     "total_r": 1.88,
+     "median_r": -1.014,
+     "best_r": 1.99,
+     "worst_r": -1.02,
+     "max_dd_r": -3.05,
+     "avg_pts": 312.2,
+     "total_pts": 2185.7,
+     "avg_risk_pts": 485.0,
+     "r_dist": {
+      "stop": 4,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 5,
+     "exit_night": 6,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 19
+   },
+   "無趨勢濾網_只看5分型態": {
+    "stats": {
+     "n": 21,
+     "open": 0,
+     "win_pct": 33.3,
+     "expectancy_r": -0.102,
+     "total_r": -2.14,
+     "median_r": -1.013,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -10.19,
+     "avg_pts": -50.4,
+     "total_pts": -1059.1,
+     "avg_risk_pts": 487.2,
+     "r_dist": {
+      "stop": 14,
+      "target": 6,
+      "time_exit": 1
+     },
+     "long_n": 8,
+     "short_n": 13,
+     "exit_night": 14,
+     "exit_day": 7
+    },
+    "setups": 29,
+    "skipped_trend": 0
+   },
+   "區間版進場_BOS趨勢": {
+    "stats": {
+     "n": 3,
+     "open": 0,
+     "win_pct": 66.7,
+     "expectancy_r": 0.991,
+     "total_r": 2.97,
+     "median_r": 1.991,
+     "best_r": 1.99,
+     "worst_r": -1.01,
+     "max_dd_r": -1.01,
+     "avg_pts": 831.7,
+     "total_pts": 2495.1,
+     "avg_risk_pts": 779.8,
+     "r_dist": {
+      "stop": 1,
+      "target": 2,
+      "time_exit": 0
+     },
+     "long_n": 0,
+     "short_n": 3,
+     "exit_night": 2,
+     "exit_day": 1
+    },
+    "setups": 9,
+    "skipped_trend": 5
+   },
+   "primary_日盤收盤出場": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 75.0,
+     "expectancy_r": -0.01,
+     "total_r": -0.08,
+     "median_r": 0.146,
+     "best_r": 0.34,
+     "worst_r": -0.7,
+     "max_dd_r": -1.12,
+     "avg_pts": -11.0,
+     "total_pts": -88.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 0,
+      "target": 0,
+      "time_exit": 8
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 0,
+     "exit_day": 8
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "primary_夜盤也進場_對照": {
+    "stats": {
+     "n": 27,
+     "open": 0,
+     "win_pct": 33.3,
+     "expectancy_r": -0.071,
+     "total_r": -1.91,
+     "median_r": -1.015,
+     "best_r": 2.46,
+     "worst_r": -1.91,
+     "max_dd_r": -8.26,
+     "avg_pts": -61.1,
+     "total_pts": -1650.8,
+     "avg_risk_pts": 359.2,
+     "r_dist": {
+      "stop": 18,
+      "target": 9,
+      "time_exit": 0
+     },
+     "long_n": 5,
+     "short_n": 22,
+     "exit_night": 16,
+     "exit_day": 11
+    },
+    "setups": 157,
+    "skipped_trend": 82
+   },
+   "primary_回測容忍0.2%": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.109,
+     "total_r": 0.88,
+     "median_r": -1.012,
+     "best_r": 1.99,
+     "worst_r": -1.03,
+     "max_dd_r": -5.09,
+     "avg_pts": 189.8,
+     "total_pts": 1518.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 32,
+    "skipped_trend": 19
+   },
+   "primary_成本0點": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.125,
+     "total_r": 1.0,
+     "median_r": -1.0,
+     "best_r": 2.0,
+     "worst_r": -1.0,
+     "max_dd_r": -5.0,
+     "avg_pts": 196.8,
+     "total_pts": 1574.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   },
+   "primary_成本15點": {
+    "stats": {
+     "n": 8,
+     "open": 0,
+     "win_pct": 37.5,
+     "expectancy_r": 0.092,
+     "total_r": 0.73,
+     "median_r": -1.026,
+     "best_r": 1.98,
+     "worst_r": -1.06,
+     "max_dd_r": -5.19,
+     "avg_pts": 181.8,
+     "total_pts": 1454.0,
+     "avg_risk_pts": 521.1,
+     "r_dist": {
+      "stop": 5,
+      "target": 3,
+      "time_exit": 0
+     },
+     "long_n": 2,
+     "short_n": 6,
+     "exit_night": 7,
+     "exit_day": 1
+    },
+    "setups": 29,
+    "skipped_trend": 16
+   }
+  }
+ },
+ "forward_log": [],
+ "forward_stats": {
+  "n": 0,
+  "open": 0
+ }
+}

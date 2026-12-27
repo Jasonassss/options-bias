@@ -308,3 +308,12 @@ if __name__ == "__main__":
         how_seller_gex.live()
     except Exception as ex:  # noqa: BLE001
         print(f"How賣方損平GEX結算失敗（不影響 verify_log）：{ex}")
+
+    # 南哥多週期裸K結構觀察每日結算（2026-12-27加入，觀察層不進燈號）：
+    # 更新4H/1H趨勢讀數、登錄前向訊號（2026-12-28起、不覆寫）並結算，
+    # 寫 docs/data/nange_mtf.json。
+    try:
+        import nange_mtf_structure
+        nange_mtf_structure.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"南哥多週期裸K結構結算失敗（不影響 verify_log）：{ex}")
