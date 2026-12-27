@@ -6,7 +6,11 @@
    與④決策頁的 SC/SP 牆不同：那個是當日賣方成交估算，這個是期交所盤後未平倉。
    v4（2026-12-24）：加「OI增倉簇」觀察區塊（cocola945945 案例）：約300點寬
    區間單日增倉總和（新錢堆在哪），與牆的存量分開；增倉看不到買賣身分，
-   backtests/oi_cluster.py 每日結算讀 docs/data/oicluster.json，不進燈號。 */
+   backtests/oi_cluster.py 每日結算讀 docs/data/oicluster.json，不進燈號。
+   v6（2026-12-27）：加「How賣方損平＋GEX牆核對」觀察區塊：最大痛點曲線與
+   Gamma 本來就有（③莊家／Gamma頁），不重複建卡；只補賣方損平上下點、
+   GEX牆兩口徑（本站牆口徑 vs 淨Gamma最大價位）與 How 12/28 五項主張
+   結算，backtests/how_seller_gex.py 每日結算讀 how_seller_gex.json。 */
 (() => {
   const NEAR = 0.003, BREAK = 0.001, KEY = 'txo.oiwall.v1', CFG = 'txo.oiwallCfg.v1';
   const rd = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d } catch (e) { return d } };
@@ -63,7 +67,7 @@
     }
     if (dirty) wr(KEY, st);
   }
-  let html = '', LV = null, lvAt = 0, CL = null;
+  let html = '', LV = null, lvAt = 0, CL = null, HG = null;
   // 後端盤中提醒（backend/wall_push.py：牆＋GEX＋SC/SP 牆）。後端是新版就由它判斷，網頁不重複響
   let BE = null, beAt = 0; const seen = new Set();
   async function loadBackend() {
@@ -86,6 +90,7 @@
     if (Date.now() - lvAt < 6e5) return; lvAt = Date.now();
     try { LV = await getJSON('data/oiwall_live.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 讀不到就不顯示這段 */ }
     try { CL = await getJSON('data/oicluster.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 同上 */ }
+    try { HG = await getJSON('data/how_seller_gex.json?t=' + Math.floor(Date.now() / 6e5), 8000) } catch (e) { /* 同上 */ }
   }
   function liveHTML() {
     const m = LV?.stats?.max; if (!m) return '';
@@ -103,6 +108,27 @@
       + (cur ? `<p>目前讀數（${esc(cur.date)} 盤後，${esc(cur.code)}，昨收 ${n(cur.base_price)}）：上方Call簇 <b>${zone(cur.call)}</b>；下方Put簇 <b>${zone(cur.put)}</b>。</p>` : '<p>目前增倉簇讀數未取得（不編造）。</p>')
       + (last ? `<p class="muted">登錄事件：${last}。首筆作者案例12/23上方簇37,700～38,000隔日被突破、下方簇37,000～37,300守住。</p>` : '')
       + (btTxt ? `<p class="muted">${btTxt}</p>` : '');
+  }
+
+  function howHTML() {
+    if (!HG?.current) return '';
+    const cur = HG.current, p = cur.pain || {}, g = cur.gex || {}, w = cur.walls || {};
+    const chk = HG.author_check, cl = HG.claim || {};
+    const diff = d => d == null ? '' : `（差 ${d > 0 ? '+' : ''}${n(d)}）`;
+    const chkTxt = chk ? `<p class="muted">作者數字核對（12/24圖 vs 本站同日自算，履約價${n(cur.strike_range?.[0])}–${n(cur.strike_range?.[1])}截斷、權利金用結算價估算）：賣方最大獲利作者 ${n(chk.max_pain.author)}、本站 ${n(chk.max_pain.ours)}${diff(chk.max_pain.diff)}；上損平作者 ${n(chk.breakeven_hi.author)}、本站 ${n(chk.breakeven_hi.ours)}${diff(chk.breakeven_hi.diff)}；下損平作者 ${n(chk.breakeven_lo.author)}、本站 ${n(chk.breakeven_lo.ours)}${diff(chk.breakeven_lo.diff)}（損平差可能來自範圍外履約價，本站不湊數）；GEX壓力作者 ${n(chk.gex_up.author)}、本站 ${n(chk.gex_up.ours_wall)}；GEX支撐作者 ${n(chk.gex_dn.author)}＝淨Gamma最大下方價位口徑，本站同口徑 ${n(chk.gex_dn.ours_net)}、牆口徑（下方賣權Gamma最大）${n(chk.gex_dn.ours_wall)}，兩口徑不同不混；淨GEX作者 +${chk.gex_net_yi.author}億、本站 +${chk.gex_net_yi.ours}億（差 ${chk.gex_net_yi.diff}億，範圍截斷與IV口徑差）；未平倉大量作者 ${n(chk.oi_mass.author)}、本站最大Put牆 ${n(chk.oi_mass.ours_max_put_wall)}（${n(chk.oi_mass.ours_max_put_oi)}口）一致。SuperTrend ${n(chk.supertrend.author)} 參數未公開無法複算，只登錄價位結算。</p>` : '';
+    const st = cl.settlement;
+    const items = (cl.items || []).map(it => {
+      const r = st?.results?.[it.key];
+      return `${esc(it.label)}${st ? (r ? ' ✓命中' : ' ✗未命中') : '（待結算）'}`;
+    }).join('；');
+    const settleTxt = st
+      ? `<p>How 12/28主張結算（台指期日盤 開${n(st.o)} 高${n(st.h)} 低${n(st.l)} 收${n(st.c)}，前收${n(st.prev_close)}）：${items}，共命中 ${st.hits}/${st.of}。定義：開低走高=開&lt;前收且收&gt;開；站回=收&gt;38,314；守=日低不破該價（跌破拉回不算守）。</p>`
+      : `<p>How 12/28主張待結算（12/27 14:43台北，主觀撐住開低走高）：${items}。定義先凍結：開低走高=開&lt;38,306且收&gt;開；日K收紅=收&gt;開；站回=收&gt;38,314；守37,900／37,500=日低不破該價（跌破拉回不算守，收盤另記）。12/28日K出來後每日結算自動填，不覆寫登錄。</p>`;
+    return `<p><b>How賣方損平＋GEX牆核對（觀察・不進燈號）：</b>做什麼用：把這組選擇權全部未平倉假設是賣方部位，算結算在哪個價位賣方最賺（最大痛點，曲線在③莊家頁）、結算在哪兩個價位賣方剛好不賺不賠（損平上下點），再看造市避險的Gamma集中在哪（GEX牆，明細在③Gamma頁）。看多久：只看這組週選擇權到期前（目前${esc(cur.expiry || '')}，到期後換下一組合約重算，舊價位作廢）。</p>`
+      + `<p>目前讀數（${esc(cur.date || '')}盤後，${esc(cur.code || '')}，台指期收 ${n(cur.fut_close)}）：最大痛點 <b>${n(p.max_pain)}</b>，損平區間 <b>${n(p.breakeven_lo)}–${n(p.breakeven_hi)}</b>；GEX牆口徑壓力 ${n(g.wall_up)}／支撐 ${n(g.wall_dn)}，淨Gamma最大價位上方 ${n(g.net_up)}／下方 ${n(g.net_dn)}，淨GEX ${g.net_yi >= 0 ? '+' : ''}${g.net_yi}億；最大Call牆 ${n(w.max_call_wall)}（${n(w.max_call_oi)}口）、最大Put牆 ${n(w.max_put_wall)}（${n(w.max_put_oi)}口）。</p>`
+      + `<p class="muted">代表什麼：現價在損平區間內，代表以結算價估算賣方整體還在賺；衝出上損平或跌破下損平，賣方整體轉虧，避險買賣可能變急、波動放大。淨GEX為正時避險傾向逆勢（漲賣跌買、壓波動），為負時順勢放大。對後續影響：只當位置與波動背景，靠近牆或損平邊界時多看一眼收盤守不守得住，不預測方向。失效條件：合約到期、未平倉大換倉、或價格收盤站上上損平／跌破下損平後這組數字就不再是支撐壓力，換新合約重算。怎麼用：配合未平倉牆與增倉簇看「錢堆在哪」，三者同價位才比較值得留意；單獨亮起不做多不做空。</p>`
+      + `<p class="muted"><b>準不準：</b>本站回測最大痛點吸引力不成立（480個合約往痛點走41–48%），GEX牆擋住率只比隨機略高、不顯著（作者圖自註3年回測亦同）。所以這區只核對數字與結算主張，<b>不可單靠它做多或做空</b>，不進燈號。</p>`
+      + chkTxt + settleTxt;
   }
   function render() {
     const host = $('tqscroll'); if (!host) return;
@@ -123,7 +149,7 @@
 ${c.expiry_date === today ? '<p class="warn">這個合約今天結算，收盤後這幾道牆就作廢，會換成下一個合約重算。</p>' : ''}
 <p><label><input type="checkbox" data-w="on" ${g.on ? 'checked' : ''}> 靠近或穿過時提醒</label>　<label><input type="checkbox" data-w="sound" ${g.sound ? 'checked' : ''}> 聲音</label></p>
 <p class="muted">做什麼用：台指期走到大量未平倉的價位時叫你看一眼。小週期用，看當天到結算前。未平倉為 ${esc(oiDate)} 盤後。差 0.3% 內算靠近，每道牆靠近、穿過各提醒一次；要開著網頁且接上群益即時報價才會響。</p>
-<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}${clusterHTML()}`;
+<p class="muted"><b>準不準：</b>2019 年起回測，靠近壓力牆後收盤守住 56.3%，同距離的普通價位也有 55.8%；支撐牆 59.0% 對 57.3%。所以只告訴你「到了哪裡」，不能單靠它放空或接多。</p>${liveHTML()}${clusterHTML()}${howHTML()}`;
     if (h !== html) { html = h; el.innerHTML = h }
   }
   const tick = () => { try { loadLive(); loadBackend(); check(); if (!document.hidden) render() } catch (e) { console.error('oiwall', e) } };

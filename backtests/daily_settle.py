@@ -299,3 +299,12 @@ if __name__ == "__main__":
         cb_premium.live()
     except Exception as ex:  # noqa: BLE001
         print(f"CB逐檔溢價率結算失敗（不影響 verify_log）：{ex}")
+
+    # How賣方損平＋GEX牆核對觀察每日結算（2026-12-27加入，觀察層不進燈號）：
+    # 更新痛點/損平/GEX兩口徑讀數、結算12/28五項主張，
+    # 寫 docs/data/how_seller_gex.json。主張登錄不覆寫。
+    try:
+        import how_seller_gex
+        how_seller_gex.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"How賣方損平GEX結算失敗（不影響 verify_log）：{ex}")
