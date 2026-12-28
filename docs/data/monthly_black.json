@@ -1,9 +1,9 @@
 {
- "updated": "2026-12-28",
+ "updated": "2026-12-24",
  "method": "加權指數代理（非台指期）：前月黑K、次月內首個日收站上前月高=觸發（作者圖案例口徑B），結算觸發月後2個月月收；口徑A=次月月收站上另列回測。毛報酬未扣成本",
  "reading": {
   "ym": "2026-12",
-  "close": 37870.34,
+  "close": 38040.02,
   "cur_open": 41118.57,
   "cur_high": 42655.36,
   "cur_black_so_far": true,
@@ -11,8 +11,8 @@
   "prev_high": 45156.17,
   "prev_black": true,
   "triggered": null,
-  "dist_to_cur_high_pct": 12.6,
-  "dist_to_prev_high_pct": 19.2
+  "dist_to_cur_high_pct": 12.1,
+  "dist_to_prev_high_pct": 18.7
  },
  "recent_events": [
   {
