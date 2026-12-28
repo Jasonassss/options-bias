@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="3214" viewBox="0 0 1080 3214" font-family="Noto Sans TC,sans-serif">
 <rect width="1080" height="3214" fill="#171214"/>
 <text x="48" y="72" font-size="52" fill="#f7f1ee" font-weight="700" text-anchor="start">台指選擇權 OI 籌碼圖卡</text>
-<text x="48" y="130" font-size="30" fill="#c9bab6" font-weight="400" text-anchor="start">12/28 週五週選（F4）　資料日 2026-12-24</text>
+<text x="48" y="130" font-size="30" fill="#c9bab6" font-weight="400" text-anchor="start">12/28 週五週選（F4）・原週五休市順延　資料日 2026-12-24</text>
 <text x="48" y="190" font-size="40" fill="#f5c518" font-weight="700" text-anchor="start">台指期 38,306（+942）</text>
 <text x="48" y="246" font-size="29" fill="#f0e7e4" font-weight="400" text-anchor="start">正價差 +266 點　PCR(OI) 60%　加權 38,040</text>
 <text x="48" y="296" font-size="29" fill="#f0e7e4" font-weight="400" text-anchor="start">外資淨部位 -99,484 口　Call OI 34,103／Put OI 14,247</text>
@@ -336,5 +336,5 @@
 <text x="48" y="3048" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">壓抑也是回補燃料。</text>
 <text x="48" y="3106" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。</text>
 <text x="48" y="3140" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">來源：期交所盤後資料（2026-12-24 日盤，價格用結算價）；更新 2026-1</text>
-<text x="48" y="3174" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">2-25T04:39:23+08:00；與 T 字表同源。</text>
+<text x="48" y="3174" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">2-28T09:25:28+08:00；與 T 字表同源。</text>
 </svg>
