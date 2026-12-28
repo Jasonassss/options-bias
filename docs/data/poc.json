@@ -28,12 +28,12 @@
    "close": 2120.0,
    "poc": {
     "price": 2387.66,
-    "share": 5.7,
+    "share": 5.9,
     "dist_pct": 12.63
    },
    "above": {
     "price": 2150.24,
-    "share": 2.2,
+    "share": 2.1,
     "dist_pct": 1.43
    },
    "below": {
