@@ -137,9 +137,11 @@ ${cell('both_up', '雙強')}${cell('divergence', '背離（櫃弱權強）')}${c
       for (const e of cb.risk180) { const k = e.d + '|' + e.code;
         if (riskMap.has(k)) { const o = riskMap.get(k); if (!o.kind.includes(e.kind)) o.kind += '＋' + e.kind; }
         else riskMap.set(k, { ...e, days: Math.round((Date.parse(e.d) - Date.parse(tpToday)) / 864e5) }); }
-      cb.risk180 = [...riskMap.values()];
+      const allRisk = [...riskMap.values()];
+      cb.risk180 = allRisk.filter(e => e.days >= 0); // 已過期賣回/到期不混入未來180天清單（2026-12-28檢測-3/-1天）
+      const expiredN = allRisk.length - cb.risk180.length;
       riskHtml = `<h3>CB賣回／到期180天清單（${cb.risk180.length}件）</h3>
-<p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。當天沒成交的用櫃買參考價。</p>
+<p class="muted">賣回=持有人可把CB賣回公司拿回約100元；到期=公司要還本金。價格明顯低於賣回價、或到期金額大的，要留意公司還款能力；這是風險清單、不是買賣訊號。當天沒成交的用櫃買參考價。${expiredN ? `另有 ${expiredN} 件日期已過（資料日後到期/賣回），已移出清單不列。` : ''}</p>
 <div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>剩天</th><th>種類</th><th>代碼</th><th>名稱</th><th>最近價</th><th>賣回價</th><th>餘額億</th></tr></thead><tbody>
 ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${esc(e.kind)}</td><td>${esc(e.code)}</td><td>${esc(e.name)}</td><td class="num">${e.price ?? '–'}${e.price_d ? '<br><small>' + e.price_d + '</small>' : ''}</td><td class="num">${e.put_price ?? '–'}</td><td class="num">${e.outstanding_yi > 0 ? e.outstanding_yi : '–'}</td></tr>`).join('')}
 </tbody></table></div>`;
@@ -154,7 +156,7 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
 <h3>${cb?.d ? cb.d.slice(5).replace('-', '/') + ' 的' : ''}CB溫度與作者ABC劇本${typeof twClosedNote === 'function' && twClosedNote() ? '（今天' + twClosedNote() + '，顯示上一交易日盤後）' : ''}</h3>
 <div class="kpis">
 <div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
-<div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(1) ?? '–'}</b><small>一半CB在這之下</small></div>
+<div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(2) ?? '–'}</b><small>一半CB在這之下</small></div>
 <div class="kpi"><span>破百占比</span><b class="num" style="font-size:34px">${below == null ? '–' : below + '%'}</b><small>價格&lt;100的比例</small></div>
 <div class="kpi"><span>ABC水位</span><b class="${plan?.[1] || ''}" style="font-size:28px">${plan ? plan[0] : '資料不足'}</b><small>鄭詩翰劇本（回測✗，僅對照）</small></div>
 </div>
@@ -171,7 +173,7 @@ ${distHtml}
 ${rsHtml}
 ${marginHtml}
 ${riskHtml}
-${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>均價</th><th>中位數</th><th>破百%</th><th>PR75</th><th>&lt;110%</th><th>檔數</th></tr></thead><tbody>${hist.map(h => `<tr><td>${h.d}</td><td class="num">${h.avg.toFixed(2)}</td><td>${h.median.toFixed(1)}</td><td>${h.below_pct}%</td><td>${h.p75 ?? '–'}</td><td>${h.below110_pct ?? '–'}${h.below110_pct != null ? '%' : ''}</td><td>${h.n}/${h.total}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${hist.length ? `<h3>歷史累積（最近${hist.length}筆）</h3><div class="scroll"><table class="mini"><thead><tr><th>日期</th><th>均價</th><th>中位數</th><th>破百%</th><th>PR75</th><th>&lt;110%</th><th>檔數</th></tr></thead><tbody>${hist.map(h => `<tr><td>${h.d}</td><td class="num">${h.avg.toFixed(2)}</td><td>${h.median.toFixed(2)}</td><td>${h.below_pct}%</td><td>${h.p75 ?? '–'}</td><td>${h.below110_pct ?? '–'}${h.below110_pct != null ? '%' : ''}</td><td>${h.n}/${h.total}</td></tr>`).join('')}</tbody></table></div>` : ''}
 <form id="cbForm2"><div class="seg">
 <label>CB均價 <input id="cbAvg2" type="text" inputmode="decimal" value="${esc(cfg.avg)}" placeholder="例如 103.5" ${inp}></label>
 <label>破百占比% <input id="cbBelow2" type="text" inputmode="decimal" value="${esc(cfg.below)}" placeholder="例如 42" ${inp}></label>

@@ -389,7 +389,7 @@ ${sel ? `<h3 class="cyc">${esc(sel.name)}：<span class="${cls(sel.pct)}">${s(se
   ${stockTable(sel.top)}` : ''}
 </section>
 
-<section class="sec"><h2>今日漲什麼族群 <small class="muted">族群漲跌幅排行（成交金額加權）</small></h2>
+<section class="sec"><h2>${esc(D.date)} 漲什麼族群 <small class="muted">族群漲跌幅排行（成交金額加權）${fresh ? '・盤中即時樣本' : '・盤後資料，非今日盤中'}</small></h2>
 <div class="cols">
 <div><h3 class="cyc">漲幅前段</h3>${byPct.slice(0, 8).map(s2 => secRow(s2)).join('')}</div>
 <div><h3 class="cyc">跌幅前段${(() => { const dn = secs.filter(s2 => s2.pct < 0).length;

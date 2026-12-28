@@ -58,7 +58,7 @@ const Edge = (() => {
 
   const watchTxt = w => {
     if (!w) return '<p class="muted">今天沒有抓到選擇權行情。</p>';
-    const head = `${dd(w.date)} 加權收 <b>${n(w.taiex, 0)}</b>。下一個到期：<b>${dd(w.expiry)}（週${WD(w.expiry)}）${esc(w.code)}</b>，中間最多還有 ${w.days} 個交易日。`;
+    const head = `${dd(w.date)} 加權收 <b>${n(w.taiex, 0)}</b>。下一個到期：<b>${dd(w.expiry)}（週${WD(w.expiry)}）${esc(w.code)}</b>，中間最多還有 ${w.days} 個交易日（含到期日，${dd(w.date)} 盤後計算、非即時倒數）。`;
     if (!w.count) return `<p>${head}</p><p>到期前指數最低只可能到約 <b>${n(w.floor)}</b>，目前沒有比這更低、還在交易的 Put，所以<b>今天沒有送分題</b>。</p>
 <p class="muted">到期前一天收盤後清單才會最長：如果那天收在 ${n(w.taiex, 0)} 附近，履約價 <b>${n(w.floor1)}</b> 以下的 Put 到期就一定歸零。</p>`;
     const x = TH().x, hot = r => Math.max(r.bid ?? 0, r.last ?? 0, r.hi ?? 0) >= x;

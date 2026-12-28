@@ -185,12 +185,12 @@ ${chipControls}
     const cell = o => `<td>${n(o.px, 1)}</td><td>${n(o.vol)}</td><td>${bar(o.inout)}</td><td class="${cls(o.net)}" style="font-size:16px;font-weight:700">${o.net == null ? '–' : s(o.net)}</td>`;
     const prevScroll = el.querySelector('[data-chip-scroll]');
     const keepL = prevScroll ? prevScroll.scrollLeft : 0, keepT = prevScroll ? prevScroll.scrollTop : 0;
-    el.innerHTML = `<h2>選擇權籌碼表（${esc(c.expiry || '')}）</h2>
+    el.innerHTML = `<h2>選擇權籌碼表（內外盤淨流・${esc(c.expiry || '')}）</h2><p class="muted">這張看資金主動買賣力道（淨流），與上方 T 字報價表（看價格/未平倉）用途不同、不是重複表。</p>
 ${verdict}
 <p class="muted">怎麼看：<b>淨流</b>紅正＝主動買多、綠負＝主動賣多；<b>內外盤比</b>紅條越長買方越急；<b>黃底</b>＝量最大履約價。${hasNet ? '群益即時估算，後端啟動後累積。' : '目前盤後無內外盤，淨流待即時累積。'}判讀與提醒為待驗證邏輯（⑦準確度），非買賣建議。</p>
 <div data-chip-scroll style="overflow:auto"><table style="width:100%;min-width:900px;border-collapse:collapse;font-size:14px;text-align:right">
 <thead><tr><th colspan="4" style="color:var(--org)">CALL 買權（賭漲）</th><th>履約價</th><th>合成價</th><th colspan="4" style="color:var(--blu)">PUT 賣權（賭跌）</th></tr>
-<tr><th>成交</th><th>總量</th><th>內外盤比</th><th>淨流</th><th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交</th></tr></thead>
+<tr><th>成交價</th><th>總量</th><th>內外盤比</th><th>淨流</th><th></th><th></th><th>淨流</th><th>內外盤比</th><th>總量</th><th>成交價</th></tr></thead>
 <tbody>${rows.map(r => `<tr${Math.max(r.c.vol || 0, r.p.vol || 0) === maxVol && maxVol ? ' style="background:#5a4a00"' : r.k === c.atm ? ' style="outline:2px solid var(--yel)"' : ''}>${cell(r.c)}<td style="font-size:16px;font-weight:700;text-align:center">${n(r.k)}</td><td>${r.c.px != null && r.p.px != null ? n(r.k + r.c.px - r.p.px, 1) : '–'}</td><td class="${cls(r.p.net)}" style="font-size:16px;font-weight:700">${r.p.net == null ? '–' : s(r.p.net)}</td><td>${bar(r.p.inout)}</td><td>${n(r.p.vol)}</td><td>${n(r.p.px, 1)}</td></tr>`).join('')}
 <tr style="border-top:2px solid var(--line);font-size:16px;font-weight:700"><td colspan="3">Call 淨流總和</td><td class="${cls(totC)}">${hasNet ? s(totC) : '–'}</td><td colspan="2">C−P 淨多空 ${hasNet ? s(v.cp) : '–'}</td><td class="${cls(totP)}">${hasNet ? s(totP) : '–'}</td><td colspan="3">Put 淨流總和</td></tr>
 </tbody></table></div>`;

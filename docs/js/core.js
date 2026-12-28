@@ -43,7 +43,7 @@ const twMD = iso => iso ? (+iso.slice(5, 7)) + '/' + (+iso.slice(8, 10)) : '';
 const twClosedNote = () => { const t = twTodayISO();
   return twIsTradingDay(t) ? '' : `休市・下一交易日 ${twMD(twNextTradingDay(t))}`; };
 // 海外市場（SGX/HKEX/美股）聖誕/元旦休市：該日快照不可標盤中（B13）
-const overseasHoliday = iso => /-(12-25|01-01)$/.test(iso || '');
+const overseasHoliday = iso => /-(12-25|01-01)$/.test(iso || '') || [0, 6].includes(new Date((iso || '') + 'T00:00:00').getDay()); // 週末快照同休市：非今日盤中
 // 台指期時段（台北時間）：早盤 08:45–13:45、夜盤 15:00–次日05:00；空檔標上一盤已收盤；休市日標休市
 const txSession = (when) => {
   const d = new Date((when ? Date.parse(when) : Date.now()) + 8 * 36e5); // 台北時間（無日光節約）
@@ -113,6 +113,13 @@ async function getJSON(url, ms = 4000) {
 
 function norm(c) {
   c.multiplier = c.multiplier || 50; c.step = c.step || 50;
+  // 合約標籤順延註記（2026-12-28檢測）：週五週選遇12/25休市順延12/28週一結算，
+  // 標籤只寫「12/28 週五週選」會誤讀成星期寫錯；名目星期與到期日實際星期不符就補註。
+  if (c.expiry && c.expiry_date && !/順延/.test(c.expiry)) {
+    const wd = new Date(c.expiry_date + 'T00:00:00').getDay();
+    if (/週五週選/.test(c.expiry) && wd !== 5) c.expiry += '・原週五休市順延';
+    else if (/週三週選/.test(c.expiry) && wd !== 3) c.expiry += '・原週三休市順延';
+  }
   c.rows.sort((a, b) => b.k - a.k);
   const U = c.underlying?.price;
   if (c.atm == null && U != null) c.atm = c.rows.reduce((m, r) => Math.abs(r.k - U) < Math.abs(m - U) ? r.k : m, c.rows[0].k);

@@ -505,6 +505,9 @@ def vix(cache, today):
 def exp_label(code, d):
     w = "週三" if "W" in code else "週五" if "F" in code else ""
     kind = f"{w}週選（{code[-2:]}）" if w else "月選"
+    # 名目星期遇休市順延（如2026-12-25週五休市→12/28週一結算）要註明，免誤讀星期寫錯
+    if (w == "週五" and d.weekday() != 4) or (w == "週三" and d.weekday() != 2):
+        kind += f"・原{w}休市順延"
     return f"{d.month}/{d.day} {kind}"
 
 

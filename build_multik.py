@@ -209,6 +209,11 @@ def merge(hist, key, bars):
     slot = hist.setdefault(key, {})
     for b in bars or []:
         if b and b.get("d"):
+            # 休市日快照與前一根 OHLCV 全同（如富台週末）是同一筆報價重抓，
+            # 不可造一根假日K讓漲跌變假0%（2026-12-27週日檢測）
+            prev_d = max((d for d in slot if d < b["d"]), default=None)
+            if prev_d and all(slot[prev_d].get(k) == b.get(k) for k in ("o", "h", "l", "c", "v")):
+                continue
             slot[b["d"]] = b
     return [slot[d] for d in sorted(slot)][-KEEP:]
 

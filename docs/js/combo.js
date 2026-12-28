@@ -39,9 +39,13 @@
     if (location.hash !== '#kline') location.hash = 'kline';
     if (typeof renderAll === 'function') renderAll(true);
     mount(); filterCards();
-    const back = () => { const m2 = document.querySelector('main');
-      if (m2) m2.scrollTop = y; else scrollTo(0, y); };
-    requestAnimationFrame(back); setTimeout(back, 150);
+    // 卡片隱藏/還原後頁高大變，照舊捲動值會跳到底部且看不到狀態文案
+    // （2026-12-28檢測）；改把組合按鈕本身捲回視野，狀態一眼可見
+    const back = () => { mount(); filterCards();
+      const bar = document.querySelector('#combo-bar');
+      if (bar) bar.scrollIntoView({ block: 'center' });
+      else { const m2 = document.querySelector('main'); if (m2) m2.scrollTop = y; else scrollTo(0, y); } };
+    requestAnimationFrame(back); setTimeout(back, 200); setTimeout(back, 700);
   }
   function applyCombo1() {
     const prev = {};
