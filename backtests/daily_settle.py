@@ -325,3 +325,12 @@ if __name__ == "__main__":
         liang_long_ma.live()
     except Exception as ex:  # noqa: BLE001
         print(f"兩年線三年線更新失敗（不影響 verify_log）：{ex}")
+
+    # 矩陣輪廓相似走勢觀察每日更新（2026-12-28加入，觀察層不進燈號）：
+    # 更新加權/台積電目前20/60日最相似歷史段與後5/20/60日分布，
+    # 寫 docs/data/matrix_profile.json（回測摘要凍結不覆寫）。
+    try:
+        import matrix_profile
+        matrix_profile.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"矩陣輪廓相似走勢更新失敗（不影響 verify_log）：{ex}")
