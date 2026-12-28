@@ -271,9 +271,9 @@ const Stocks = (() => {
       ? '台積電權重約四成，它偏多偏空幾乎等於大盤方向，它轉弱大盤很難獨強'
       : '中華電信是防禦股，大盤跌它逆勢放量不跌是恐慌尾聲觀察（見下方E型），大盤漲它量縮平盤是避險退潮';
     const flip = cfg.code === '2330'
-      ? '轉強看帶量站穩今日高點上方、轉弱看放量跌破今日低點'
+      ? '轉強看帶量站穩當日高點上方、轉弱看放量跌破當日低點'
       : '轉強/轉弱主要看大盤：它自己量價只當情緒溫度計、不單獨下方向';
-    return `<p><b>對行情判斷【${bias}】</b>（看當日到數日）：${why}；今日 ${s(pctv, 2)}%${volRatio != null ? '、量比 ' + volRatio.toFixed(2) + '倍' : ''}${p3 != null ? '、3日價 ' + s(p3, 2) + '%' : ''}${isLive ? '（盤中暫算、收盤才定版）' : ''}。${role}；${flip}。</p>`;
+    return `<p><b>對行情判斷【${bias}】</b>（看當日到數日）：${why}；${effDate} ${s(pctv, 2)}%${volRatio != null ? '、量比 ' + volRatio.toFixed(2) + '倍' : ''}${p3 != null ? '、3日價 ' + s(p3, 2) + '%' : ''}${isLive ? '（盤中暫算、收盤才定版）' : ''}。${role}；${flip}。</p>`;
   }
   function selfWatchCard() {
     const watch = {};

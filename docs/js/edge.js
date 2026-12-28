@@ -26,7 +26,7 @@ const Edge = (() => {
   function notifyNew() {
     if (!D || D.error) return;
     let old; try { old = new Set(JSON.parse(localStorage.getItem(SEEN) || '[]')) } catch (e) { old = new Set() }
-    const w = D.put_floor?.watch, t = TH(), fresh = [];
+    const w = effWatch(), t = TH(), fresh = [];
     for (const h of hotPuts()) { const key = `p@${w.expiry}@${h.k}@${t.x}`; if (!old.has(key)) fresh.push([key, `${n(h.k)} Put 到期必歸零，報價還有 ${n(h.v, 1)} 點`]) }
     for (const r of (D.fut_spread?.latest || []).filter(spFlag)) { const key = `s@${r.d}@${r.sess}@${t.mid}`; if (!old.has(key)) fresh.push([key, `${sessTxt(r)} 微台 − 大台 ${s(r.tmf_c)}、小台 − 大台 ${s(r.mtx_c)} 點`]) }
     if (!fresh.length) return;
@@ -51,14 +51,24 @@ const Edge = (() => {
   }
 
   // T 字報價用：這個履約價的 Put 到期前一定歸零嗎（只對清單上那個到期合約）
+  const todayTW = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  // 到期日當天重算：盤後檔是前一交易日算的（days含休市舊值），到期日只剩1個交易日，
+  // floor改用floor1（前收×0.9×0.995）；三口徑標明：本站盤後floor含0.5%緩衝、
+  // 後端即時跌停價=昨收×0.9無緩衝、floor1為到期前一日預估，三者不可直接比。
+  function effWatch() {
+    const w = D?.put_floor?.watch; if (!w) return w;
+    if (todayTW() === w.expiry && w.date < w.expiry)
+      return { ...w, days: 1, floor: w.floor1, expiryDay: true };
+    return w;
+  }
   function zeroPut(c, k) {
-    const w = D?.put_floor?.watch;
+    const w = effWatch();
     return !!(w && c?.expiry_date === w.expiry && k < w.floor);
   }
 
   const watchTxt = w => {
     if (!w) return '<p class="muted">今天沒有抓到選擇權行情。</p>';
-    const head = `${dd(w.date)} 加權收 <b>${n(w.taiex, 0)}</b>。下一個到期：<b>${dd(w.expiry)}（週${WD(w.expiry)}）${esc(w.code)}</b>，中間最多還有 ${w.days} 個交易日（含到期日，${dd(w.date)} 盤後計算、非即時倒數）。`;
+    const head = `${dd(w.date)} 加權收 <b>${n(w.taiex, 0)}</b>。${w.expiryDay ? '今天到期' : '下一個到期'}：<b>${dd(w.expiry)}（週${WD(w.expiry)}）${esc(w.code)}</b>，最多還有 ${w.days} 個交易日（含到期日、已扣週末與國定假日，${dd(w.date)} 盤後計算${w.expiryDay ? '、到期日當天已重算為1天' : ''}、非即時倒數）。口徑：本站floor＝前收×0.9^天數×0.995（含0.5%緩衝）；後端即時跌停價＝昨收×0.9（無緩衝）；floor1＝到期前一日預估，三者數字不同屬正常、不可直接比。`;
     if (!w.count) return `<p>${head}</p><p>到期前指數最低只可能到約 <b>${n(w.floor)}</b>，目前沒有比這更低、還在交易的 Put，所以<b>今天沒有送分題</b>。</p>
 <p class="muted">到期前一天收盤後清單才會最長：如果那天收在 ${n(w.taiex, 0)} 附近，履約價 <b>${n(w.floor1)}</b> 以下的 Put 到期就一定歸零。</p>`;
     const x = TH().x, hot = r => Math.max(r.bid ?? 0, r.last ?? 0, r.hi ?? 0) >= x;
@@ -89,7 +99,7 @@ const Edge = (() => {
     if (!D) { load(); return '' }
     if (D.error) return '';
     notifyNew();
-    const w = D.put_floor?.watch, f = D.fut_spread, t = TH(), hot = hotPuts(), flagged = (f?.latest || []).filter(spFlag);
+    const w = effWatch(), f = D.fut_spread, t = TH(), hot = hotPuts(), flagged = (f?.latest || []).filter(spFlag);
     const putOn = w && w.count > 0, futOn = flagged.length > 0;
     if (!putOn && !futOn) return '';
     const items = [];
@@ -116,7 +126,7 @@ const Edge = (() => {
     el.innerHTML = `<section class="hero"><h1>送分題監控</h1><p>不用猜漲跌、由交易規則保證的價差。每天盤後自動計算；不是買賣建議，下單前請自己確認規則與保證金。</p></section>
 <section class="sec"><h2>① 跌停價以下的賣權（Put）</h2>
 <p>台股一天最多跌 10%，台指選擇權到期時用「到期日 13:00～13:30 加權指數的平均」結算。所以到期前最後一個收盤一出來，履約價比「收盤 × 0.9」還低的 Put 到期<b>一定是 0</b>。</p>
-${watchTxt(p.watch)}
+${watchTxt(effWatch())}
 ${hot.length ? `<p class="r"><b>T 字報價現在有 ${hot.length} 檔必歸零的 Put 報價 ≥ ${n(t.x, 1)} 點：</b>${hot.map(h => `${n(h.k)}（買價 ${n(h.bid, 1)}、成交 ${n(h.last, 1)}）`).join('、')}</p>` : ''}
 <h3>以前有沒有人用高價買？</h3>
 <p>${st.since ? st.since.replace(/-/g, '/') : ''} 以來 ${st.sessions || 0} 個「到期前一晚夜盤／到期日日盤」：跌停價以下的 Put 有人用 1 點以上成交 ${st.hi_ge_1 || 0} 次、5 點以上 ${st.hi_ge_5 || 0} 次、<b>10 點以上 ${st.hi_ge_10 || 0} 次</b>；但收盤時買價 1 點以上只有 ${st.bid_ge_1 || 0} 次。</p>

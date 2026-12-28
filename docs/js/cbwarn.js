@@ -82,7 +82,7 @@ ${r('base', '任意一天')}${r('near_ok', '高檔、CB沒轉弱')}${r('warn', '
 <details><summary style="cursor:pointer;padding:8px 0;font-size:15px">冷＋站上87日線：全部 ${D.cold_events.length} 次紀錄</summary>${ev(D.cold_events, false)}</details>
 <h3>歷次風暴，CB冷到哪裡</h3>
 <div class="scroll"><table class="mini"><thead><tr><th>風暴</th><th>中位數最低</th><th>破百占比最高</th></tr></thead><tbody>
-${D.crises.map(c => `<tr${c.name === '這次' ? ' style="outline:2px solid #c65d8f"' : ''}><td><b>${c.name}</b></td><td class="num">${f1(c.med)}<br><small>${c.med_d}</small></td><td class="num">${f1(c.b100)}%<br><small>${c.b100_d}</small></td></tr>`).join('')}
+${D.crises.map(c => `<tr${c.name === '這次' ? ' style="outline:2px solid #c65d8f"' : ''}><td><b>${c.name}</b></td><td class="num">${c.med == null ? '–' : c.med.toFixed(2)}<br><small>${c.med_d}</small></td><td class="num">${f1(c.b100)}%<br><small>${c.b100_d}</small></td></tr>`).join('')}
 </tbody></table></div>
 <p class="muted">鄭大社團 12/21 圖卡說「CB冷到歐債那一級」，用櫃買每日行情自己重算，方向成立：這次比歐債略冷、離金融海嘯還遠。口徑：有成交用收盤價、沒成交用參考價，每檔一票；「CB 60天變化」用截尾均價（單檔最高算130）避免少數飆股干擾。圖中橘色＝高檔轉弱預警期間。</p>`;
   }
@@ -95,7 +95,7 @@ ${D.crises.map(c => `<tr${c.name === '這次' ? ' style="outline:2px solid #c65d
     const c = box.querySelector('#cbwC'), W = Math.max(280, Math.floor(c.clientWidth || 340));
     c.innerHTML = chart(W);
     const S0 = D[range], N = S0.d.length, svg = c.firstElementChild, line = svg.querySelector('#cbwX'), tip = box.querySelector('#cbwT');
-    const show = i => { tip.innerHTML = `<b>${S0.d[i]}</b>　加權 ${n(S0.tw[i])}・破百 ${S0.b100[i]}%${S0.w[i] ? '・<b style="color:var(--org)">高檔轉弱預警</b>' : ''}<br>中位數 ${S0.med[i].toFixed(1)}・PR75 ${S0.p75[i].toFixed(1)}・均價 ${S0.avg[i].toFixed(1)}` };
+    const show = i => { tip.innerHTML = `<b>${S0.d[i]}</b>　加權 ${n(S0.tw[i])}・破百 ${S0.b100[i]}%${S0.w[i] ? '・<b style="color:var(--org)">高檔轉弱預警</b>' : ''}<br>中位數 ${S0.med[i].toFixed(2)}・PR75 ${S0.p75[i].toFixed(1)}・均價 ${S0.avg[i].toFixed(1)}` };
     show(N - 1);
     const mv = e => { const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(N - 1, Math.round((e.clientX - r.left - 44) / (W - 54) * (N - 1)))); const px = 44 + (W - 54) * i / (N - 1); line.setAttribute('x1', px); line.setAttribute('x2', px); line.setAttribute('visibility', 'visible'); show(i) };
     svg.addEventListener('pointermove', mv); svg.addEventListener('pointerdown', mv);

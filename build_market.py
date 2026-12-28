@@ -1033,7 +1033,8 @@ def oi_card_svg(c, m, out):
     t(48, 130, f"{c.get('expiry','')}　資料日 {date_txt}", 30, "#c9bab6")
     chg = (c.get("underlying") or {}).get("change")
     t(48, 190, f"台指期 {fmt(spot)}" + (f"（{sgn(chg)}）" if chg is not None else ""), 40, "#f5c518", 700)
-    t(48, 246, f"正價差 {sgn(basis) + ' 點' if basis is not None else '–'}　PCR(OI) {fmt(pcr[-1]['oi']) + '%' if pcr else '–'}　加權 {fmt(tx[-1]['v']) if tx else '–'}")
+    chain_pcr = tot_p / tot_c * 100 if tot_c else None
+    t(48, 246, f"正價差 {sgn(basis) + ' 點' if basis is not None else '–'}　PCR全市場 {fmt(pcr[-1]['oi']) + '%' if pcr else '–'}／本合約±2000自算 {fmt(chain_pcr) + '%' if chain_pcr is not None else '–'}　加權 {fmt(tx[-1]['v']) if tx else '–'}", 26)
     t(48, 296, f"外資淨部位 {sgn(inst[-1]['foreign']) + ' 口' if inst else '–'}　Call OI {fmt(tot_c)}／Put OI {fmt(tot_p)}")
     pct = lambda k: f"{(k / spot - 1) * 100:+.2f}%" if spot and k else "–"
     if thin:
@@ -1099,12 +1100,12 @@ def oi_card_svg(c, m, out):
                 reasons.append(f"第一支撐 {fmt(fp)} 在下方 {dfp:.2f}%，跌破它先轉弱、最大支撐牆 {fmt(pw)} 是下一道")
         pv = pcr[-1]["oi"] if pcr else None
         if pv is not None:
-            if pv < 70:
-                score += 1; reasons.append(f"PCR(OI) {fmt(pv)}% 偏低＝Call 部位相對多、偏樂觀（避險少、跌時緩衝薄）")
-            elif pv > 110:
-                score -= 1; reasons.append(f"PCR(OI) {fmt(pv)}% 偏高＝Put 避險多、情緒保守")
+            if pv >= 110:
+                score += 1; reasons.append(f"PCR(OI全市場) {fmt(pv)}% 偏高＝賣Put多、下方有人撐偏多（台灣慣例2026-12-28回測定版）；本合約±2000自算PCR {fmt(chain_pcr)}%不同口徑僅並列不計分")
+            elif pv <= 90:
+                score -= 1; reasons.append(f"PCR(OI全市場) {fmt(pv)}% 偏低＝賣Put撐盤少偏空警戒（台灣慣例）；本合約±2000自算PCR {fmt(chain_pcr)}%不同口徑僅並列不計分")
             else:
-                reasons.append(f"PCR(OI) {fmt(pv)}% 中性")
+                reasons.append(f"PCR(OI全市場) {fmt(pv)}% 中性（90~110）；本合約±2000自算PCR {fmt(chain_pcr)}%不同口徑僅並列")
         if basis is not None:
             if basis > 50:
                 score += 1; reasons.append(f"正價差 +{fmt(basis)} 點，短線買盤積極")
@@ -1130,7 +1131,7 @@ def oi_card_svg(c, m, out):
     verdict += ("解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多；最大Call牆=上方Call最多處、"
                 "最大Put牆=下方Put最多處，第一壓力/第一支撐=由現價往外第一個OI達最大牆一半(50%)的價位，"
                 "是先碰到的攻防、最大牆是最厚的一道，要分開看；但牆只是部位堆積區、不知道買賣方，不保證撐壓；2019年起回測，壓力牆守住56.3%對普通價位55.8%、支撐牆59.0%對57.3%，差距未達顯著（⑦準確度✗），只當位置地圖、不可單靠牆放空或接多。"
-                "PCR低=偏樂觀、高=避險濃；正價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。")
+                "PCR全市場含所有月份、與本合約±2000自算不同口徑；PCR高(≥110)=下方有人撐偏多、低(≤90)=撐盤少偏空（台灣慣例回測定版，單獨無進場邊際）；正價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。")
     # 手機放大看得清：28px、每行約34字自動換行；行距只算一次，
     # 圖高依判讀＋頁尾實際換行行數動態計算（2026-12-22 修下方文字被切/壓頁尾）
     txt = "白話判讀：" + verdict

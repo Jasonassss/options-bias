@@ -131,8 +131,10 @@ def ftse_snapshot():
     o, h, l, c, v = (data[0]["d"] + [None] * 5)[:5]
     if None in (o, h, l, c):
         return None
-    today = dt.datetime.now(TW).date().isoformat()
-    return {"d": today, "o": o, "h": h, "l": l, "c": c, "v": v or 0}
+    today = dt.datetime.now(TW).date()
+    if today.weekday() >= 5:
+        return None  # 週末SGX休市，快照是舊報價重抓，不造週末假K（2026-12-28殘留修）
+    return {"d": today.isoformat(), "o": o, "h": h, "l": l, "c": c, "v": v or 0}
 
 
 MTW_RE = re.compile(
@@ -207,6 +209,15 @@ def twvix_bars(cache):
 def merge(hist, key, bars):
     """bars 合併進 hist[key]（dict 日期->bar），回傳排序後清單。"""
     slot = hist.setdefault(key, {})
+    # 清掉既有污染：週末且與前一根OHLCV全同的假K（富台12/26-27之類）
+    for d in sorted(slot):
+        try:
+            wd = dt.date.fromisoformat(d).weekday()
+        except ValueError:
+            continue
+        prev_d = max((x for x in slot if x < d), default=None)
+        if wd >= 5 and prev_d and all(slot[prev_d].get(k) == slot[d].get(k) for k in ("o", "h", "l", "c", "v")):
+            del slot[d]
     for b in bars or []:
         if b and b.get("d"):
             # 休市日快照與前一根 OHLCV 全同（如富台週末）是同一筆報價重抓，

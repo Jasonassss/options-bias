@@ -41,7 +41,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>不接刀警戒（二哥・觀察・不進燈號）</h2>`
       + `<div class="eg-row"><b>這個觀察做什麼用：</b>跌勢中散戶越做多、選擇權賣方越壓（賣 Call 擋上方＋買 Put 賭跌），越像刀子還沒落地、先不要伸手接。兩邊同時極端亮黃燈；等散戶退潮、價格站回關鍵價，警戒才解除。<b>看多久：</b>每日盤後更新，看 1～5 日短線警戒，不是中長線方向。</div>`
-      + `<div class="eg-row"><button type="button" data-eg-toggle>不接刀警戒：開</button></div>`
+      + `<div class="eg-row"><button type="button" data-eg-toggle>不接刀警戒・目前開・按了關</button></div>`
       + `<div class="eg-row" data-eg-reading>資料載入中…</div>`
       + `<div class="eg-row" data-eg-judge></div>`
       + `<div class="eg-row"><b>來源與口徑（代理版、非原版）：</b>二哥 2026-12-23 盤後主張 BP/SC 賣方壓＋微台散戶一路做多、不接刀。原版是盤中主動買賣分類，公開盤後資料做不到；本卡代理：散戶比＝小台指「−三大法人淨未平倉÷全市場未平倉」（正值＝散戶淨做多），賣方壓＝三大法人選擇權未平倉 (SC+BP)÷全部四邊。兩者近 250 日百分位皆 ≥80 亮黃燈。回測 2024–2026 黃燈事件 9 次：隔日跌 67% 均 −0.37%，但只有 9 次、未達統計顯著，而且門檻放寬到 70/70（18 次）隔日反而均 +0.98%，方向會隨門檻翻號；20 日均 +3.43%。所以只能當「先別接」的提醒、不能拿來做空。2026-12-24 組合測試（加進價格、籌碼兩兩／三項）也沒有任何組合過關。結算靠重跑 backtests/erge_noknife.py，未排進每日排程。</div>`;
@@ -49,7 +49,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-eg-toggle]');
-    const t = `不接刀警戒：${on ? '開' : '關'}`;
+    const t = `不接刀警戒・目前${on ? '開・按了關' : '關・按了開'}`;
     if (tog.textContent !== t) tog.textContent = t;
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-eg-reading]');

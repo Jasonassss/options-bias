@@ -38,7 +38,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>haruto11d 代理（A／B／浮動轉折・觀察・不進燈號）</h2>`
       + `<div class="hr-row"><b>這個觀察做什麼用：</b>三個代理讀數一起看位置。A＝法人 Call／Put 未平倉比，太高代表押漲的人擠在一起（擁擠警戒）、太低代表買 Put 避險恐慌（跌深反彈燃料）；B＝外資大台空單÷多單，看外資期貨空單擠不擠；浮動轉折價＝近 20 日量加權均價（VWAP20）與 20 日均線（MA20）的平均，價格站上偏多觀察、跌破就空手等，不拿來做空。<b>看多久：</b>每日盤後更新，A／B 看 5～20 日位置，轉折價看約 1 個月趨勢分界。</div>`
-      + `<div class="hr-row"><button type="button" data-hr-toggle>haruto11d 代理：開</button></div>`
+      + `<div class="hr-row"><button type="button" data-hr-toggle>haruto11d 代理・目前開・按了關</button></div>`
       + `<div class="hr-row" data-hr-reading>資料載入中…</div>`
       + `<div class="hr-row" data-hr-judge></div>`
       + `<div class="hr-row"><b>來源與口徑（代理版、非原版）：</b>haruto11d 原版公式未公開。A 是疑似代理：三大法人選擇權未平倉 (BC+SC)÷(BP+SP)；B 是精神代理、非本體：外資臺股期貨空方未平倉÷多方未平倉，只借空單擁擠度精神。兩者都看近 250 日百分位。回測 2024-04～2026-12（653 日）：A 百分位 ≥80 的日子（重疊計算 n=207）後 20 日均 −0.68%、跌 49%（基準均 +2.36%、跌 31%），但 20 日去重只有 19 次、均 +0.77%、跌 37%，擁擠警戒未證實；A ≤20 後 20 日均 +5.50%、跌 13%＝恐慌低檔偏反彈。轉折價 2024 年起：上多下空翻轉累計 −13.9% 輸給持有不動 +110.1%，上多下空手 +45.4% 但最大回撤 −18.7% 小於持有的 −29.4%，所以跌破只空手、不做空。2026-12-24 組合測試：A≥80 單獨沒過關，但「5 日線在 20 日線下＋P/C 近一年最低 20%＋A≥80」跌勢中 10 日內再破 20 日低 59%（沒亮 36%，22 段，驗證段 BH 通過），已列⑦有效、凍結後新樣本累積中。A 碼是代理，尺度和作者公布的 A 碼不同，不能拿來對作者數字。結算靠重跑 backtests/haruto11d.py、combo_authors.py。</div>`;
@@ -46,7 +46,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-hr-toggle]');
-    const t = `haruto11d 代理：${on ? '開' : '關'}`;
+    const t = `haruto11d 代理・目前${on ? '開・按了關' : '關・按了開'}`;
     if (tog.textContent !== t) tog.textContent = t;
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-hr-reading]');

@@ -55,4 +55,4 @@ def limit_down_puts(chain, prev_close=None):
     puts.sort(key=lambda x: -x["k"])
     return {"available": True, "prev_close": ref, "limit_down": limit,
             "expiry_date": chain.get("expiry_date"), "puts": puts,
-            "note": "僅次一交易日結算合約此檢查才有意義；賣出 Put 需保證金並受期交所規則約束，非下單建議，只讀不下單。"}
+            "note": "口徑：後端跌停價=昨收×0.9（無緩衝）；本站盤後送分題floor另含0.5%緩衝（×0.995）且依剩餘交易日複利，兩數字不同屬正常不可直接比。僅到期日/次一交易日結算合約此檢查才有意義；賣出 Put 需保證金並受期交所規則約束，非下單建議，只讀不下單。"}

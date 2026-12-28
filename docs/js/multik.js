@@ -763,7 +763,15 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
             for (const e of r.top.events) evs.push({ i: e.i, p: bars[e.i].h, col: '#ff9100', txt: `${r.label}頂背離${e.confirmDate ? '（' + e.confirmDate + '收盤轉弱確認）' : '形成中待確認'}`, label: '頂背離' + r.label });
             for (const e of r.bottom.events) evs.push({ i: e.i, p: bars[e.i].l, col: '#35d07f', txt: `${r.label}底背離（回測✗不行、不當抄底）`, label: '底背離✗' + r.label });
           }
-          evs.sort((a, b) => a.i - b.i).slice(-12).forEach(m => markers.push(m));
+          // 同日同側多指標合併一標籤（頂背離KD-K+RSI14），避免同點6標籤/圖頂5標籤重疊
+          const merged = new Map();
+          for (const m of evs) { const side = m.label.startsWith('頂') ? '頂背離' : '底背離✗';
+            const key2 = m.i + side, ind = m.label.replace(side, '');
+            if (!merged.has(key2)) merged.set(key2, { ...m, inds: [ind], txts: [m.txt] });
+            else { const q = merged.get(key2); q.inds.push(ind); q.txts.push(m.txt); } }
+          [...merged.values()].sort((a, b) => a.i - b.i).slice(-12).forEach(m => {
+            const side = m.label.startsWith('頂') ? '頂背離' : '底背離✗';
+            markers.push({ i: m.i, p: m.p, col: m.col, txt: m.txts.join('；'), label: side + m.inds.join('+') }); });
           const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
           notes.push(`背離提示（做什麼用：價格創高但KD-K/RSI14/MACD柱沒跟上＝漲勢力竭警示，底背離反之；看多久：${tfName}，KD/RSI看60根新高、MACD柱看20根新高，成立後看後20根；目前${res.map(line).join('、')}；對後續影響：頂背離成立先不追高/減碼、不要做空——台指日K回測（選參2019–2023/驗證2024–2026，基準20日+2.56%）KD-K超額+0.89%(n22)、MACD柱+0.34%(n23)、RSI14+0.26%(n20)，分級△普通、頂背離後平均仍漲只是漲得少；底背離全不行/樣本不足（超額-1.00%~-7.59%）✗不當抄底；MACD線/ROC/威廉/量比/SNR/OBV背離✗不採用。規格：創W日新高＋指標落後前高≥近250日全距5%＋3日內收盤轉弱確認${c.tf === 'D' ? '' : '；回測只驗證日K，' + tfName + '背離未驗證、只當觀察'}。預設關、各指數各自保存、不進燈號）。`); } } }
     if (c.on.sweetzone) { if (!on('sweetzone')) notes.push(`區間撐壓互換：${lackTxt(avail(key, 'sweetzone'))}。`);
@@ -1060,7 +1068,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
 
   function taBar(key) {
     const c = cfg(key), daily = dailyOf(key);
-    const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}・${onState ? '●開' : '○關'}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
+    const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}・目前${onState ? '開・按了關' : '關・按了開'}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
     const mBars = minuteOf(key), mErr = minuteErr(key);
     const tfBtns = [['5', '5分'], ['15', '15分'], ['30', '30分'], ['60', '60分'], ['120', '120分'], ['180', '180分']]
       .map(([v, t]) => `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}${mBars.length ? '' : ' lack'}" title="${mBars.length ? '群益1分K合成' : (mErr || '後端分K載入中（需後端連上群益）')}">${t}${mBars.length ? '' : `<small>${mErr === NOBE ? '需連後端' : mErr ? '抓不到' : '載入中'}</small>`}</button>`).join('')
@@ -1069,7 +1077,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const nBtns = [[60, '60根'], [120, '120根'], [240, '240根'], [0, '全部']].map(([v, t]) =>
       `<button type="button" data-mk-n="${key}:${v}" class="${c.n === v ? 'on' : ''}">${t}</button>`).join('');
     const fibOn = [13, 34, 55, 89].every(p => c.ma.includes(p));
-    const maBtns = `<button type="button" data-mk-fib="${key}" class="${fibOn ? 'on' : ''}" style="border-left:4px solid #00e676">費波那契均線 13/34/55/89（目前${fibOn ? '●開' : '○關'}，按了${fibOn ? '關' : '開'}）</button>`
+    const maBtns = `<button type="button" data-mk-fib="${key}" class="${fibOn ? 'on' : ''}" style="border-left:4px solid #00e676">費波那契均線 13/34/55/89（目前${fibOn ? '開・按了關' : '關・按了開'}）</button>`
       + ALLMA.map(p => btn('ma' + p, MALAB[p] || p + '均線', c.ma.includes(p), MACOL2[p], avail(key, 'ma' + p))).join('')
       + btn('cost', '20成本線', c.on.cost, '#ff1ab2', avail(key, 'cost'));
     const groups = INDGROUPS.map(([gname, ids]) =>
@@ -1084,7 +1092,7 @@ ${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
 <div class="multik-group"><span class="multik-gname">維加斯+斐波+PA 一鍵組合（觀察・不進燈號）／斐波波段手動覆寫</span>
-<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA（目前${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '●開' : '○關'}，按了${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '關' : '開'}）</button>
+<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA（目前${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '開・按了關' : '關・按了開'}）</button>
 <input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>

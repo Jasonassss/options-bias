@@ -39,12 +39,18 @@ def now_tw():
     return dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
 
 
+TW_HOLIDAYS = {dt.date.fromisoformat(x) for x in
+               ("2026-01-01", "2026-12-25", "2027-01-01", "2027-02-26", "2027-04-02",
+                "2027-09-17", "2027-10-08", "2028-01-01")}  # 與 docs/js/core.js TW_HOLIDAYS 同步
+
+
 def weekdays_until(d, e):
-    """d（不含）到 e（含）之間的平日數。國定假日也算進去 → 底價只會算得更低、更保守。"""
+    """d（不含）到 e（含）之間的交易日數：扣週末與國定假日（2026-12-28修：
+    12/24→12/28 原數到2天、實際只剩到期日1天，floor過低漏報）。"""
     n, x = 0, d
     while x < e:
         x += dt.timedelta(days=1)
-        if x.weekday() < 5:
+        if x.weekday() < 5 and x not in TW_HOLIDAYS:
             n += 1
     return max(n, 1)
 

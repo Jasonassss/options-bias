@@ -178,8 +178,8 @@
     const cfg = loadCfg(), ctx = barsWithLive();
     const head = `<h2>背離提示（頂背離警示）<small class="muted"> △普通・不追高警示・非做空・不進燈號</small></h2>`;
     const toggles = `<div class="dv-row">`
-      + `<button type="button" data-div-toggle="prompt" class="${cfg.prompt ? 'on' : ''}">背離提示：${cfg.prompt ? '開' : '關'}</button>`
-      + `<button type="button" data-div-toggle="sound" class="${cfg.sound ? 'on' : ''}">聲音提醒：${cfg.sound ? '開' : '關（靜音）'}</button>`
+      + `<button type="button" data-div-toggle="prompt" class="${cfg.prompt ? 'on' : ''}">背離提示・目前${cfg.prompt ? '開・按了關' : '關・按了開'}</button>`
+      + `<button type="button" data-div-toggle="sound" class="${cfg.sound ? 'on' : ''}">聲音提醒・目前${cfg.sound ? '開・按了關' : '關（靜音）・按了開'}</button>`
       + `<span>提示預設開、聲音預設關；只有頂背離確認成立那天才跳提醒（同指標一天只跳一次），沒背離不洗版。</span></div>`;
     if (!ctx) return head + toggles + '<p>日K資料載入中…</p>';
     const res = analyzeBars(ctx.bars);

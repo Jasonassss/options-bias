@@ -42,7 +42,7 @@ const Vol = (() => {
 
   /* ---------- 總覽小卡 ---------- */
   function ovCard() {
-    const st = stats(), dte = Calc.daysTo(S.chain.expiry_date), end = dte < 1;
+    const st = stats(), dte = Calc.daysTo(S.chain.expiry_date), end = S.chain.expiry_date === new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 結算前一天下午<24h不是末日
     const lv0 = typeof Global !== 'undefined' ? Global.twLive?.() : null;
     const lv = lv0 && !lv0.approx ? lv0 : null; // 自算近似是週選價平IV（到期近偏高），不是官方VIX，不可當VIX顯示
     const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;
@@ -100,7 +100,7 @@ const Vol = (() => {
 </div>
 <p class="tip"><b>目前讀數對後續的影響：</b>${verdict}${crush}區間是「一個標準差」：大約三分之二的機會30天後落在 ${pts && st.u ? n(st.u - pts) + '–' + n(st.u + pts) : '區間內'}，跑出去代表比市場預期更大的行情，不是買賣點。${st.hv ? `對照台指期近20天實際波動 ${n(st.hv, 1)}%（年化），IV是它的 ${n(curV / st.hv, 2)} 倍${curV / st.hv > 1.3 ? '，保險明顯比最近實際波動貴' : curV / st.hv < 0.9 ? '，保險比最近實際波動便宜' : ''}。` : ''}</p>
 <div class="kv vkv">
-<span>偏斜（怕跌程度）</span><span>${sk ? `價外Put ${n(sk.kp)} IV ${n(sk.vp, 1)}% − 價外Call ${n(sk.kc)} IV ${n(sk.vc, 1)}% ＝ <b>${s(sk.diff, 1)}pp</b>（${esc(sk.expiry)}，剩 ${n(sk.dte, 1)} 天${sk.va ? `；價平 ${n(sk.ka)} IV ${n(sk.va, 1)}%` : ''}）。${sk.diff > 3 ? 'Put明顯較貴，市場願意多付錢防跌。' : sk.diff < -3 ? 'Call反而較貴，追漲情緒較強。' : '兩邊差不多，沒有特別怕跌或追漲。'}` : '目前算不出（示範報價或T字報價不足）；接上群益即時/盤後鏈後自動顯示價外Put−Call IV差。'}</span>
+<span>偏斜（怕跌程度）</span><span>${sk ? `價外Put ${n(sk.kp)} IV ${n(sk.vp, 1)}% − 價外Call ${n(sk.kc)} IV ${n(sk.vc, 1)}% ＝ <b>${s(sk.diff, 1)}pp</b>（${esc(sk.expiry)}，剩 ${sk.dte < 1 ? n(sk.dte * 24, 1) + ' 小時' : n(sk.dte, 1) + ' 天'}${sk.va ? `；價平 ${n(sk.ka)} IV ${n(sk.va, 1)}%` : ''}）。${sk.diff > 3 ? 'Put明顯較貴，市場願意多付錢防跌。' : sk.diff < -3 ? 'Call反而較貴，追漲情緒較強。' : '兩邊差不多，沒有特別怕跌或追漲。'}` : '目前算不出（示範報價或T字報價不足）；接上群益即時/盤後鏈後自動顯示價外Put−Call IV差。'}</span>
 <span>期限結構（近月−遠月）</span><span>累積中・目前做不到：本站選擇權鏈只有最近一期，沒有遠月IV可比，不硬湊。等後端訂到多月份鏈再加。</span>
 <span>分級</span><span>方向訊號 <b>✗</b>（台VIX≥35後20日勝21%均-5.72%，同期平常-6.36%，74日樣本太少、無方向優勢證據）；波動濾網 <b>△</b>（判斷權利金貴便宜與區間風險可用）。每日盤後累積、08:35驗證IV高低後實際波動與區間命中率。</span>
 </div>
@@ -128,7 +128,7 @@ ${gauge(st.last.v)}
 <p class="muted">長期來看，台指 VIX 大多落在 15–25；30 以上通常是大跌或重大事件期間。</p></section>
 <section class="sec"><h2>換算成點數：市場預期會動多大</h2>
 <p class="muted">用 VIX 換算，大約三分之二的時候會落在這個範圍裡（一個標準差）。</p>
-${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `${n(st.dte, 1)} 天`)}${rng('一個月', st.m30, '30 天')}
+${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')}${rng('到這次結算', st.mExp, `${st.dte < 1 ? n(st.dte * 24, 1) + ' 小時' : n(st.dte, 1) + ' 天'}`)}${rng('一個月', st.m30, '30 天')}
 <p>舉例：${twClosedNote() ? '下一交易日' : '今天'} ±${n(st.mDay)} 點的意思是，台指期${twClosedNote() ? '下一交易日' : '今天'}收在 ${n(st.u - st.mDay)}–${n(st.u + st.mDay)} 之間算正常；跑出這個範圍，就是比市場預期還大的行情。</p></section>
 <section class="sec"><h2>VIX 走勢 <small class="muted">黃線＝台指期收盤（右軸）</small></h2><div class="chart" id="vixc"></div>
 <p>VIX 跟指數大多反向：指數急跌時 VIX 衝高，跌勢穩下來後 VIX 才慢慢回落。VIX 從高點明顯回落，常出現在跌勢趨緩的時候，但不保證會反彈。</p></section>
@@ -190,7 +190,7 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
   }
   function endday(el) {
     const c = S.chain, F = U(), M = c.multiplier || 50, realT = Calc.yearsTo(c.expiry_date);
-    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = P_.prev ? 1.5 : Calc.daysTo(c.expiry_date) * 24, end = hrs < 24; // 倒數顯示真實值；realT有0.5天下限（定價用）會誤報12.0小時（2026-12-28檢測）
+    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = P_.prev ? 1.5 : Calc.daysTo(c.expiry_date) * 24, end = P_.prev || c.expiry_date === new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 末日=到期日當天，非剩<24h // 倒數顯示真實值；realT有0.5天下限（定價用）會誤報12.0小時（2026-12-28檢測）
     const live = S.src !== 'demo' && !S.chain?.demo, vx = (vixList().at(-1)?.v || 20) / 100;
     const g = Calc.gammaTable(c), ivAt = k => live ? (g.rows.find(r => r.k === k) || {}).iv : vx * (1 - 1.2 * Math.log(k / F) + 25 * Math.log(k / F) ** 2);
     const theo = (r, cp) => { const v = ivAt(r.k); return v ? Math.max(0.1, Math.round(Calc.price(F, r.k, T, v, cp) * 10) / 10) : null };

@@ -60,7 +60,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>摩台轉倉提醒（618哥・觀察・不進燈號）</h2>`
       + `<div class="ro-row"><b>這個提醒做什麼用：</b>月底摩台指期貨轉倉時，大資金換倉會放大震幅、方向常未定，這段時間追高追空都容易被甩。提醒你降部位、等訊號，不判方向。<b>看多久：</b>每月月底約一週的轉倉窗，屬波動警戒，不是買賣訊號。</div>`
-      + `<div class="ro-row"><button type="button" data-ro-toggle>摩台轉倉提醒：開</button></div>`
+      + `<div class="ro-row"><button type="button" data-ro-toggle>摩台轉倉提醒・目前開・按了關</button></div>`
       + `<div class="ro-row" data-ro-reading>資料載入中…</div>`
       + `<div class="ro-row" data-ro-judge></div>`
       + `<div class="ro-row"><b>來源與口徑：</b>618哥 2026-12-22 分享：本週放假使月底摩台轉倉提前，過去幾次轉倉震幅上下約 2,000–2,500 點（約 5–6.5%，不可跨年代照套絕對點數，本卡同時顯示 ATR14 對照）；加權 12/16 跳空缺口未補前，不能排除先補再上。2026-12 轉倉窗 12/23–12/30 為已知口徑，其他月份以月底前約一週估算、會標「估算」。缺口由加權日K自動偵測（最近未補向上跳空），不是寫死價位。每日盤前約 08:20 另有聊天提醒，窗後結算實際震幅與缺口是否回補，持續驗證。</div>`;
@@ -68,7 +68,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-ro-toggle]');
-    setTxt(tog, `摩台轉倉提醒：${on ? '開' : '關'}`); tog.classList.toggle('on', on);
+    setTxt(tog, `摩台轉倉提醒・目前${on ? '開・按了關' : '關・按了開'}`); tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-ro-reading]');
     const judgeEl = card.querySelector('[data-ro-judge]');
     if (!on) { setHtml(reading, '已關閉（只控制本卡顯示，不影響燈號）。'); setHtml(judgeEl, ''); return; }

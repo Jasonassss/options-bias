@@ -813,7 +813,7 @@ ${mg.periods.map((p, j) => `<label>均線${j + 1}週期<input id="qqqP${j}" type
 <button type="button" id="qqqReset">預設 20/50/100/200</button>
 <button type="button" id="qqqFib">斐波那契 13/34/55/89</button>
 <button type="button" id="qqqTrendAuto">趨勢線回復自動</button>
-<button type="button" id="qqqEdit" class="${qqqCfg.edit ? 'on' : ''}">拖曳趨勢線：${qqqCfg.edit ? '開（拖圖上圓點）' : '關'}</button>
+<button type="button" id="qqqEdit" class="${qqqCfg.edit ? 'on' : ''}">拖曳趨勢線・目前${qqqCfg.edit ? '開（拖圖上圓點）・按了關' : '關・按了開'}</button>
 <span class="muted">開關在上方「均線組／壓力區色帶／趨勢線」，顏色在改色面板。設定存在這台裝置。</span></div></form>
 <ul class="cmp-why">
 <li><b>回測（2019起約1,700根日K）：</b>站上均線條數越多、後20日平均報酬越好（0條 +0.30%／4條 +2.03%），但「多頭排列」本身區分度弱、空頭排列後反而常反彈，排列不要單獨當訊號。</li>
@@ -1974,8 +1974,8 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
 <div class="seg"><span class="muted">自動抓</span>
 <button data-chan-auto="auto">自動方向</button><button data-chan-auto="up">上升通道</button>
 <button data-chan-auto="down">下降通道</button>
-<button data-chan-edit class="${chan.edit ? 'on' : ''}">拖曳調整：${chan.edit ? '開（拖圖上圓點）' : '關'}</button>
-<button data-chan-cap class="${chan.capOn === false ? '' : 'on'}">寬度上限試行：${chan.capOn === false ? '關' : '開'}</button></div>
+<button data-chan-edit class="${chan.edit ? 'on' : ''}">拖曳調整・目前${chan.edit ? '開（拖圖上圓點）・按了關' : '關・按了開'}</button>
+<button data-chan-cap class="${chan.capOn === false ? '' : 'on'}">寬度上限試行・目前${chan.capOn === false ? '關・按了開' : '開・按了關'}</button></div>
 <form class="form" id="chanForm"><div class="g3">
 <label>錨點 A 日期<input id="chanAt" type="date" max="${L.t}" value="${esc(chan.a.t)}"></label>
 <label>錨點 A 價位<input id="chanAp" type="number" inputmode="numeric" step="1" value="${Math.round(chan.a.p)}"></label>

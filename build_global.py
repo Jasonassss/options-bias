@@ -326,10 +326,20 @@ def snapshot_hist(cache, items):
     """VX/富台/摩台每日快照累積，樣本 >=60 才算百分位。"""
     fn = os.path.join(cache, "global_hist.json")
     hist = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
-    today = dt.datetime.now(TW).date().isoformat()
+    today_d = dt.datetime.now(TW).date()
+    today = today_d.isoformat()
     for k, v in items.items():
         if v and v.get("price"):
-            hist.setdefault(k, {})[v.get("date") or today] = v["price"]
+            d = v.get("date") or today
+            # 週末快照是舊報價重抓且與前值相同：不寫入，避免污染百分位/漲跌
+            try:
+                wd = dt.date.fromisoformat(d).weekday()
+            except ValueError:
+                wd = 0
+            prev = [hist.get(k, {})[x] for x in sorted(hist.get(k, {})) if x < d]
+            if wd >= 5 and prev and prev[-1] == v["price"]:
+                continue
+            hist.setdefault(k, {})[d] = v["price"]
     os.makedirs(cache, exist_ok=True)
     with open(fn, "w", encoding="utf-8") as f:
         json.dump(hist, f, ensure_ascii=False)
