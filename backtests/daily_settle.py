@@ -317,3 +317,11 @@ if __name__ == "__main__":
         nange_mtf_structure.live()
     except Exception as ex:  # noqa: BLE001
         print(f"南哥多週期裸K結構結算失敗（不影響 verify_log）：{ex}")
+
+    # 梁邦儀兩年線/三年線長線觀察每日更新（2026-12-28加入，觀察層不進燈號）：
+    # 更新480/720日均線讀數與距離，寫 docs/data/liang_long_ma.json。
+    try:
+        import liang_long_ma
+        liang_long_ma.live()
+    except Exception as ex:  # noqa: BLE001
+        print(f"兩年線三年線更新失敗（不影響 verify_log）：{ex}")
