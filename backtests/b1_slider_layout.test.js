@@ -102,8 +102,10 @@ assert(src.includes("c.off = c.off == null || !isFinite(+c.off)"), 'cfg 須消�
 assert(src.includes('Array.isArray(c.ma)'), 'cfg 須消毒持久化 ma');
 assert((src.match(/width="\$\{W\}"/g) || []).length >= 3, 'svg 須有固有 width/height');
 assert(src.includes('function verifyChart(detail, key, attempt)'), '須有重繪後量測驗證');
-assert(src.includes('svg.getBoundingClientRect().width < cw * .9'), '驗證須量 svg 實際寬佔容器比');
-assert(src.includes('xMax < (720 - 86) * .7'), '驗證須量 K 棒 x 填滿比');
+assert(src.includes('cw < expectW * .9'), '驗證須以卡片內容寬為基準量容器（容器塌陷也要抓）');
+assert(src.includes('r.height < r.width * 300 / 720 * .9'), '驗證須量 svg 高度比例');
+assert(src.includes("ch.style.setProperty('width', '100%', 'important')"), '第一段修復須同時強制容器寬');
+assert(src.includes('txo.b1diag'), '須留診斷紀錄分辨塌陷類型/舊快取');
 assert(src.includes("svg.style.setProperty('width', '100%', 'important')"), '第一段修復須 inline !important 強制尺寸');
 assert(src.includes('box.innerHTML = detailHtml(key)'), '第二段修復須走初始渲染路徑整卡重建');
 assert(src.includes('attempt >= 2'), '自我修復須有輪數上限不無限重繪');
