@@ -7,7 +7,7 @@
   "chg": 2.06,
   "foreign_yi": 253.0,
   "trust_yi": -49.9,
-  "r1": null,
+  "r1": -0.45,
   "r5": null,
   "r20": null,
   "is_divergence": false,
@@ -74,7 +74,7 @@
    "foreign_yi": 207.7,
    "trust_yi": -10.8,
    "r1": 2.82,
-   "r5": null,
+   "r5": -1.48,
    "r20": null
   },
   {
@@ -113,7 +113,7 @@
    "chg": 2.06,
    "foreign_yi": 253.0,
    "trust_yi": -49.9,
-   "r1": null,
+   "r1": -0.45,
    "r5": null,
    "r20": null
   }

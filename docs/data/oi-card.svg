@@ -4,7 +4,7 @@
 <text x="48" y="130" font-size="30" fill="#c9bab6" font-weight="400" text-anchor="start">12/28 週五週選（F4）・原週五休市順延　資料日 2026-12-24</text>
 <text x="48" y="190" font-size="40" fill="#f5c518" font-weight="700" text-anchor="start">台指期 38,306（+942）</text>
 <text x="48" y="246" font-size="26" fill="#f0e7e4" font-weight="400" text-anchor="start">正價差 +266 點　PCR全市場 60%／本合約±2000自算 42%　加權 38,040</text>
-<text x="48" y="296" font-size="29" fill="#f0e7e4" font-weight="400" text-anchor="start">外資淨部位 -99,484 口　Call OI 34,103／Put OI 14,247</text>
+<text x="48" y="296" font-size="29" fill="#f0e7e4" font-weight="400" text-anchor="start">外資淨部位 0 口　Call OI 34,103／Put OI 14,247</text>
 <text x="48" y="352" font-size="27" fill="#ff8a3d" font-weight="700" text-anchor="start">第一壓力＝最大Call牆 39,000（2,341口，+1.81%）</text>
 <text x="48" y="400" font-size="27" fill="#4be38f" font-weight="700" text-anchor="start">第一支撐 37,600（1,071口，-1.84%）　最大Put牆 37,500（2,081口，-2.10%）</text>
 <text x="48" y="448" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">左紅Call右綠Put　橘框最大Call牆　粉虛框第一壓力　綠框最大Put牆　青虛框第一支撐　黃底現價</text>
@@ -316,27 +316,27 @@
 <rect x="630" y="2283" width="40" height="20" fill="#35d07f"/>
 <text x="164.0" y="2299" font-size="22" fill="#ffb3b4" font-weight="400" text-anchor="end">4,008</text>
 <text x="675.750499001996" y="2299" font-size="22" fill="#a9ecc6" font-weight="400" text-anchor="start">569</text>
-<text x="48" y="2368" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">白話判讀：目前對行情判斷【中性偏空】（結算前短線區間）：現價在兩道最</text>
-<text x="48" y="2408" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">大牆中間（距最大 Call 牆 39,000 還有 1.81%、高於</text>
-<text x="48" y="2448" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">最大 Put 牆 37,500 2.15%），牆只給區間；第一支撐 </text>
-<text x="48" y="2488" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">37,600 在下方 1.88%，跌破它先轉弱、最大支撐牆 37,5</text>
-<text x="48" y="2528" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">00 是下一道；PCR(OI全市場) 60% 偏低＝賣Put撐盤少偏</text>
-<text x="48" y="2568" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">空警戒（台灣慣例）；本合約±2000自算PCR 42%不同口徑僅並列</text>
-<text x="48" y="2608" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">不計分；正價差 +266 點，短線買盤積極；外資淨空 99,484 </text>
-<text x="48" y="2648" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">口偏大，避險未退（也是回補燃料）。轉強：收盤站上第一壓力＝最大 Ca</text>
-<text x="48" y="2688" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">ll 牆 39,000 守住，壓力解除；轉弱分兩層：收盤跌破第一支撐</text>
-<text x="48" y="2728" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start"> 37,600 先轉弱，再跌破最大 Put 牆 37,500 緩衝失</text>
-<text x="48" y="2768" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">效防加速。解釋：未平倉(OI)＝還沒平倉的合約口數，柱越長部位堆越多</text>
-<text x="48" y="2808" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">；最大Call牆=上方Call最多處、最大Put牆=下方Put最多處</text>
-<text x="48" y="2848" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">，第一壓力/第一支撐=由現價往外第一個OI達最大牆一半(50%)的價</text>
-<text x="48" y="2888" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">位，是先碰到的攻防、最大牆是最厚的一道，要分開看；但牆只是部位堆積區</text>
-<text x="48" y="2928" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">、不知道買賣方，不保證撐壓；2019年起回測，壓力牆守住56.3%對</text>
-<text x="48" y="2968" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">普通價位55.8%、支撐牆59.0%對57.3%，差距未達顯著（⑦準</text>
-<text x="48" y="3008" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">確度✗），只當位置地圖、不可單靠牆放空或接多。PCR全市場含所有月份</text>
-<text x="48" y="3048" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">、與本合約±2000自算不同口徑；PCR高(≥110)=下方有人撐偏</text>
-<text x="48" y="3088" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">多、低(≤90)=撐盤少偏空（台灣慣例回測定版，單獨無進場邊際）；正</text>
-<text x="48" y="3128" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">價差正=積極、逆=保守；外資淨空大是壓抑也是回補燃料。</text>
+<text x="48" y="2368" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">白話判讀：目前對行情判斷【中性】（結算前短線區間）：現價在兩道最大牆</text>
+<text x="48" y="2408" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">中間（距最大 Call 牆 39,000 還有 1.81%、高於最大</text>
+<text x="48" y="2448" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start"> Put 牆 37,500 2.15%），牆只給區間；第一支撐 37</text>
+<text x="48" y="2488" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">,600 在下方 1.88%，跌破它先轉弱、最大支撐牆 37,500</text>
+<text x="48" y="2528" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start"> 是下一道；PCR(OI全市場) 60% 偏低＝賣Put撐盤少偏空警</text>
+<text x="48" y="2568" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">戒（台灣慣例）；本合約±2000自算PCR 42%不同口徑僅並列不計</text>
+<text x="48" y="2608" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">分；正價差 +266 點，短線買盤積極；外資淨空 0 口不極端。轉強</text>
+<text x="48" y="2648" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">：收盤站上第一壓力＝最大 Call 牆 39,000 守住，壓力解除</text>
+<text x="48" y="2688" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">；轉弱分兩層：收盤跌破第一支撐 37,600 先轉弱，再跌破最大 P</text>
+<text x="48" y="2728" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">ut 牆 37,500 緩衝失效防加速。解釋：未平倉(OI)＝還沒平</text>
+<text x="48" y="2768" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">倉的合約口數，柱越長部位堆越多；最大Call牆=上方Call最多處、</text>
+<text x="48" y="2808" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">最大Put牆=下方Put最多處，第一壓力/第一支撐=由現價往外第一個</text>
+<text x="48" y="2848" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">OI達最大牆一半(50%)的價位，是先碰到的攻防、最大牆是最厚的一道</text>
+<text x="48" y="2888" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">，要分開看；但牆只是部位堆積區、不知道買賣方，不保證撐壓；2019年</text>
+<text x="48" y="2928" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">起回測，壓力牆守住56.3%對普通價位55.8%、支撐牆59.0%對</text>
+<text x="48" y="2968" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">57.3%，差距未達顯著（⑦準確度✗），只當位置地圖、不可單靠牆放空</text>
+<text x="48" y="3008" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">或接多。PCR全市場含所有月份、與本合約±2000自算不同口徑；PC</text>
+<text x="48" y="3048" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">R高(≥110)=下方有人撐偏多、低(≤90)=撐盤少偏空（台灣慣例</text>
+<text x="48" y="3088" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">回測定版，單獨無進場邊際）；正價差正=積極、逆=保守；外資淨空大是壓</text>
+<text x="48" y="3128" font-size="28" fill="#f0e7e4" font-weight="400" text-anchor="start">抑也是回補燃料。</text>
 <text x="48" y="3186" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。不進燈號、非買賣建議。</text>
 <text x="48" y="3220" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">來源：期交所盤後資料（2026-12-24 日盤，價格用結算價）；更新 2026-1</text>
-<text x="48" y="3254" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">2-28T10:46:07+08:00；與 T 字表同源。</text>
+<text x="48" y="3254" font-size="23" fill="#c9bab6" font-weight="400" text-anchor="start">2-28T14:08:59+08:00；與 T 字表同源。</text>
 </svg>
