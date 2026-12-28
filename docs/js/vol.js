@@ -163,7 +163,7 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
     const HOL = typeof TW_HOLIDAYS !== 'undefined' ? TW_HOLIDAYS
       : new Set(['2026-01-01','2026-12-25','2027-01-01','2027-02-26','2027-04-02','2027-09-17','2027-10-08','2028-01-01']);
     const isBiz = d => d.getDay() > 0 && d.getDay() < 6 && !HOL.has(ymd(d));
-    for (let i = 0; i < 70 && out.length < 5; i++) {
+    for (let i = -4; i < 70 && out.length < 5; i++) { // 從4天前找名目日，順延的目前合約才有說明
       const d = new Date(start); d.setDate(d.getDate() + i);
       const w = d.getDay(); if (w !== 3 && w !== 5) continue;
       const nominal = ymd(d), sd = new Date(d);

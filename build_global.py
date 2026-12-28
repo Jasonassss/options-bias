@@ -328,6 +328,13 @@ def snapshot_hist(cache, items):
     hist = json.load(open(fn, encoding="utf-8")) if os.path.exists(fn) else {}
     today_d = dt.datetime.now(TW).date()
     today = today_d.isoformat()
+    for k in list(hist):  # 清既有週末污染列
+        for d in list(hist[k]):
+            try:
+                if dt.date.fromisoformat(d).weekday() >= 5:
+                    del hist[k][d]
+            except ValueError:
+                pass
     for k, v in items.items():
         if v and v.get("price"):
             d = v.get("date") or today
@@ -337,7 +344,7 @@ def snapshot_hist(cache, items):
             except ValueError:
                 wd = 0
             prev = [hist.get(k, {})[x] for x in sorted(hist.get(k, {})) if x < d]
-            if wd >= 5 and prev and prev[-1] == v["price"]:
+            if wd >= 5:
                 continue
             hist.setdefault(k, {})[d] = v["price"]
     os.makedirs(cache, exist_ok=True)
@@ -392,6 +399,13 @@ def main():
     sox = tv.get("NASDAQ:SOX")
     items = {"vx_fut": vx, "ftse_tw": ftse, "msci_tw": mt, "sox": sox}
     hist = snapshot_hist(a.cache, items)
+    for k in list(hist):  # 清既有週末污染列
+        for d in list(hist[k]):
+            try:
+                if dt.date.fromisoformat(d).weekday() >= 5:
+                    del hist[k][d]
+            except ValueError:
+                pass
     for k, v in items.items():
         if v:
             v["hist_n"] = hist[k]["n"]

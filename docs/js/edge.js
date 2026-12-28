@@ -57,8 +57,17 @@ const Edge = (() => {
   // 後端即時跌停價=昨收×0.9無緩衝、floor1為到期前一日預估，三者不可直接比。
   function effWatch() {
     const w = D?.put_floor?.watch; if (!w) return w;
-    if (todayTW() === w.expiry && w.date < w.expiry)
-      return { ...w, days: 1, floor: w.floor1, expiryDay: true };
+    const today = todayTW();
+    if (today > w.expiry) return null; // 過期watch不顯示舊清單
+    if (today === w.expiry && w.date < w.expiry) {
+      // 只在w.date為到期日前一交易日時floor1才是保證底價：中間交易日數須為1
+      let n = 0; const d = new Date(w.date + 'T12:00:00+08:00'), e = new Date(w.expiry + 'T12:00:00+08:00');
+      while (d < e) { d.setDate(d.getDate() + 1); const iso = d.toISOString().slice(0, 10);
+        if (d.getDay() > 0 && d.getDay() < 6 && !(typeof TW_HOLIDAYS !== 'undefined' && TW_HOLIDAYS.has(iso))) n++; }
+      if (n === 1) return { ...w, days: 1, floor: w.floor1, expiryDay: true,
+        count: (w.rows || []).filter(r => r.k < w.floor1).length,
+        rows: (w.rows || []).filter(r => r.k < w.floor1) };
+    }
     return w;
   }
   function zeroPut(c, k) {
