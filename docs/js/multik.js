@@ -1284,7 +1284,8 @@ ${groups}
   // 座標與軸公式已證明正確。改在每次重繪後量測實際版面：svg 寬須≥容器寬 90%、
   // K 棒 x 須填到繪圖寬 70% 以上；不合格先以 inline !important 強制尺寸，
   // 仍不合格就走初始渲染路徑整卡重建（保留捲動），最多兩輪不無限重繪。
-  let verifyToken = 0;
+  window.__mkVer = 49;
+  let verifyToken = 0, lastRebuildAt = 0, rebuildCount = 0;
   function scheduleVerify(key) {
     const tok = ++verifyToken;
     const run = () => { if (tok !== verifyToken) return;
@@ -1303,21 +1304,34 @@ ${groups}
         if (d && detailKey === key) verifyChart(d, key, attempt + 1); }, 400);
       return;
     }
-    let xMax = 0, bars = 0;
-    svg.querySelectorAll('rect').forEach(x => { if (x.querySelector('title')) {
-      bars++; xMax = Math.max(xMax, +x.getAttribute('x') || 0); } });
+    let bars = 0;
+    svg.querySelectorAll('rect').forEach(x => { if (x.querySelector('title')) bars++; });
     const st = crossState[key];
-    const bad = () => svg.getBoundingClientRect().width < cw * .9
-      || (bars > 0 && xMax < (720 - 86) * .7)
-      || (st && bars !== st.showN);
+    // B1五次修復：量測基準改卡片內容寬（舊版以容器寬為基準，容器塌陷時比例≈1永不修）
+    const cs = getComputedStyle(detail);
+    const expectW = detail.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const bad = () => { const r = svg.getBoundingClientRect();
+      return cw < expectW * .9 || r.width < expectW * .9
+        || r.height < r.width * 300 / 720 * .9 || (st && bars !== st.showN); };
+    try { const diag = { t: Date.now(), ver: window.__mkVer, innerWidth, dpr: devicePixelRatio,
+      cardW: detail.clientWidth, expectW: Math.round(expectW), cw,
+      svgW: Math.round(svg.getBoundingClientRect().width), svgH: Math.round(svg.getBoundingClientRect().height),
+      bars, showN: st?.showN, bad: bad() };
+      window.__mkB1Diag = diag; localStorage.setItem('txo.b1diag', JSON.stringify(diag)); } catch (e) {}
     if (!bad()) return;
-    // 第一段：強制 svg 尺寸（inline !important 蓋過任何外來 stylesheet）
+    // 第一段：同時強制容器與 svg 尺寸（inline !important 蓋過任何外來 stylesheet）
+    ch.style.setProperty('width', '100%', 'important');
+    ch.style.setProperty('max-width', '100%', 'important');
     svg.setAttribute('width', '720'); svg.setAttribute('height', '300');
     svg.style.setProperty('display', 'block', 'important');
     svg.style.setProperty('width', '100%', 'important');
     svg.style.setProperty('height', 'auto', 'important');
     svg.style.setProperty('max-width', '100%', 'important');
     if (!bad() || attempt >= 2) return;
+    // 熔斷：60秒內最多整卡重建2次，避免巡檢無限重建閃爍
+    const now = Date.now();
+    if (now - lastRebuildAt > 60000) { lastRebuildAt = now; rebuildCount = 0; }
+    if (++rebuildCount > 2) return;
     // 第二段：以初始渲染路徑整卡重建（detailHtml），保留捲動位置
     const box = document.getElementById('multik-detail');
     if (!box || detailKey !== key || !data?.items[key]) return;
