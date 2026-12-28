@@ -976,8 +976,14 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       const wEst = [...l.txt].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? .55 : 1), 0);
       const fs = Math.max(8, Math.min(l.fs, (padR - 6) / Math.max(wEst, 1)));
       g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${fs.toFixed(1)}" fill="${l.col}">${l.txt}</text>`; });
+    const placedLabels = [];
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
-      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${Math.max(26, Math.min(W - padR - 26, X(i)))}" y="${Math.max(11, Y(m.p) - 6)}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle">${m.label}</text>` : ''); });
+      let ly = Math.max(11, Y(m.p) - 6); const lx = Math.max(26, Math.min(W - padR - 26, X(i)));
+      // 標籤防重疊（背離/PA同區多標籤，2026-12-28檢測）：近距離標籤往上錯開一列
+      for (let t = 0; t < 4 && placedLabels.some(q => Math.abs(q.x - lx) < 72 && Math.abs(q.y - ly) < 13); t++)
+        ly = ly > 24 ? ly - 13 : ly + 26;
+      if (m.label) placedLabels.push({ x: lx, y: ly });
+      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${lx}" y="${ly}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle" stroke="#00000088" stroke-width="0.5">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<g class="mk-cross" hidden pointer-events="none"><line class="mk-cv" y1="${padT}" y2="${H - padB}" stroke="#ffffff88" stroke-dasharray="4 3"/><line class="mk-ch" x1="0" x2="${W - padR}" stroke="#ffffff55" stroke-dasharray="4 3"/><circle class="mk-cdot" r="4" fill="none" stroke="#f5c518" stroke-width="2"/><rect class="mk-ctag" x="${W - padR + 1}" width="${padR - 2}" height="20" rx="3" fill="#f5c518"/><text class="mk-cprice" x="${W - padR + 4}" font-size="13" font-weight="800" fill="#1a1300"></text></g>`;
@@ -1054,7 +1060,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
 
   function taBar(key) {
     const c = cfg(key), daily = dailyOf(key);
-    const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
+    const btn = (what, label, onState, col, a) => `<button type="button" data-mk-ta="${key}:${what}" class="${onState ? 'on' : ''}${a && !a.ok ? ' lack' : ''}" ${col ? `style="border-left:4px solid ${col}"` : ''} title="${a && !a.ok ? lackTxt(a) : label}">${label}・${onState ? '●開' : '○關'}${a && !a.ok ? `<small>需${a.need}/目前${a.have}${a.unit}</small>` : ''}</button>`;
     const mBars = minuteOf(key), mErr = minuteErr(key);
     const tfBtns = [['5', '5分'], ['15', '15分'], ['30', '30分'], ['60', '60分'], ['120', '120分'], ['180', '180分']]
       .map(([v, t]) => `<button type="button" data-mk-tf="${key}:${v}" class="${c.tf === v ? 'on' : ''}${mBars.length ? '' : ' lack'}" title="${mBars.length ? '群益1分K合成' : (mErr || '後端分K載入中（需後端連上群益）')}">${t}${mBars.length ? '' : `<small>${mErr === NOBE ? '需連後端' : mErr ? '抓不到' : '載入中'}</small>`}</button>`).join('')
@@ -1063,7 +1069,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const nBtns = [[60, '60根'], [120, '120根'], [240, '240根'], [0, '全部']].map(([v, t]) =>
       `<button type="button" data-mk-n="${key}:${v}" class="${c.n === v ? 'on' : ''}">${t}</button>`).join('');
     const fibOn = [13, 34, 55, 89].every(p => c.ma.includes(p));
-    const maBtns = `<button type="button" data-mk-fib="${key}" class="${fibOn ? 'on' : ''}" style="border-left:4px solid #00e676">費波那契均線 13/34/55/89 一起${fibOn ? '關' : '開'}</button>`
+    const maBtns = `<button type="button" data-mk-fib="${key}" class="${fibOn ? 'on' : ''}" style="border-left:4px solid #00e676">費波那契均線 13/34/55/89（目前${fibOn ? '●開' : '○關'}，按了${fibOn ? '關' : '開'}）</button>`
       + ALLMA.map(p => btn('ma' + p, MALAB[p] || p + '均線', c.ma.includes(p), MACOL2[p], avail(key, 'ma' + p))).join('')
       + btn('cost', '20成本線', c.on.cost, '#ff1ab2', avail(key, 'cost'));
     const groups = INDGROUPS.map(([gname, ids]) =>
@@ -1078,7 +1084,7 @@ ${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
 <div class="multik-group"><span class="multik-gname">維加斯+斐波+PA 一鍵組合（觀察・不進燈號）／斐波波段手動覆寫</span>
-<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA 一起${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '關' : '開'}</button>
+<div class="multik-ta"><button type="button" data-mk-vpall="${key}" class="${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? 'on' : ''}" style="border-left:4px solid #00e5ff">維加斯+斐波+PA（目前${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '●開' : '○關'}，按了${c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true ? '關' : '開'}）</button>
 <input type="text" inputmode="decimal" data-mk-vphi="${key}" value="${c.vpHi || ''}" placeholder="斐波波段高" aria-label="斐波波段高" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <input type="text" inputmode="decimal" data-mk-vplo="${key}" value="${c.vpLo || ''}" placeholder="斐波波段低" aria-label="斐波波段低" style="min-height:42px;flex:1;min-width:0;font-size:16px;padding:6px 10px;background:#151012;border:1px solid var(--line,#4a3a3a);border-radius:8px;color:var(--ink,#f2e9e9)">
 <button type="button" data-mk-vpsave="${key}">儲存波段</button><button type="button" data-mk-vpclear="${key}">回自動波段</button></div>
@@ -1551,6 +1557,14 @@ ${groups}
       .then(r => r.ok ? r.json() : null).catch(() => null)
       .then(async j => { loading = false;
         if (j && j.items && Object.keys(j.items).length) { data = j; loadFails = 0;
+          // 休市快照重複棒摺疊（2026-12-28檢測富台假0%）：連續OHLCV全同只留第一根，
+          // 漲跌改對真正前一根算，不顯示週日假0%
+          for (const it of Object.values(data.items)) { if (!it?.bars?.length) continue;
+            const dd = it.bars.filter((b, i, a) => i === 0 || !['o','h','l','c','v'].every(k => a[i-1][k] === b[k]));
+            if (dd.length !== it.bars.length) { it.bars = dd; const L = dd.at(-1), P = dd.at(-2);
+              it.last = L.c; it.date = L.d;
+              it.chg = P ? +(L.c - P.c).toFixed(2) : null;
+              it.pct = P ? +((L.c / P.c - 1) * 100).toFixed(2) : null; } }
           try { const r = await fetch('data/kline_d.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' });
             const kd2 = r.ok ? await r.json() : null;
             if (kd2?.d?.length) { const bars = kd2.d.map((d, i) => ({ d, o: kd2.o[i], h: kd2.h[i], l: kd2.l[i], c: kd2.c[i], v: kd2.v[i] }));

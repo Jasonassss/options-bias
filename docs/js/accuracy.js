@@ -710,7 +710,7 @@ ${records.length ? `<div style="overflow-x:auto"><table class="mini"><thead><tr>
 任意一天進場 ${fmtF(base)}。多頭市場基準本來就偏上，訊號要贏過基準才算有用。
 能重算的條目每次開頁即時重算（資料更新自動變新）；靜態條目引用 STRATEGIES.md 實測，最後更新 ${STATIC_UPDATED}，每日08:35回測排程更新分級與數字。</p>
 <p class="muted"><b>哪些真的每天自動結算（2026-12-24 查核）：</b>GitHub 排程每天跑 daily_settle（sweet、斐波、Buare、CTA 上漲中繼、脆弱反彈）、組合測試（combo_chip、combo_authors）、中繼預警、未平倉牆、外資多空比。卡片上寫「存 txo.○○log、08:35 結算」的條目，紀錄只存在開網頁那台瀏覽器，排程讀不到，<b>目前沒有自動結算</b>，數字以回測腳本重跑或即時重算為準，前向命中率尚未累積。</p>
-${(Date.now() - new Date(STATIC_UPDATED + 'T00:00:00')) > 3 * 864e5 ? `<p class="banner">⚠ 靜態條目已逾3天未更新（最後 ${STATIC_UPDATED}），數字可能過期，請以即時重算條目為準並檢查08:35排程。</p>` : ''}</section>
+${(Date.now() - new Date(STATIC_UPDATED + 'T00:00:00')) > 3 * 864e5 ? `<p class="banner">⚠ 靜態條目（歷史回測數字）最後更新 ${STATIC_UPDATED}，距今逾3天；休市/假日沒新交易日本來就不會變，開盤後08:35結算會再更新。即時重算條目不受影響，以即時條目為準。</p>` : ''}</section>
 ${order.map(g => `<section class="sec" style="border-color:${GRADE[g][1]}"><h2 style="color:${GRADE[g][1]}">${GRADE[g][0]}</h2>
 <p class="muted">${GRADE[g][2]}</p><div class="sigs">${all.filter(e => e.g === g).map(card).join('')}</div></section>`).join('')}
 ${judgeSection(bars, records)}

@@ -67,7 +67,7 @@ const Vol = (() => {
       const kp = pick(F * 0.95), kc = pick(F * 1.05), ka = pick(F);
       const vp = ivAt(kp, 'P'), vc = ivAt(kc, 'C'), va = ivAt(ka, ka >= F ? 'C' : 'P');
       if (vp == null || vc == null) return null;
-      return { kp, kc, ka, vp, vc, va, diff: vp - vc, expiry: S.chain.expiry || '', dte: T * 365 };
+      return { kp, kc, ka, vp, vc, va, diff: vp - vc, expiry: S.chain.expiry || '', dte: Calc.daysTo(S.chain.expiry_date) }; // 顯示剩餘天數用真實值，T有0.5天下限只給IV定價
     } catch (e) { return null }
   }
   function expVolCard(st) {
@@ -190,7 +190,7 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
   }
   function endday(el) {
     const c = S.chain, F = U(), M = c.multiplier || 50, realT = Calc.yearsTo(c.expiry_date);
-    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = T * 365 * 24, end = hrs < 24;
+    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = P_.prev ? 1.5 : Calc.daysTo(c.expiry_date) * 24, end = hrs < 24; // 倒數顯示真實值；realT有0.5天下限（定價用）會誤報12.0小時（2026-12-28檢測）
     const live = S.src !== 'demo' && !S.chain?.demo, vx = (vixList().at(-1)?.v || 20) / 100;
     const g = Calc.gammaTable(c), ivAt = k => live ? (g.rows.find(r => r.k === k) || {}).iv : vx * (1 - 1.2 * Math.log(k / F) + 25 * Math.log(k / F) ** 2);
     const theo = (r, cp) => { const v = ivAt(r.k); return v ? Math.max(0.1, Math.round(Calc.price(F, r.k, T, v, cp) * 10) / 10) : null };

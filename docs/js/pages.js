@@ -56,7 +56,7 @@
       : bear > bull
         ? `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}，整體偏空（偏空的是 ${namesOf(-1)}${bull ? `；反方是 ${namesOf(1)}` : ''}）。白話就是空方票比較多，先保守看，不要只因為盤中反彈就追。`
         : `總結：${sigs.length} 個訊號 ${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}，多空打平（偏多的是 ${namesOf(1)}；偏空的是 ${namesOf(-1)}）。白話就是兩邊拉扯、方向還沒出來，先等票數拉開再說。`;
-    const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天'}。`;
+    const sub = `訊號共 ${sigs.length} 個：${bull} 個偏多、${bear} 個偏空、${watch} 個觀望${naTxt}。分別是 ${sigList}（每張只投一票、沒有加權，也不是法人燈號；下面「訊號」區有每張的白話理由）。上方壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}，下方支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}，距離結算 ${dl < 1 ? n(dl * 24, 1) + ' 小時' : n(dl, 1) + ' 天'}。`;
     const kv = (m.kline || []).filter(b => b.v > 0).slice(-1)[0];
     const volTxt = c.underlying.vol > 0 ? `成交量 ${n(c.underlying.vol)} 口（即時累計）。` : kv ? `成交量 ${n(kv.v)} 口（${kv.d.slice(5)} 盤後）。` : '成交量暫無資料。';
     const mpEdge = mp.k != null && (mp.k === Math.min(...c.rows.map(r => r.k)) || mp.k === Math.max(...c.rows.map(r => r.k)));
@@ -79,7 +79,7 @@ ${kpi('ov-supp', '下方支撐', sum.maxP ? n(sum.maxP.k) : '–', sum.maxP ? `�
 ${kpi('ov-mp', '最大痛點', mp.k ? n(mp.k) : '–', mp.k ? `指數離它 ${s(u - mp.k)} 點${mpEdge ? '・在資料邊緣' : ''}` : '無資料')}
 ${kpi('ov-pcr', 'P/C 未平倉比' + (pcrM ? '（全市場）' : ''), pcr != null ? n(pcr, 1) + '%' : '–', pcr == null ? '無資料' : pcr > 110 ? '賣權多，下方有人撐' : pcr < 90 ? '買權多，上方壓力重' : '多空差不多')}
 ${kpi('ov-fx', '外資台指期淨部位', fl ? s(fl.foreign) + ' 口' : '–', fl && fp ? `比前一天 ${s(fl.foreign - fp.foreign)} 口` : '', cls(fl?.foreign))}
-${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 0) + ' 小時' : n(dl, 1) + ' 天', esc(c.expiry || ''))}
+${kpi('ov-exp', '距離結算', dl < 1 ? n(dl * 24, 1) + ' 小時' : n(dl, 1) + ' 天', esc(c.expiry || ''))}
 </div>
 ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <section class="sec"><h2>訊號：${bull > bear ? '偏多的比較多' : bear > bull ? '偏空的比較多' : '多空互見'}</h2>
@@ -444,7 +444,7 @@ ${srcNote('inst_opt')}`;
   function rules(el) {
     const p = params(), now = new Map(results().map(x => [x.r.id, x]));
     el.innerHTML = `<section class="hero"><h1>${Calc.RULES.length} 條規則，參數都可以調</h1><p>改完參數按「套用」，排行榜和總覽的訊號會一起更新。</p></section>
-<form class="sec form" id="rf">${Calc.RULES.map(r => `<div class="item"><div class="ih"><b>${r.name}</b>${dirTxt(now.get(r.id)?.now)}</div><p>${r.plain}</p>
+<form class="sec form" id="rf">${Calc.RULES.map(r => `<div class="item"><div class="ih"><b>${r.name}</b><small class="muted">目前部位</small>${dirTxt(now.get(r.id)?.now)}</div><p>${r.plain}</p>
 ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<input type="number" inputmode="numeric" id="r_${k}" value="${p[k]}"></label>`).join('')}</div>` : ''}
 <p class="muted">回測：${now.get(r.id)?.n ?? 0} 筆、勝率 ${n(now.get(r.id)?.win, 0)}%、${s(now.get(r.id)?.total)} 點</p></div>`).join('')}
 <div class="row"><button type="button" id="r_reset">恢復預設</button><button class="pri">套用</button></div></form>
@@ -483,10 +483,10 @@ ${r.params.length ? `<div class="g3">${r.params.map(([k, t]) => `<label>${t}<inp
     const rp = t => (t.close - t.open) * (t.side === '多' ? 1 : -1) * t.qty * t.mult;
     const use = a.margin_used / (a.equity || 1) * 100;
     el.innerHTML = `${a.demo ? '<p class="banner">示範資料：串上券商 API 後，這裡會顯示你真實的帳戶。</p>' : ''}
-<section class="hero" data-acct><h1>權益數 ${n(a.equity)} 元，今天 <span class="${cls(a.pnl_today)}">${s(a.pnl_today)} 元</span></h1><p>保證金用了 ${n(use, 0)}%，還有 ${n(a.margin_avail)} 元可以用。</p></section>
-<div class="kpis">${kpi('a-eq', '權益數', n(a.equity), '帳戶現在值多少')}${kpi('a-mg', '已用保證金', n(a.margin_used), `佔 ${n(use, 0)}%`)}${kpi('a-mg', '可用保證金', n(a.margin_avail), '還能拿來下單的錢')}${kpi('a-eq', '今日損益', s(a.pnl_today), '含未平倉的漲跌', cls(a.pnl_today))}</div>
+<section class="hero" data-acct><h1>權益數 ${n(a.equity)} 元，${a.demo ? '示範損益（非今日真實損益）' : '今天'} <span class="${cls(a.pnl_today)}">${s(a.pnl_today)} 元</span></h1><p>保證金用了 ${n(use, 0)}%，還有 ${n(a.margin_avail)} 元可以用。</p></section>
+<div class="kpis">${kpi('a-eq', '權益數', n(a.equity), '帳戶現在值多少')}${kpi('a-mg', '已用保證金', n(a.margin_used), `佔 ${n(use, 0)}%`)}${kpi('a-mg', '可用保證金', n(a.margin_avail), '還能拿來下單的錢')}${kpi('a-eq', a.demo ? '示範損益' : '今日損益', s(a.pnl_today), a.demo ? '示範資料，非今日真實損益' : '含未平倉的漲跌', cls(a.pnl_today))}</div>
 <div class="meter"><i style="width:${Math.min(100, use)}%" class="${use > 70 ? 'hot' : ''}"></i></div><p class="muted">保證金使用率${use > 70 ? '偏高，行情不利時容易被追繳' : '還在安全範圍'}。</p>
-<section class="sec"><h2>未平倉部位</h2>${expiredPos.length ? `<p class="muted">示範資料裡 ${expiredPos.length} 筆已到期合約（${expiredPos.map(p => esc(p.name)).join('、')}）已結算、不列未平倉。</p>` : ''}<div class="scroll"><table class="dt"><thead><tr><th>商品</th><th>方向</th><th>口數</th><th>均價</th><th>現價</th><th>未實現損益</th></tr></thead><tbody>${pos.map(p => `<tr><td class="tl">${esc(p.name)}</td><td>${esc(p.side)}</td><td>${p.qty}</td><td>${n(p.avg, 1)}</td><td>${n(p.last, 1)}</td><td class="${cls(upnl(p))}">${s(upnl(p))}</td></tr>`).join('')}</tbody></table></div></section>
+<section class="sec"><h2>未平倉部位</h2>${pos.length ? '' : '<p class="empty">目前沒有未平倉部位。</p>'}${expiredPos.length ? `<p class="muted">示範資料裡 ${expiredPos.length} 筆已到期合約（${expiredPos.map(p => esc(p.name)).join('、')}）已結算、不列未平倉。</p>` : ''}<div class="scroll"><table class="dt"><thead><tr><th>商品</th><th>方向</th><th>口數</th><th>均價</th><th>現價</th><th>未實現損益</th></tr></thead><tbody>${pos.map(p => `<tr><td class="tl">${esc(p.name)}</td><td>${esc(p.side)}</td><td>${p.qty}</td><td>${n(p.avg, 1)}</td><td>${n(p.last, 1)}</td><td class="${cls(upnl(p))}">${s(upnl(p))}</td></tr>`).join('')}</tbody></table></div></section>
 <section class="sec"><h2>沖銷紀錄</h2><div class="scroll"><table class="dt"><thead><tr><th>日期</th><th>商品</th><th>方向</th><th>口數</th><th>進</th><th>出</th><th>已實現損益</th></tr></thead><tbody>${st.map(t => `<tr><td>${esc(t.d)}</td><td class="tl">${esc(t.name)}</td><td>${esc(t.side)}</td><td>${t.qty}</td><td>${n(t.open, 1)}</td><td>${n(t.close, 1)}</td><td class="${cls(rp(t))}">${s(rp(t))}</td></tr>`).join('')}</tbody></table></div><p class="muted">「沖銷」就是平倉：把原本的部位反向買賣掉，損益才算真的實現。</p></section>
 <div class="cols"><section class="sec"><h2>股票庫存</h2><div class="scroll"><table class="dt"><thead><tr><th>股票</th><th>股數</th><th>成本</th><th>現價</th><th>損益</th></tr></thead><tbody>${sk.map(x => `<tr><td class="tl">${esc(x.code)} ${esc(x.name)}</td><td>${n(x.qty)}</td><td>${n(x.avg, 2)}</td><td>${n(x.last, 2)}</td><td class="${cls(x.last - x.avg)}">${s((x.last - x.avg) * x.qty)}</td></tr>`).join('')}</tbody></table></div></section>
 <section class="sec"><h2>貸款</h2>${ln.map(l => `<div class="item"><div class="ih"><b>${esc(l.name)}</b><b>${n(l.amount)} 元</b></div><p>年利率 ${n(l.rate, 2)}%・擔保品 ${esc(l.collateral)}</p><p>維持率 <b class="${l.maintenance < 140 ? 'g' : ''}">${n(l.maintenance, 1)}%</b>：${l.maintenance < 130 ? '低於 130%，可能被要求補繳' : '擔保品價值夠，安全'}</p></div>`).join('') || '<p class="muted">沒有貸款</p>'}</section></div>
