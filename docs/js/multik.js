@@ -175,7 +175,8 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
   };
   // 後端群益歷史K：日K與公開資料合併（同日以後端為準）、分K用1分鐘合成
   const mergeBars = (a, b) => { const m = new Map(); [...(a || []), ...(b || [])].forEach(x => { if (x?.d) m.set(x.d, x) });
-    return [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1); };
+    const sorted = [...m.values()].sort((x, y) => x.d < y.d ? -1 : 1);
+    return sorted.filter((x, i) => i === 0 || !['o','h','l','c','v'].every(k => sorted[i-1][k] === x[k])); }; // 連續全同=休市重抓假K摺疊
   // 即時分K累積（2026-12-22 修台指期分K停前一日13:45）：後端歷史K落後時，
   // 用每2秒直連即時價在前端累積1分K（存localStorage跨重開保留），與後端
   // 歷史K合併——後端有的分鐘以後端為準（量正確），缺的今日日盤/夜盤分鐘
@@ -988,9 +989,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
       let ly = Math.max(11, Y(m.p) - 6); const lx = Math.max(26, Math.min(W - padR - 26, X(i)));
       // 標籤防重疊（背離/PA同區多標籤，2026-12-28檢測）：近距離標籤往上錯開一列
-      for (let t = 0; t < 4 && placedLabels.some(q => Math.abs(q.x - lx) < 72 && Math.abs(q.y - ly) < 13); t++)
+      const lw = Math.max(72, (m.label || '').length * 7); for (let t = 0; t < 4 && placedLabels.some(q => Math.abs(q.x - lx) < Math.max(lw, q.w || 72) && Math.abs(q.y - ly) < 13); t++)
         ly = ly > 24 ? ly - 13 : ly + 26;
-      if (m.label) placedLabels.push({ x: lx, y: ly });
+      if (m.label) placedLabels.push({ x: lx, y: ly, w: lw });
       g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${lx}" y="${ly}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle" stroke="#00000088" stroke-width="0.5">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');

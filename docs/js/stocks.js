@@ -312,7 +312,7 @@ const Stocks = (() => {
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
 <p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive, effDate)}${cfg.code === '2412' ? chtEState(r, isLive, effDate) : ''}</div>`;
     }).join('');
-    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() && tpMins() >= 540 && tpMins() <= 810 ? '即時價每20秒更新' : '盤中即時、收盤後顯示今日收盤，日期標在每張卡上'}</small></h2>
+    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() && tpMins() >= 540 && tpMins() <= 810 ? '即時價每20秒更新' : '盤中即時、顯示最近收盤，日期標在每張卡上，日期標在每張卡上'}</small></h2>
 <div class="sigs">${rows}</div>
 <p class="muted">這兩檔固定顯示、不會因為掉出族群成交金額前20名就消失（後端 heatmap 強制併入自選代碼抓即時價；後端還沒同步新版時，中華電信先顯示盤後價並標日期）。台積電同時也在下方三重底檢核與半導體熱力圖裡，中華電信在通信網路族群裡，這裡是把兩檔拉到第一屏方便盯價，不是買賣建議。</p></section>`;
   }

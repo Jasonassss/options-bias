@@ -216,7 +216,7 @@ def merge(hist, key, bars):
         except ValueError:
             continue
         prev_d = max((x for x in slot if x < d), default=None)
-        if wd >= 5 and prev_d and all(slot[prev_d].get(k) == slot[d].get(k) for k in ("o", "h", "l", "c", "v")):
+        if wd >= 5:  # 週末棒本身即假（快照累積型無週末交易），直接刪
             del slot[d]
     for b in bars or []:
         if b and b.get("d"):

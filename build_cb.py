@@ -201,7 +201,7 @@ def build(rows):
         xs = [x for x in R if a <= x["d"] <= b]
         if xs:
             lo, hi = min(xs, key=lambda x: x["med"]), max(xs, key=lambda x: x["b100"])
-            crises.append({"name": name, "med": round(lo["med"], 1), "med_d": lo["d"], "b100": round(hi["b100"], 1), "b100_d": hi["d"]})
+            crises.append({"name": name, "med": round(lo["med"], 2), "med_d": lo["d"], "b100": round(hi["b100"], 1), "b100_d": hi["d"]})
     ser = lambda xs: {"d": [x["d"] for x in xs], "tw": [round(x["tw"]) for x in xs], "b100": [round(x["b100"], 1) for x in xs],
                       "avg": [x["avg"] for x in xs], "med": [x["med"] for x in xs], "p75": [x["p75"] for x in xs],
                       "w": [int(x["warn"]) for x in xs]}
