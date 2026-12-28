@@ -1,32 +1,22 @@
 {
- "updated": "2026-12-24",
+ "updated": "2026-12-28",
  "freeze": "2026-12-24",
  "current": {
-  "d": "2026-12-24",
-  "close": 38040.02,
-  "chg": 2.06,
-  "foreign_yi": 253.0,
-  "trust_yi": -49.9,
-  "r1": -0.45,
+  "d": "2026-12-28",
+  "close": 37870.34,
+  "chg": -0.45,
+  "foreign_yi": 14.7,
+  "trust_yi": 17.9,
+  "r1": null,
   "r5": null,
   "r20": null,
   "is_divergence": false,
-  "trust_rank_2y": 48,
-  "trust_n_2y": 721,
-  "foreign_5d_yi": 912.6,
-  "trust_5d_yi": -134.6
+  "trust_rank_2y": 334,
+  "trust_n_2y": 722,
+  "foreign_5d_yi": 719.6,
+  "trust_5d_yi": -105.9
  },
  "recent": [
-  {
-   "d": "2026-12-11",
-   "close": 36814.39,
-   "chg": -5.31,
-   "foreign_yi": -501.9,
-   "trust_yi": -97.2,
-   "r1": 0.58,
-   "r5": 4.41,
-   "r20": null
-  },
   {
    "d": "2026-12-14",
    "close": 37028.17,
@@ -114,6 +104,16 @@
    "foreign_yi": 253.0,
    "trust_yi": -49.9,
    "r1": -0.45,
+   "r5": null,
+   "r20": null
+  },
+  {
+   "d": "2026-12-28",
+   "close": 37870.34,
+   "chg": -0.45,
+   "foreign_yi": 14.7,
+   "trust_yi": 17.9,
+   "r1": null,
    "r5": null,
    "r20": null
   }

@@ -1,40 +1,40 @@
 {
- "updated": "2026-12-24",
+ "updated": "2026-12-28",
  "source": "backtests/how_seller_gex.py 自算 docs/data/chain.json（期交所盤後逐履約價OI/結算價，履約價±1500點截斷）",
  "note": "觀察層不進燈號。最大痛點吸引力與GEX牆擋住率回測皆不顯著（max_pain.py／gex_random.py，作者圖自註亦同），不可單靠做多做空。",
  "current": {
-  "date": "2026-12-24",
-  "code": "202612F4",
-  "expiry": "12/28 週五週選（F4）・原週五休市順延",
-  "expiry_date": "2026-12-28",
-  "fut_close": 38306,
+  "date": "2026-12-28",
+  "code": "202612W5",
+  "expiry": "12/30 週三週選（W5）",
+  "expiry_date": "2026-12-30",
+  "fut_close": 37980,
   "strike_range": [
-   36800,
-   39800
+   36500,
+   39500
   ],
-  "total_oi": 48350,
+  "total_oi": 26320,
   "pain": {
-   "max_pain": 37350,
-   "breakeven_lo": 35923,
-   "breakeven_hi": 38489,
-   "premium_pts": 23330638
+   "max_pain": 36900,
+   "breakeven_lo": 34384,
+   "breakeven_hi": 38181,
+   "premium_pts": 16681140
   },
   "gex": {
-   "wall_up": 39000,
-   "wall_dn": 37500,
-   "net_up": 39000,
-   "net_dn": 37900,
-   "net_yi": 39.8
+   "wall_up": 38000,
+   "wall_dn": 37000,
+   "net_up": 38500,
+   "net_dn": 37200,
+   "net_yi": 26.6
   },
   "walls": {
    "max_call_wall": 39000,
-   "max_call_oi": 2341,
-   "first_call": 39000,
-   "first_call_oi": 2341,
-   "first_put": 37600,
-   "first_put_oi": 1071,
-   "max_put_wall": 37500,
-   "max_put_oi": 2081
+   "max_call_oi": 1043,
+   "first_call": 38000,
+   "first_call_oi": 645,
+   "first_put": 37500,
+   "first_put_oi": 495,
+   "max_put_wall": 37000,
+   "max_put_oi": 893
   }
  },
  "author_check": {
@@ -129,8 +129,25 @@
     "def": "12/28 日低≥37,500（跌破拉回不算守，收盤另記）"
    }
   ],
-  "status": "待結算",
-  "settlement": null
+  "status": "已結算",
+  "settlement": {
+   "date": "2026-12-28",
+   "prev_close": 38306,
+   "o": 37966,
+   "h": 38500,
+   "l": 37309,
+   "c": 37980,
+   "results": {
+    "open_low_close_high": true,
+    "red_k": true,
+    "above_38314": false,
+    "hold_37900": false,
+    "hold_37500": false
+   },
+   "hits": 2,
+   "of": 5,
+   "source": "docs/data/kline_d.json 台指期日K（日盤）"
+  }
  },
  "history": [
   {
@@ -166,6 +183,41 @@
     "first_put_oi": 1071,
     "max_put_wall": 37500,
     "max_put_oi": 2081
+   }
+  },
+  {
+   "date": "2026-12-28",
+   "code": "202612W5",
+   "expiry": "12/30 週三週選（W5）",
+   "expiry_date": "2026-12-30",
+   "fut_close": 37980,
+   "strike_range": [
+    36500,
+    39500
+   ],
+   "total_oi": 26320,
+   "pain": {
+    "max_pain": 36900,
+    "breakeven_lo": 34384,
+    "breakeven_hi": 38181,
+    "premium_pts": 16681140
+   },
+   "gex": {
+    "wall_up": 38000,
+    "wall_dn": 37000,
+    "net_up": 38500,
+    "net_dn": 37200,
+    "net_yi": 26.6
+   },
+   "walls": {
+    "max_call_wall": 39000,
+    "max_call_oi": 1043,
+    "first_call": 38000,
+    "first_call_oi": 645,
+    "first_put": 37500,
+    "first_put_oi": 495,
+    "max_put_wall": 37000,
+    "max_put_oi": 893
    }
   }
  ]
