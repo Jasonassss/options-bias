@@ -86,7 +86,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>無量反彈警戒（Buare 優化版・觀察・不進燈號）</h2>`
       + `<div class="bu-row"><b>這個指標做什麼用：</b>看反彈有沒有量跟上——量沒跟上的反彈容易漲不遠（警戒不追多），量剛剛好（前20日均量 1.0–1.2 倍）站上頸線才是順勢確認，爆量衝過頸線反而常是假突破。<b>看多久：</b>日線數週波段，不是當沖訊號。</div>`
-      + `<div class="bu-row"><button type="button" data-bu-toggle>無量反彈警戒：開</button></div>`
+      + `<div class="bu-row"><button type="button" data-bu-toggle>無量反彈警戒・目前開・按了關</button></div>`
       + `<div class="bu-row" data-bu-reading>資料載入中…</div>`
       + `<div class="bu-row" data-bu-judge></div>`
       + `<div class="bu-row"><b>原版為什麼不能完整複製：</b>作者門檻「一週量不過 1.3197 兆反彈都是空點」是絕對金額，約等於崩跌日成交額、20日均量 1.67 倍，幾乎永遠未過、無法證偽，跨年代也失效；本卡改用量比（今日額÷前20日均額）。頸線自動判斷（加權日K最近 swing 高點），本次算出與作者 42,655 一致，之後隨新高點自動更新、不是寫死；失效價＝近60日低（本次 34,848），跌破結構失效。作者圖上三條線是布林上／中／下軌（中軌約 38,937、推測26期），本卡用標準20期中軌、口徑不同數字會差一點。</div>`
@@ -96,7 +96,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-bu-toggle]');
-    setTxt(tog, `無量反彈警戒：${on ? '開' : '關'}`); tog.classList.toggle('on', on);
+    setTxt(tog, `無量反彈警戒・目前${on ? '開・按了關' : '關・按了開'}`); tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-bu-reading]');
     const judgeEl = card.querySelector('[data-bu-judge]');
     if (!on) { setHtml(reading, '已關閉（只控制本卡顯示，不影響燈號）。'); setHtml(judgeEl, ''); return; }

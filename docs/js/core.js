@@ -251,7 +251,7 @@ function realAccountHTML(a) {
   if (!a.available) return `<p class="banner">真實帳戶尚未讀到：${esc(a.detail || a.state || '未知狀態')}</p>`;
   const r = a.rights || {}, pos = a.positions || [];
   const use = r.initial_margin && r.equity ? r.initial_margin / r.equity * 100 : null;
-  return `<p>帳號 ${esc(a.account_masked || '')}・更新 ${esc((a.updated_at || '').slice(11, 19))}・只讀顯示，資料只在本機</p>
+  return `<p>帳號 ${esc(a.account_masked || '')}・更新 ${esc((a.updated_at || '').slice(0, 19).replace('T', ' '))}・只讀顯示，資料只在本機</p>
 <div class="kpis">
 <div class="kpi"><span>權益數</span><b style="font-size:22px">${n(r.equity)}</b><small>帳戶現在值多少</small></div>
 <div class="kpi"><span>浮動損益</span><b style="font-size:22px" class="${cls(r.floating_pnl)}">${s(r.floating_pnl)}</b><small>未平倉漲跌</small></div>

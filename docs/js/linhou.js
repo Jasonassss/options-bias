@@ -43,7 +43,7 @@
   function buildCard(card) {
     card.innerHTML = `<h2>外資合成多單代理（林浩文・觀察・不進燈號）</h2>`
       + `<div class="lh-row"><b>這個觀察做什麼用：</b>外資同時「買 Call（買上漲機會）＋賣 Put（賭不會大跌）」等於先布一張偏多的合成多單，看的是中長線布局有沒有撤。價格還沒突破位置前不抄底，突破＋持續低吸才升級。<b>看多久：</b>每日盤後更新，看數日到數週（遠月布局），不是盤中訊號。</div>`
-      + `<div class="lh-row"><button type="button" data-lh-toggle>合成多單代理：開</button></div>`
+      + `<div class="lh-row"><button type="button" data-lh-toggle>合成多單代理・目前開・按了關</button></div>`
       + `<div class="lh-row" data-lh-reading>資料載入中…</div>`
       + `<div class="lh-row" data-lh-judge></div>`
       + `<div class="lh-row" data-lh-defense>防守位爆量拒絕：資料載入中…</div>`
@@ -52,7 +52,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-lh-toggle]');
-    const t = `合成多單代理：${on ? '開' : '關'}`;
+    const t = `合成多單代理・目前${on ? '開・按了關' : '關・按了開'}`;
     if (tog.textContent !== t) tog.textContent = t;
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-lh-reading]');

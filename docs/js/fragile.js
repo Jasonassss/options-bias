@@ -124,7 +124,7 @@
       + `外資極端淨空，五個條件各 1 分，疊越多越脆弱、越怕一跌就翻臉。`
       + `12/21 就是滿分 5 分，隔天起連跌 853＋1,396 點。<b>看多久：</b>`
       + `每日盤後結算，看 1–5 日，不是中長線方向，也不是做空訊號。</div>`
-      + `<div class="fr-row"><button type="button" data-fr-toggle>脆弱反彈觀察：開</button></div>`
+      + `<div class="fr-row"><button type="button" data-fr-toggle>脆弱反彈觀察・目前開・按了關</button></div>`
       + `<div class="fr-row" data-fr-reading>資料載入中…</div>`
       + `<div class="fr-row" data-fr-judge></div>`
       + `<div class="fr-row" data-fr-acc></div>`;
@@ -133,7 +133,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-fr-toggle]');
-    const t = `脆弱反彈觀察：${on ? '開' : '關'}`;
+    const t = `脆弱反彈觀察・目前${on ? '開・按了關' : '關・按了開'}`;
     if (tog.textContent !== t) tog.textContent = t;
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-fr-reading]');

@@ -118,10 +118,10 @@
       + `<span>開了之後點上方「台指期」進詳情看線與標記；8 個指數詳情裡也有同一組開關、各自保存。分級：隧道△格局濾網、斐波◎複核中（短波段黃金區＋收紅放量確認）、PA BOS△；穿越追價、掃高做空、斐波未確認搶買✗不行。</span>`;
   }
   function buildCard(card) {
-    const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" style="border-color:${col}">${label}：關</button>`;
+    const btn = (id, label, col) => `<button type="button" data-vp-toggle="${id}" style="border-color:${col}">${label}・目前關・按了開</button>`;
     card.innerHTML = `<h2>Abby 維加斯+斐波+PA 觀察卡（四項預設關、目前開關看下方按鈕・不進燈號）</h2>`
       + `<div class="vp-row"><b>這個指標做什麼用：</b>維加斯隧道定中期格局、斐波給回撤觀察區、PA看結構有沒有突破。Abby原參數未公開，本站標準版（EMA12/144/169）。<b>看多久：</b>日K隧道約7個月格局、60分約6天波段；斐波短波段20日看約1–4週、PA數天到數月。</div>`
-      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" style="border-color:#ff9100">斐波空間色帶：關</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
+      + `<div class="vp-row">${btn('vegas', '維加斯隧道', '#00e5ff')}${btn('fibo', '斐波線', '#ffd740')}<button type="button" data-vp-toggle="fibozone" style="border-color:#ff9100">斐波空間色帶・目前關・按了開</button>${btn('pa', 'PA結構', '#76ff03')}</div>`
       + `<div class="vp-row" data-vp-reading>日K資料載入中…</div>`
       + `<div class="vp-row"><span data-vp-fibo></span>手動覆寫：<input type="text" inputmode="decimal" data-vp-hi placeholder="波段高" aria-label="斐波波段高"><input type="text" inputmode="decimal" data-vp-lo placeholder="波段低" aria-label="斐波波段低"><button type="button" data-vp-save="1">儲存波段</button><button type="button" data-vp-clear="1">回自動波段</button></div>`
       + `<div class="vp-row"><span data-vp-bandhead></span>`
@@ -134,12 +134,12 @@
     const [, c] = txCfg(), r = compute();
     const allOn = c.on.vegas && c.on.fibo && c.on.pa && c.on.fibozone === true;
     const allBtn = bar.querySelector('[data-vp-all]');
-    setTxt(allBtn, `維加斯+斐波+PA 一起${allOn ? '關' : '開'}（目前：維加斯${c.on.vegas ? '開' : '關'}・斐波${c.on.fibo ? '開' : '關'}・色帶${c.on.fibozone === true ? '開' : '關'}・PA${c.on.pa ? '開' : '關'}）`);
+    setTxt(allBtn, `維加斯+斐波+PA・目前${allOn ? '開・按了關' : '關・按了開'}（維加斯${c.on.vegas ? '開' : '關'}・斐波${c.on.fibo ? '開' : '關'}・色帶${c.on.fibozone === true ? '開' : '關'}・PA${c.on.pa ? '開' : '關'}）`);
     allBtn.classList.toggle('on', !!allOn);
     const labels = { vegas: '維加斯隧道', fibo: '斐波線', fibozone: '斐波空間色帶', pa: 'PA結構' };
     card.querySelectorAll('[data-vp-toggle]').forEach(b => {
       const id = b.dataset.vpToggle, on = id === 'fibozone' ? c.on.fibozone === true : !!c.on[id];
-      setTxt(b, `${labels[id]}：${on ? '開' : '關'}`); b.classList.toggle('on', on);
+      setTxt(b, `${labels[id]}・目前${on ? '開・按了關' : '關・按了開'}`); b.classList.toggle('on', on);
     });
     // 輸入框只在非輸入中同步手動波段值，節點不重建、打字不被洗掉
     for (const [sel, v] of [['[data-vp-hi]', c.vpHi || ''], ['[data-vp-lo]', c.vpLo || '']]) {

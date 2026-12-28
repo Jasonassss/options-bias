@@ -63,9 +63,9 @@
       if (fp && fp !== pw) reasons.push('第一支撐 ' + fmt(fp) + ' 在下方 ' + dFP.toFixed(2) + '%，跌破它先轉弱、最大支撐牆 ' + fmt(pw) + ' 是下一道');
     }
     if (pcr != null) {
-      if (pcr < 70) { score += 1; reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 偏低＝Call 部位相對多、市場偏樂觀（也代表避險買得少、跌時緩衝薄）'); }
-      else if (pcr > 110) { score -= 1; reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 偏高＝Put 避險/看跌部位多，情緒偏保守'); }
-      else reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 中性，Call/Put 部位沒有一面倒');
+      if (pcr >= 110) { score += 1; reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 偏高＝賣 Put 部位多、下方有人撐，偏多（台灣慣例，2026-12-28回測定版）；本合約±2000點自算PCR ' + (d.chainPcr!=null?fmt(Math.round(d.chainPcr*10)/10)+'%':'–') + ' 為不同口徑、僅並列不計分'); }
+      else if (pcr <= 90) { score -= 1; reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 偏低＝賣 Put 撐盤少、Call 相對多，偏空警戒（台灣慣例）；本合約±2000點自算PCR ' + (d.chainPcr!=null?fmt(Math.round(d.chainPcr*10)/10)+'%':'–') + ' 為不同口徑、僅並列不計分'); }
+      else reasons.push('PCR(OI・全市場期交所公布) ' + fmt(pcr) + '% 中性（90~110之間），Call/Put 部位沒有一面倒；本合約±2000點自算PCR ' + (d.chainPcr!=null?fmt(Math.round(d.chainPcr*10)/10)+'%':'–') + ' 不同口徑僅並列');
     }
     if (d.basis != null) {
       if (d.basis > 50) { score += 1; reasons.push('正價差 +' + fmt(Math.round(d.basis)) + ' 點，期貨比現貨貴、短線買盤偏積極'); }
@@ -92,7 +92,7 @@
       '最大 Call 牆＝現價上方 Call 未平倉最多的價位、最大 Put 牆＝下方 Put 最多的價位；第一壓力/第一支撐＝由現價往外第一個 OI 達最大牆一半（50%）的價位，是最先碰到的攻防，最大牆是最厚的一道，兩者要分開看。' +
       '但牆只是部位堆積區，不知道是買方還是賣方建的，不保證撐得住/壓得住；2019年起回測，牆擋住的機率跟同距離的普通價位差不多（⑦準確度）。' +
       '現價離牆越近，越快碰到壓力/緩衝；離兩牆都遠時，這張圖只給區間不給方向。' +
-      'PCR(OI)＝全市場 Put 未平倉÷Call 未平倉（期交所公布、含所有月份，與本合約±2000點自算比不同口徑、數字不同屬正常），低=偏樂觀、高=避險濃；正價差＝期貨減現貨，正=短線積極、逆=保守；' +
+      'PCR(OI)＝全市場 Put 未平倉÷Call 未平倉（期交所公布、含所有月份，與本合約±2000點自算比不同口徑、數字不同屬正常），高（≥110）=下方有人撐偏多、低（≤90）=撐盤少偏空（台灣慣例，2026-12-28回測835天定版；單獨當進場時機無邊際、只當格局溫度計）；正價差＝期貨減現貨，正=短線積極、逆=保守；' +
       '外資淨部位看法人期貨站哪邊，淨空大是壓抑也是回補燃料。';
   }
   function verdict(d) {
@@ -130,7 +130,7 @@
     x.fillText('台指期 ' + fmt(d.spot) + (d.c.underlying?.change != null ? '（' + sgn(d.c.underlying.change) + '）' : ''), 48, 182);
     x.font = '400 29px "Noto Sans TC",sans-serif'; x.fillStyle = '#f0e7e4';
     const line2 = '正價差 ' + (d.basis == null ? '–' : sgn(d.basis) + ' 點') +
-      '　PCR(OI全市場) ' + (d.pcr ? fmt(d.pcr.oi) + '%' : '–') + '　加權 ' + (d.taiex ? fmt(Math.round(d.taiex.v)) : '–');
+      '　PCR(OI全市場) ' + (d.pcr ? fmt(d.pcr.oi) + '%' : '–') + '／本合約±2000自算 ' + (d.chainPcr!=null?fmt(Math.round(d.chainPcr*10)/10)+'%':'–') + '　加權 ' + (d.taiex ? fmt(Math.round(d.taiex.v)) : '–');
     x.fillText(line2, 48, 238);
     const line3 = '外資淨部位 ' + (d.foreign ? sgn(d.foreign.foreign) + ' 口' : '–') +
       '　Call OI ' + fmt(d.totC) + '／Put OI ' + fmt(d.totP);

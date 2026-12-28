@@ -33,7 +33,7 @@
       + `盤後檢查這種「外資買、投信賣」背離有沒有出現、投信賣壓有多大、`
       + `八大行庫有沒有進場承接。<b>看多久：</b>盤後資料，看後 1／5／20 日，`
       + `不是盤中訊號、也不是買進訊號——歷史上背離後短線沒有優勢。</div>`
-      + `<div class="hj-row"><button type="button" data-hj-toggle>皓角護盤背離觀察：開</button></div>`
+      + `<div class="hj-row"><button type="button" data-hj-toggle>皓角護盤背離觀察・目前開・按了關</button></div>`
       + `<div class="hj-row" data-hj-reading>資料載入中…</div>`
       + `<div class="hj-row" data-hj-judge></div>`
       + `<div class="hj-row" data-hj-acc></div>`;
@@ -51,7 +51,7 @@
   function update(card) {
     const on = isOn();
     const tog = card.querySelector('[data-hj-toggle]');
-    const t = `皓角護盤背離觀察：${on ? '開' : '關'}`;
+    const t = `皓角護盤背離觀察・目前${on ? '開・按了關' : '關・按了開'}`;
     if (tog.textContent !== t) tog.textContent = t;
     tog.classList.toggle('on', on);
     const reading = card.querySelector('[data-hj-reading]');

@@ -154,15 +154,18 @@ window.Calc = (() => {
     { id: 'fx', name: '跟著外資', plain: '外資台指期淨部位比 N 天前增加就做多，減少就做空。',
       params: [['fdays', '比較天數', 5]],
       pos(k, p, m) {
-        const by = new Map((m?.inst_fut || []).map(x => [x.d, x.foreign]));
-        const f = k.map(b => by.get(b.d) ?? null);
-        return f.map((v, i) => i < p.fdays || v == null || f[i - p.fdays] == null ? 0 : v > f[i - p.fdays] ? 1 : v < f[i - p.fdays] ? -1 : 0);
+        // 盤中live bar無當日盤後值：用最近已知外資值，並與它之前fdays個盤後值比
+        // （carry後直接比k[i-fdays]會比到自己變0觀望，2026-12-28殘留修）
+        const inst = (m?.inst_fut || []).filter(x => x.foreign != null);
+        return k.map(b => { let j = -1; for (let i = 0; i < inst.length; i++) if (inst[i].d <= b.d) j = i;
+          if (j < p.fdays) return 0; const v = inst[j].foreign, pv = inst[j - p.fdays].foreign;
+          return v > pv ? 1 : v < pv ? -1 : 0; });
       } },
     { id: 'pcr', name: 'P/C 比', plain: '賣權未平倉比買權多很多（P/C 高），通常代表下方有人撐，做多；P/C 很低就做空。',
       params: [['pcrHi', '做多門檻（%）', 110], ['pcrLo', '做空門檻（%）', 90]],
       pos(k, p, m) {
         const by = new Map((m?.pcr || []).map(x => [x.d, x.oi]));
-        return k.map(b => { const v = by.get(b.d); return v == null ? 0 : v >= p.pcrHi ? 1 : v <= p.pcrLo ? -1 : 0; });
+        let lastV = null; return k.map(b => { const v0 = by.get(b.d); if (v0 != null) lastV = v0; const v = lastV; return v == null ? 0 : v >= p.pcrHi ? 1 : v <= p.pcrLo ? -1 : 0; }); // carry-forward盤後值
       } },
     { id: 'hold', name: '一直做多（對照組）', plain: '什麼都不判斷，一直抱著多單。用來比較其他規則有沒有比較好。',
       params: [], pos(k) { return k.map(() => 1); } },

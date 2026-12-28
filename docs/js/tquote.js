@@ -12,15 +12,18 @@
   const beBase = () => (apiBase() || S.beOk) ? apiBase() : null; // 無後端不打 /api/*（apiBase='' 不是 null，舊判斷永遠成立）
   function head() {
     const ce = S.compact ? 2 : 7;
-    const C = [['trend', '本盤走勢', 'f'], ['oi', '未平倉', 'f o'], ['vol', '總量', 'f'], ['cum', '累積淨', 'f'], ['net', '本盤淨', 'f'], ['chg', '漲跌', 'ch'], ['px', '成交', '']];
+    const C = [['trend', '本盤走勢', 'f'], ['oi', '未平倉', 'f o'], ['vol', '總量', 'f'], ['cum', '累積淨', 'f'], ['net', '本盤淨', 'f'], ['chg', '漲跌', 'ch'], ['px', '成交價', '']];
     const th = ([h, t, f]) => `<th data-h="${h}"${f ? ` class="${f}"` : ''}>${t}</th>`;
     $('th').innerHTML = `<tr class="side"><th colspan="${ce}" class="call">CALL　買權</th><th></th><th colspan="${ce}" class="put">PUT　賣權</th></tr>
 <tr>${C.map(th).join('')}<th data-h="k">履約價</th>${C.slice().reverse().map(th).join('')}</tr>`;
   }
-  function oneLine(r, U) {
+  const dayLbl = () => { const d = S.chain?.data_date || (S.chain?.updated || '').slice(0, 10);
+    const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    return d && d !== today ? d.slice(5).replace('-', '/') + '（資料日，非今日）' : '今天'; };
+  function oneLine(r, U) { const DL = dayLbl();
     const c = r.c, p = r.p, cITM = r.k < U, pITM = r.k > U;
-    let t = `<b>${n(r.k)}</b>｜買權 ${c.px == null ? '今天未成交' : n(c.px, 1) + ' 點（一口約 ' + money(c.px) + ' 元），今天 ' + s(c.chg, 1) + ' 點'}；${cITM ? '已在價內' : c.px != null ? '價外，到期要漲過 ' + n(r.k + c.px) + ' 才回本' : '價外'}。`;
-    t += p.px != null ? `　賣權 ${n(p.px, 1)} 點（約 ${money(p.px)} 元），今天 ${s(p.chg, 1)} 點；${pITM ? '已在價內' : '價外，到期要跌破 ' + n(r.k - p.px) + ' 才回本'}。` : `　賣權今天沒成交，掛單 ${n(p.bid, 1)}／${n(p.ask, 1)}。`;
+    let t = `<b>${n(r.k)}</b>｜買權 ${c.px == null ? DL + '未成交' : n(c.px, 1) + ' 點（一口約 ' + money(c.px) + ' 元），' + DL + ' ' + s(c.chg, 1) + ' 點'}；${cITM ? '已在價內' : c.px != null ? '價外，到期要漲過 ' + n(r.k + c.px) + ' 才回本' : '價外'}。`;
+    t += p.px != null ? `　賣權 ${n(p.px, 1)} 點（約 ${money(p.px)} 元），${DL} ${s(p.chg, 1)} 點；${pITM ? '已在價內' : '價外，到期要跌破 ' + n(r.k - p.px) + ' 才回本'}。` : `　賣權${DL}沒成交，掛單 ${n(p.bid, 1)}／${n(p.ask, 1)}。`;
     return t;
   }
   // 即時與否誠實標示（2026-12-23）：即時模式下沒收到群益報價的格子是盤後值→反灰；
@@ -69,22 +72,22 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
 <td class="f${pd}">${trendCell(Pp, false, pd)}</td>
 </tr><tr class="note"${S.expanded ? '' : ' hidden'}><td colspan="15">${oneLine(r, U)}</td></tr>`;
   }
-  function rowExplain(r) {
+  function rowExplain(r) { const DL = dayLbl();
     const c = S.chain, U = c.underlying.price, C = r.c, Pp = r.p, cITM = r.k < U, pITM = r.k > U;
     const oiTxt = o => o.oi == null ? '未平倉暫無資料' : '未平倉 ' + n(o.oi) + ' 口';
     let h = `<p><span class="tag">${r.k === c.atm ? '價平（最接近目前指數）' : r.k > U ? '在目前指數上方' : '在目前指數下方'}</span>目前${esc(c.underlying.name || '指數')}約 ${n(U)}。</p>`;
     const spot = c.spot?.price;
     if (spot) h += `<p class="muted">到期用加權現貨結算：以加權 ${n(spot)} 算，買權內含價值 ${n(Math.max(0, spot - r.k))} 點、賣權內含價值 ${n(Math.max(0, r.k - spot))} 點。${[[C, '買權'], [Pp, '賣權']].map(([o, t]) => o.live === false ? `${t}沒收到即時報價（顯示盤後值）。` : '').join('')}</p>`;
     h += `<h4 class="r">買權（Call，賭漲）</h4><ul>`;
-    h += C.px == null ? `<li>今天還沒成交，掛單 ${n(C.bid, 1)}／${n(C.ask, 1)}。</li>` : `<li>最新價 <b>${n(C.px, 1)} 點</b>，買一口要付約 <b>${money(C.px)} 元</b>。</li><li>今天 ${s(C.chg, 1)} 點（${s(C.pct, 1)}%）。</li>`;
+    h += C.px == null ? `<li>${DL}還沒成交，掛單 ${n(C.bid, 1)}／${n(C.ask, 1)}。</li>` : `<li>最新價 <b>${n(C.px, 1)} 點</b>，買一口要付約 <b>${money(C.px)} 元</b>。</li><li>${DL} ${s(C.chg, 1)} 點（${s(C.pct, 1)}%）。</li>`;
     h += `<li>${cITM ? '履約價低於目前指數，已經「價內」，本身就有價值。' : C.px != null ? `現在是「價外」：到期時指數要高於 <b>${n(r.k + C.px)}</b>（履約價＋權利金）買方才開始賺。` : '現在是「價外」。'}</li>`;
-    h += `<li>今天成交 ${n(C.vol)} 口、${oiTxt(C)}${C.vol > 5000 ? '，非常熱門' : C.vol != null && C.vol < 500 ? '，相對冷門' : ''}。</li>`;
+    h += `<li>${DL}成交 ${n(C.vol)} 口、${oiTxt(C)}${C.vol > 5000 ? '，非常熱門' : C.vol != null && C.vol < 500 ? '，相對冷門' : ''}。</li>`;
     if (C.cum != null) h += `<li>累積淨 ${s(C.cum)}：${C.cum > 0 ? '主動買的人比較多' : C.cum < 0 ? '主動賣的人比較多' : '買賣力道差不多'}。</li>`;
     if (C.bid != null && C.ask != null) h += `<li>買賣價差 ${n(C.ask - C.bid, 1)} 點${C.ask - C.bid <= 3 ? '，很好成交' : C.ask - C.bid >= 10 ? '，偏大，下單要小心' : ''}。</li>`;
     h += `</ul><h4 class="g">賣權（Put，賭跌）</h4><ul>`;
-    h += Pp.px == null ? `<li>今天還沒成交，有人出 ${n(Pp.bid, 1)} 想買、有人要 ${n(Pp.ask, 1)} 才賣，價差 ${n(Pp.ask - Pp.bid, 1)} 點${Pp.ask - Pp.bid >= 50 ? '，非常冷門' : ''}。</li>` : `<li>最新價 <b>${n(Pp.px, 1)} 點</b>，約 <b>${money(Pp.px)} 元</b>。</li><li>今天 ${s(Pp.chg, 1)} 點（${s(Pp.pct, 1)}%）。</li>`;
+    h += Pp.px == null ? `<li>${DL}還沒成交，有人出 ${n(Pp.bid, 1)} 想買、有人要 ${n(Pp.ask, 1)} 才賣，價差 ${n(Pp.ask - Pp.bid, 1)} 點${Pp.ask - Pp.bid >= 50 ? '，非常冷門' : ''}。</li>` : `<li>最新價 <b>${n(Pp.px, 1)} 點</b>，約 <b>${money(Pp.px)} 元</b>。</li><li>${DL} ${s(Pp.chg, 1)} 點（${s(Pp.pct, 1)}%）。</li>`;
     h += `<li>${pITM ? '履約價高於目前指數，已經「價內」。' : Pp.px != null ? `現在是「價外」：到期時指數要低於 <b>${n(r.k - Pp.px)}</b>（履約價－權利金）買方才開始賺。` : '現在是「價外」。'}</li>`;
-    if (Pp.vol != null) h += `<li>今天成交 ${n(Pp.vol)} 口、${oiTxt(Pp)}${Pp.cum != null ? `，累積淨 ${s(Pp.cum)}（${Pp.cum > 0 ? '主動買較多' : Pp.cum < 0 ? '主動賣較多' : '力道相當'}）` : ''}。</li>`;
+    if (Pp.vol != null) h += `<li>${DL}成交 ${n(Pp.vol)} 口、${oiTxt(Pp)}${Pp.cum != null ? `，累積淨 ${s(Pp.cum)}（${Pp.cum > 0 ? '主動買較多' : Pp.cum < 0 ? '主動賣較多' : '力道相當'}）` : ''}。</li>`;
     h += `</ul><div class="row"><button class="pri" data-paper="${r.k}">用這個履約價下模擬單</button></div><p class="muted">以上只是把數字翻成白話，不是買賣建議。打開時數字會跟著報價更新。</p>`;
     return h;
   }
@@ -95,7 +98,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     cum: ['累積淨', '用「主動買進的口數 − 主動賣出的口數」估算誰比較積極，「累積」是把之前的盤一起加總。<ul><li>紅色正數＝主動買的人比較多。</li><li>綠色負數＝主動賣的人比較多。</li><li>底色越深代表數字越大。</li><li>各家算法不一定一樣，把它當「力道參考」就好。</li></ul>'],
     net: ['本盤淨', '跟「累積淨」同一個概念，但只算目前這一盤（日盤或夜盤）。<ul><li>用來看「現在這段時間」買方還是賣方比較急。</li></ul>'],
     chg: ['漲跌', '跟前一盤的結算價比，漲或跌了幾點，以及漲跌幅。<ul><li>買權普遍大漲、賣權普遍大跌＝大盤上漲；反過來就是下跌。</li><li>選擇權有槓桿，大盤動一點，權利金的百分比會被放大很多。</li></ul>'],
-    px: ['成交', '大字是最新一筆成交價，單位是「點」，台指選擇權 1 點 = 50 元。<ul><li>小字「買價 / 賣價 · 差」：現在有人願意出多少買、願意多少賣。</li><li>「差」越小越好成交；差很大代表冷門，下單容易吃虧。</li><li>「–」＝今天還沒有成交。</li><li>數字閃紅＝剛剛變貴，閃綠＝剛剛變便宜。</li></ul>'],
+    px: ['成交價', '大字是最新一筆成交價，單位是「點」，台指選擇權 1 點 = 50 元。<ul><li>小字「買價 / 賣價 · 差」：現在有人願意出多少買、願意多少賣。</li><li>「差」越小越好成交；差很大代表冷門，下單容易吃虧。</li><li>「–」＝今天還沒有成交。</li><li>數字閃紅＝剛剛變貴，閃綠＝剛剛變便宜。</li></ul>'],
     k: ['履約價', '合約約定的指數價位，是整張 T 字的中線。<ul><li>左邊是買權（Call，賭漲）、右邊是賣權（Put，賭跌）。</li><li>黃框那一列最接近目前指數，叫「價平」，會跟著指數移動。</li><li>標 ±500 的線是距離價平 500 點的位置，方便框出主要交易區。</li></ul>'],
   };
   function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tqscroll') || $('tbl'); w.scrollTop += tr.getBoundingClientRect().top - w.getBoundingClientRect().top - w.clientHeight / 2 + tr.offsetHeight / 2 }
@@ -244,7 +247,7 @@ ${verdict}
       const tblEl = $('tqscroll') || $('tbl'), keepL = tblEl ? tblEl.scrollLeft : 0, keepT = tblEl ? tblEl.scrollTop : 0;
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
-      $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交」欄是當天的結算價，盤中即時報價要接券商 API；「本盤走勢」盤後無資料顯示「–」，不畫隨機假線。' : c.demo ? '目前是示範資料（後端示範報價），不是真實行情。' : S.src === 'relay' ? '資料來源：中繼資料（真報價延遲約數分鐘；瀏覽器未允許區域網路存取或電腦後端沒開）' + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
+      $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交價」欄是資料日（見頂欄日期）的結算價，盤中即時報價要接券商 API；「本盤走勢」盤後無資料顯示「–」，不畫隨機假線。' : c.demo ? '目前是示範資料（後端示範報價），不是真實行情。' : S.src === 'relay' ? '資料來源：中繼資料（真報價延遲約數分鐘；瀏覽器未允許區域網路存取或電腦後端沒開）' + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
       chipCard(c); spreadCard();
       if (first && !S.tqEntered) { S.tqEntered = true; const w = $('tqscroll'); if (w) w.scrollTop = 0; } // 進頁先看頂卡（籌碼表判讀），價平用「回到價平」鈕跳，不自動捲走首屏
       if (S.openK != null && $('sh').classList.contains('on') && !(window.__userInteracting && window.__userInteracting())) { const r = c.rows.find(x => x.k === S.openK); if (r && $('sbody')) $('sbody').innerHTML = rowExplain(r) }
@@ -260,7 +263,7 @@ ${verdict}
     if (e.target.id === 'guide') open('新手教學：三分鐘看懂 T 字報價', `
 <h4>1. 先找中線</h4><p>中間那一欄是「履約價」，像一把尺。左邊是<b class="r">買權（賭漲）</b>，右邊是<b class="g">賣權（賭跌）</b>，形狀像 T，所以叫 T 字報價。</p>
 <h4>2. 再找黃框</h4><p>黃框是最接近目前指數的價位（價平），會跟著指數移動，按「回到價平」可以跳回去。灰掉的格子是「價內」那一側，刻意淡化讓你專心看價外。</p>
-<h4>3. 價格怎麼換成錢</h4><p>「成交」是權利金點數，1 點 = 50 元。例：120 點 ≈ 6,000 元。</p>
+<h4>3. 價格怎麼換成錢</h4><p>「成交價」是權利金點數，1 點 = 50 元。例：120 點 ≈ 6,000 元。</p>
 <h4>4. 看人氣與力道</h4><ul><li>總量：今天成交多少口。</li><li>未平倉：還留在市場上的口數，橘框是最大的那個。</li><li>累積淨／本盤淨：紅＝主動買多、綠＝主動賣多。</li></ul>
 <h4>5. 手機怎麼看</h4><p>手機預設「精簡欄位」，只留未平倉、成交價與漲跌；按「完整欄位」可看全部、左右滑動。點任一列都能看到完整白話說明，還能直接下模擬單。</p>`);
   });
