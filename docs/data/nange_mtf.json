@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-28 13:40",
+ "updated": "2026-12-29 04:55",
  "method": "本站代理版（非南哥原版）：4H與1H結構趨勢（最後一次BOS方向：收上擺盪高=多、收破擺盪低=空，日盤K合成）同向，5分K刺破36根內最近擺盪低/高Sweep、3根內收回、12根內BOS實體穿越內部擺盪高/低、12根內回測BOS價0.1%內同向K確認，下一根日盤K開盤進場；停損Sweep極值外0.2%、停利2R、最多抱5個交易日、夜盤只監控停損停利不出新倉；來回成本滑價7點。資料=期交所每筆成交合成kline_5m（量最大月合約，免費歷史約30個交易日、repo累積保留60個交易日）",
  "reading": {
-  "data_through": "2026-12-28 13:40",
-  "data_through_session": "日盤",
+  "data_through": "2026-12-29 04:55",
+  "data_through_session": "夜盤",
   "last_day_close": 37980,
   "last_day_date": "2026-12-28",
-  "bars_total": 7743,
+  "bars_total": 7911,
   "day_bars": 2031,
   "first_bar": "2026-11-09 15:00",
   "bos_day": {
@@ -18,8 +18,8 @@
   "bos_all": {
    "trend4": 1,
    "trend4_why": "12/24收38,601站上擺盪高38,471後未跌破擺盪低",
-   "trend1": -1,
-   "trend1_why": "12/28收37,929跌破擺盪低38,248後未站上擺盪高"
+   "trend1": 1,
+   "trend1_why": "12/29收38,627站上擺盪高38,500後未跌破擺盪低"
   },
   "structure_day": {
    "trend4": 1,
@@ -28,10 +28,10 @@
    "trend1_why": "HH 38,471->38,500、HL 37,305->37,309"
   },
   "structure_all": {
-   "trend4": 0,
-   "trend4_why": "高低點不同向",
-   "trend1": -1,
-   "trend1_why": "LH 38,746->38,500、LL 38,248->37,309"
+   "trend4": 1,
+   "trend4_why": "HH 38,471->38,746、HL 37,272->37,309",
+   "trend1": 0,
+   "trend1_why": "高低點不同向"
   },
   "ma_day": {
    "trend4": -1,
@@ -40,10 +40,10 @@
    "trend1_why": "收37,980<MA20 38,287且均線向下"
   },
   "ma_all": {
-   "trend4": 0,
-   "trend4_why": "收37,980、MA10 38,170不同向",
-   "trend1": -1,
-   "trend1_why": "收37,980<MA20 38,233且均線向下"
+   "trend4": 1,
+   "trend4_why": "收38,627>MA10 38,180且均線向上",
+   "trend1": 1,
+   "trend1_why": "收38,627>MA20 38,029且均線向上"
   },
   "primary_stats": {
    "n": 8,
@@ -578,7 +578,7 @@
   ]
  },
  "backtest_latest": {
-  "as_of": "2026-12-28 13:40",
+  "as_of": "2026-12-29 04:55",
   "variants": {
    "primary_BOS趨勢_日盤趨勢": {
     "stats": {
@@ -820,8 +820,8 @@
      "exit_night": 16,
      "exit_day": 11
     },
-    "setups": 159,
-    "skipped_trend": 84
+    "setups": 165,
+    "skipped_trend": 90
    },
    "primary_回測容忍0.2%": {
     "stats": {
