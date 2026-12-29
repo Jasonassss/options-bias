@@ -20,7 +20,6 @@ import os
 TW = dt.timezone(dt.timedelta(hours=8))
 NEAR, BREAK, AWAY = 0.003, 0.001, 0.006
 CONFIRM = 300        # GEX／SC-SP 牆要維持 5 分鐘才提醒，避免來回跳
-GEX_CONFIRM = 1800   # GEX 集中價位要維持 30 分鐘才提醒，同一價位同一盤只推一次（2026-12-29：最近 30 則有 15 則是它來回跳）
 COOLDOWN = 1800      # 同一件事 30 分鐘內不重複
 MOVE = 0.004         # Gamma 價位移動小於 0.4% 不提醒（只更新看板）
 # 收盤穿過牆之後的隔天（backtests/oi_wall.py）：都沒有續走慣性。與 push/push.py 的 AFTER 同數字
@@ -191,12 +190,12 @@ class WallPush:
         fired[key] = ts
         return text
 
-    def _held(self, name, value, ts, need=CONFIRM):
-        """value 連續維持 need 秒才算數。"""
+    def _held(self, name, value, ts):
+        """value 連續維持 CONFIRM 秒才算數。"""
         h = self.s.setdefault("held", {})
         if name not in h or h[name][0] != value:
             h[name] = [value, ts]
-        return ts - h[name][1] >= need
+        return ts - h[name][1] >= CONFIRM
 
     def step(self, base, spot, now, live=None, flow=None, outlook=""):
         """base=盤後 chain（未平倉）；spot=即時台指；live=即時權利金；flow=(SC第一,SP第一) 或 None；outlook=方向背景一句話。"""
@@ -282,7 +281,8 @@ class WallPush:
             if g:
                 ref = self.s.setdefault("gref", {"up": g["up"], "dn": g["dn"], "pos": g["net"] >= 0})
                 for name, lab in (("up", "上方"), ("dn", "下方")):
-                    if self._held("g" + name, g[name], ts, GEX_CONFIRM) and abs(g[name] - ref[name]) / spot >= MOVE:
+                    if self._held("g" + name, g[name], ts) and abs(g[name] - ref[name]) / spot >= MOVE:
+                        # 新價位 5 分鐘確認就推；同一價位同一盤只推一次，來回跳不重複（最近 30 則有 15 則是它），目前值看看板
                         sent.append(self._alert(f"g:{name}:{g[name]}:{sess}",
                                     f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts, 86400))
                         ref[name] = g[name]

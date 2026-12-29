@@ -260,9 +260,11 @@ class TestWallPush(unittest.TestCase):
             w.gex = orig
         return out
 
-    def test_gex_needs_30_min_and_once_per_session(self):
-        # 每 20 分鐘來回跳：都不滿 30 分鐘，不推
-        self.assertEqual(self.gex_play([(m * 60, 38000 if m // 20 % 2 == 0 else 38500) for m in range(120)]), [])
+    def test_gex_prompt_but_once_per_session(self):
+        # 新價位：維持 5 分鐘就推，不用等更久
+        plan = [(m * 60, 38000 if m < 10 else 38500) for m in range(20)]
+        self.assertEqual(self.gex_play(plan[:15]), [])
+        self.assertEqual(len(self.gex_play(plan[15:16])), 1)
         self.setUp()
         # 每 40 分鐘來回跳（同一盤 4 小時）：兩個價位各推一次就停
         got = self.gex_play([(m * 60, 38000 if m // 40 % 2 == 0 else 38500) for m in range(240)])
@@ -271,7 +273,7 @@ class TestWallPush(unittest.TestCase):
     def test_gex_timer_restarts_after_market_gap(self):
         self.gex_play([(0, 38000), (60, 38500)])
         self.assertEqual(self.gex_play([(7200, 38500), (7260, 38500)]), [])      # 休市的時間不算維持
-        self.assertEqual(len(self.gex_play([(7200 + m * 60, 38500) for m in range(2, 32)])), 1)
+        self.assertEqual(len(self.gex_play([(7200 + m * 60, 38500) for m in range(2, 7)])), 1)
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
