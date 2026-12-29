@@ -6,15 +6,15 @@
   "close": 38774.44,
   "chg": 2.39,
   "foreign_yi": 224.4,
-  "trust_yi": 80.5,
+  "trust_yi": 83.2,
   "r1": null,
   "r5": null,
   "r20": null,
   "is_divergence": false,
-  "trust_rank_2y": 608,
+  "trust_rank_2y": 616,
   "trust_n_2y": 723,
   "foreign_5d_yi": 440.8,
-  "trust_5d_yi": -61.7
+  "trust_5d_yi": -59.0
  },
  "recent": [
   {
@@ -112,16 +112,16 @@
    "close": 38774.44,
    "chg": 2.39,
    "foreign_yi": 224.4,
-   "trust_yi": 80.5,
+   "trust_yi": 83.2,
    "r1": null,
    "r5": null,
    "r20": null
   }
  ],
  "eight_banks": {
-  "d": "2026-12-28",
-  "eight_banks_yi": 80.1,
-  "n_days": 9
+  "d": "2026-12-29",
+  "eight_banks_yi": null,
+  "n_days": 10
  },
  "taiyin_tsmc": {
   "note": "分點無免費可程式化歷史來源（證交所BSR需驗證碼只查近期；FinMind分點需sponsor付費層），不編造，只登錄貼文一筆",
