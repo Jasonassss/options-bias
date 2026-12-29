@@ -556,7 +556,7 @@
 - 目前2026-12-24：加權20日版最像2000-11（後20日中位-5.4%）、60日版最像2008-09等金融海嘯段（後20日中位-5.9%、後60日中位+2.2%最差-34.1%）；台積電20/60日版後20日中位+4.1%/+1.8%與加權不一致，Top4分散大不可當預測。
 - ②K線兩年線卡下方matrix-profile.js v1、⑦條（accuracy v82）、daily_settle每日更新docs/data/matrix_profile.json（回測摘要凍結）。待Claude複核（重跑backtest對帳、距離公式）、真機確認。**燈號未動**、backend不用重開。
 
-## 交接紀錄 2026-12-29 Claude 七項複核（燈號未動，分支 claude/review-2026-12-29，PR 寰呴枊 不合併，待 Muse 對帳）
+## 交接紀錄 2026-12-29 Claude 七項複核（燈號未動，分支 claude/review-2026-12-29，PR #301 不合併，待 Muse 對帳）
 - 報告 reviews/REVIEW-2026-12-29.md，數字在 reviews/data/review_*.json。
 - 每項都可重跑：`python backtests/review_<名稱>.py run|selftest`；組合測試共用 backtests/review_combo.py。
 - 原模組、docs/data、燈號、推播、config、帳密都沒動。
