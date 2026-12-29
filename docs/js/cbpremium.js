@@ -19,7 +19,7 @@
 <td class="num"><b>${sg(r.prem)}</b></td>
 <td class="num">${r.moneyness == null ? '缺值' : (r.moneyness > 0 ? '價內 ' : '價外 ') + Math.abs(r.moneyness).toFixed(1) + '%'}</td>
 <td class="num">${r.vol == null ? '缺值' : n(r.vol)}</td>
-<td><small>${r.convertible ? '可轉換' : '未到轉換期 ' + esc(r.conv_start || '缺值')}<br>賣回 ${esc(r.put_d || '缺值')}${r.put_price ? '（' + r.put_price + '）' : ''}<br>到期 ${esc(r.maturity || '缺值')}・餘額 ${r.outstanding_yi == null ? '缺值' : r.outstanding_yi + '億'}</small></td></tr>`;
+<td><small>${r.convertible ? '可轉換' : '未到轉換期 ' + esc(r.conv_start || '缺值')}<br>賣回 ${esc(r.put_d || '缺值')}${r.put_d && r.put_d < new Date().toISOString().slice(0,10) ? '（已過）' : ''}${r.put_price ? '（' + r.put_price + '）' : ''}<br>到期 ${esc(r.maturity || '缺值')}・餘額 ${r.outstanding_yi == null ? '缺值' : r.outstanding_yi + '億'}</small></td></tr>`;
   const table = rows => `<div class="scroll"><table class="mini" style="white-space:nowrap"><thead><tr>
 <th>CB代號/名稱</th><th>標的股價</th><th>CB市價</th><th>轉換價</th><th>轉換價值</th><th>溢價率</th><th>價內外</th><th>成交張數</th><th>事件/餘額</th></tr></thead>
 <tbody>${rows.map(row).join('') || '<tr><td colspan="9">無符合資料</td></tr>'}</tbody></table></div>`;
@@ -32,7 +32,7 @@
       : sort === 'premDesc' ? b.prem - a.prem : a.prem - b.prem);
     const ev = D.events.slice().reverse();
     box.innerHTML = `<h3>CB逐檔溢價率與事件觀察（觀察・不進燈號）</h3>
-<p style="font-size:17px"><b>目前讀數（${D.d} 盤後）：</b>上櫃中 ${c.listed} 檔，算得出溢價率 ${c.premium} 檔（覆蓋 ${(c.premium / c.listed * 100).toFixed(1)}%）；中位溢價率 ${D.median_prem}%，溢價率低於 5% 的 ${D.low_n} 檔、負溢價 ${D.neg_n} 檔、價內 ${D.in_money_n} 檔。</p>
+<p style="font-size:17px"><b>目前讀數（${D.d} 盤後）：</b>上櫃中 ${c.listed} 檔，算得出溢價率 ${c.premium} 檔（覆蓋 ${(c.premium / c.listed * 100).toFixed(1)}%）；中位溢價率 ${D.median_prem}%（${D.d}）${Date.now()-Date.parse(D.d)>2*864e5?'・⚠逐檔資料已逾2天未更新（來源抓取失敗保留舊檔），與CB預警日期不同屬正常、讀數先打折':''}，溢價率低於 5% 的 ${D.low_n} 檔、負溢價 ${D.neg_n} 檔、價內 ${D.in_money_n} 檔。</p>
 <ul class="cmp-why">
 <li><b>這是什麼、看多久：</b>可轉債（CB）是「債券＋換股票的權利」。轉換價值＝現在把 CB 換成股票值多少（標的股價÷轉換價×100）；溢價率＝CB 市價比轉換價值貴多少。溢價低代表買 CB 跟買股票成本接近、還多一層債券底；溢價高代表主要在買債券、股價要漲很多才跟得上。看的是逐檔中線（數週到數月），不是大盤方向訊號，不進法人燈號。</li>
 <li><b>怎麼判讀：</b>先看已可轉換、有成交的低溢價排行，再查公司還款能力與賣回日。負溢價不等於免費套利：申請轉換到股票入帳要好幾天，期間股價會動；未到轉換期的負溢價更不能換，已從排行排除並在表內標示。溢價最高那批多半是深度價外（股價離轉換價很遠），CB 價格靠債券價值撐著，不代表看好。</li>
