@@ -1,12 +1,12 @@
 {
- "updated": "2026-12-29 13:40",
+ "updated": "2026-12-30 04:55",
  "method": "本站代理版（非南哥原版）：4H與1H結構趨勢（最後一次BOS方向：收上擺盪高=多、收破擺盪低=空，日盤K合成）同向，5分K刺破36根內最近擺盪低/高Sweep、3根內收回、12根內BOS實體穿越內部擺盪高/低、12根內回測BOS價0.1%內同向K確認，下一根日盤K開盤進場；停損Sweep極值外0.2%、停利2R、最多抱5個交易日、夜盤只監控停損停利不出新倉；來回成本滑價7點。資料=期交所每筆成交合成kline_5m（量最大月合約，免費歷史約30個交易日、repo累積保留60個交易日）",
  "reading": {
-  "data_through": "2026-12-29 13:40",
-  "data_through_session": "日盤",
+  "data_through": "2026-12-30 04:55",
+  "data_through_session": "夜盤",
   "last_day_close": 39062,
   "last_day_date": "2026-12-29",
-  "bars_total": 7971,
+  "bars_total": 8139,
   "day_bars": 2091,
   "first_bar": "2026-11-09 15:00",
   "bos_day": {
@@ -17,7 +17,7 @@
   },
   "bos_all": {
    "trend4": 1,
-   "trend4_why": "12/29收39,062站上擺盪高38,746後未跌破擺盪低",
+   "trend4_why": "12/29收38,850站上擺盪高38,746後未跌破擺盪低",
    "trend1": 1,
    "trend1_why": "12/29收38,969站上擺盪高38,500後未跌破擺盪低"
   },
@@ -29,9 +29,9 @@
   },
   "structure_all": {
    "trend4": 1,
-   "trend4_why": "HH 38,471->38,746、HL 37,272->37,309",
-   "trend1": 1,
-   "trend1_why": "HH 38,500->39,279、HL 37,693->38,301"
+   "trend4_why": "HH 38,746->39,303、HL 37,272->37,309",
+   "trend1": 0,
+   "trend1_why": "高低點不同向"
   },
   "ma_day": {
    "trend4": 0,
@@ -41,9 +41,9 @@
   },
   "ma_all": {
    "trend4": 1,
-   "trend4_why": "收39,062>MA10 38,280且均線向上",
-   "trend1": 1,
-   "trend1_why": "收39,062>MA20 38,324且均線向上"
+   "trend4_why": "收38,709>MA10 38,613且均線向上",
+   "trend1": 0,
+   "trend1_why": "收38,709、MA20 38,904不同向"
   },
   "primary_stats": {
    "n": 9,
@@ -578,7 +578,7 @@
   ]
  },
  "backtest_latest": {
-  "as_of": "2026-12-29 13:40",
+  "as_of": "2026-12-30 04:55",
   "variants": {
    "primary_BOS趨勢_日盤趨勢": {
     "stats": {
@@ -798,30 +798,30 @@
    },
    "primary_夜盤也進場_對照": {
     "stats": {
-     "n": 27,
+     "n": 28,
      "open": 0,
-     "win_pct": 33.3,
-     "expectancy_r": -0.071,
-     "total_r": -1.91,
+     "win_pct": 32.1,
+     "expectancy_r": -0.105,
+     "total_r": -2.94,
      "median_r": -1.015,
      "best_r": 2.46,
      "worst_r": -1.91,
      "max_dd_r": -8.26,
-     "avg_pts": -61.1,
-     "total_pts": -1650.8,
-     "avg_risk_pts": 359.2,
+     "avg_pts": -66.4,
+     "total_pts": -1858.5,
+     "avg_risk_pts": 353.5,
      "r_dist": {
-      "stop": 18,
+      "stop": 19,
       "target": 9,
       "time_exit": 0
      },
-     "long_n": 5,
+     "long_n": 6,
      "short_n": 22,
-     "exit_night": 16,
+     "exit_night": 17,
      "exit_day": 11
     },
-    "setups": 165,
-    "skipped_trend": 90
+    "setups": 168,
+    "skipped_trend": 91
    },
    "primary_回測容忍0.2%": {
     "stats": {
