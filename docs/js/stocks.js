@@ -308,7 +308,7 @@ const Stocks = (() => {
         : '量比累積中（歷史量不足5日）';
       return `<div class="sig" style="border-top:4px solid ${r[5] >= 0 ? '#ff4d4f' : '#35d07f'}">
 <div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
-<p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${s(r[5], 2)}%</b>
+<p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${Math.abs(r[5])>100?'漲跌幅資料異常（原始值 '+s(r[5],2)+'%）':s(r[5], 2)+'%'}</b>
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
 <p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive, effDate)}${cfg.code === '2412' ? chtEState(r, isLive, effDate) : ''}</div>`;
     }).join('');

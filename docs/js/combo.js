@@ -112,7 +112,7 @@
     let bar = document.querySelector('#combo-bar');
     if (!bar) {
       bar = document.createElement('div');
-      bar.id = 'combo-bar'; bar.className = 'combo-bar';
+      bar.id = 'combo-bar'; bar.className = 'combo-bar'; bar.dataset.noguide='1';
       const head = host.querySelector(':scope>h2');
       head ? head.after(bar) : host.prepend(bar);
     }

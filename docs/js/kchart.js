@@ -1649,10 +1649,10 @@ ${btRow(`首次衝進過熱事件（${hot.length} 次）`, stat(hot))}
                  wHist: Math.round(v.weekly.hist), wHistDir: v.weekly.histDir });
       sv('txo.yunolog', log.slice(-180));
     } catch (e) {}
-    const ladder = (rows, kind) => rows.filter(([p]) => p != null).map(([p, label]) => {
+    const ladder = (rows, kind) => rows.filter(([p]) => p != null).slice().sort((a,b)=>kind==='sup'?b[0]-a[0]:a[0]-b[0]).map(([p, label]) => {
       const d = p - v.price, passed = kind === 'sup' ? v.price >= p : v.price >= p;
       return `<tr><td>${label}</td><td class="num"><b style="color:${kind === 'sup' ? COL.yunoSup : COL.yunoRes}">${n(p)}</b></td>
-<td class="num ${cls(d)}">${s(d)} 點（${s(d / v.price * 100, 2)}%）</td><td>${kind === 'sup' ? (passed ? '在現價下方・守住中' : '已跌破') : (passed ? '已站上' : '在現價上方・待突破')}</td></tr>`;
+<td class="num ${cls(d)}">${s(d)} 點（${s(d / v.price * 100, 2)}%）</td><td>${kind === 'sup' ? (passed ? '在現價下方・守住中' : '已跌破・支撐失效（現價下方才算支撐）') : (passed ? '已站上' : '在現價上方・待突破')}</td></tr>`;
     }).join('');
     const macdRow = m => m.ok
       ? `<tr><td><b>${m.label} MACD</b>（${m.t}，${m.n} 根）</td><td>DIF <b class="num">${n(m.dif, 1)}</b>／DEA <b class="num">${n(m.dea, 1)}</b>／柱 <b class="${m.hist >= 0 ? 'r' : 'g'}">${s(m.hist, 1)}</b></td>

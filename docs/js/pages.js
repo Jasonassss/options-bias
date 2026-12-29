@@ -265,7 +265,7 @@ ${p.bePts ? `<p>${(u - p.entry) * p.dir >= p.bePts && (p.stop - p.entry) * p.dir
 <div class="chart" id="fc"></div>
 <p class="lg"><i style="background:#ff4d4f"></i>外資淨多 <i style="background:#35d07f"></i>外資淨空 <i style="background:#f5c518"></i>台指期收盤</p>
 <section class="sec"><h2>三大法人台指期淨未平倉</h2><div class="scroll"><table class="dt"><thead><tr><th>身份</th><th>淨部位（口）</th><th>比前一天</th><th>比 5 天前</th><th>白話</th></tr></thead><tbody>
-${[['外資', 'foreign'], ['投信', 'trust'], ['自營商', 'dealer']].map(([t, f]) => `<tr><td>${t}</td><td class="${cls(L[f])}">${s(L[f])}</td><td class="${cls(L[f] - Pv[f])}">${s(L[f] - Pv[f])}</td><td class="${cls(L[f] - W5[f])}">${s(L[f] - W5[f])}</td><td class="tl">${L[f] >= 0 ? '淨做多' : '淨做空'}，${L[f] - Pv[f] >= 0 ? '今天偏多操作' : '今天偏空操作'}</td></tr>`).join('')}
+${[['外資', 'foreign'], ['投信', 'trust'], ['自營商', 'dealer']].map(([t, f]) => `<tr><td>${t}</td><td class="${cls(L[f])}">${s(L[f])}</td><td class="${cls(L[f] - Pv[f])}">${s(L[f] - Pv[f])}</td><td class="${cls(L[f] - W5[f])}">${s(L[f] - W5[f])}</td><td class="tl">${L[f] >= 0 ? '淨做多' : '淨做空'}，${L[f] - Pv[f] >= 0 ? '該日偏多操作' : '該日偏空操作'}</td></tr>`).join('')}
 </tbody></table></div></section>${srcNote('inst_fut', 'kline')}`;
     const box = $('fc'), W = Chart.W(box), H = W < 500 ? 220 : 280, pr = 54;
     const vals = inst.map(x => x.foreign), mx = Math.max(...vals.map(Math.abs), 1), y = Chart.scale(-mx, mx, H - 6, 8), bw = (W - pr) / inst.length;
@@ -323,18 +323,18 @@ ${rows.map(r => `<tr${r.k === c.atm ? ' class="atm"' : ''}><td>${n(r.k)}</td><td
   function chips(el) {
     const c = S.chain, sum = Calc.oiSummary(c), mp = Calc.maxPain(c), u = U(), rows = c.rows, mx = Math.max(1, ...rows.flatMap(r => [r.c.oi || 0, r.p.oi || 0]));
     const io = S.market?.inst_opt;
-    el.innerHTML = `<section class="hero"><h1>最大痛點 ${mp.k ? n(mp.k) : '–'}，指數離它 ${mp.k ? s(u - mp.k) : '–'} 點</h1><p>買權未平倉 ${n(sum.cOI)} 口、賣權 ${n(sum.pOI)} 口。壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}、支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}。</p></section>
+    el.innerHTML = `<section class="hero"><h1>最大痛點 ${mp.k ? n(mp.k) : '–'}，指數離它 ${mp.k ? s(u - mp.k) : '–'} 點</h1><p>買權未平倉 ${n(sum.cOI)} 口、賣權 ${n(sum.pOI)} 口（本合約 ${esc(c.expiry_date||'')}、履約價 ${n(Math.min(...rows.map(r=>r.k)))}–${n(Math.max(...rows.map(r=>r.k)))} 子集口徑；本合約PCR ${sum.cOI?(sum.pOI/sum.cOI*100).toFixed(1):'–'}%，與①全市場PCR不同口徑、數字不同屬正常）。壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}、支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}。</p></section>
 <div class="cols"><section class="sec"><h2>期權籌：各履約價未平倉</h2>
 <div class="bf"><div class="bfh"><span class="r">買權未平倉</span><span>履約價</span><span class="g">賣權未平倉</span></div>
 ${rows.map(r => `<div class="bfr${r.k === c.atm ? ' atm' : ''}${r.k === mp.k ? ' mp' : ''}"><span class="bl"><em>${r.c.oi ? n(r.c.oi) : ''}</em><i style="width:${(r.c.oi || 0) / mx * 100}%"></i></span><span class="bk">${n(r.k)}</span><span class="br"><i style="width:${(r.p.oi || 0) / mx * 100}%"></i><em>${r.p.oi ? n(r.p.oi) : ''}</em></span></div>`).join('')}</div>
 <p class="muted">黃框是價平，紫框是最大痛點。</p></section>
 <section class="sec"><h2>莊家：結算在哪裡，賣方最賺</h2><div class="chart" id="mpc"></div>
-<p>曲線是「如果結算在這個價位，買方總共能拿回多少錢」。最低點 ${n(mp.k)} 就是最大痛點，也是賣方（俗稱莊家）最賺的位置。${mp.k === Math.min(...rows.map(r => r.k)) || mp.k === Math.max(...rows.map(r => r.k)) ? '<b class="warn">最低點落在資料範圍的邊緣，代表某一邊的未平倉很少，真正的最大痛點可能在更外面。</b>' : ''}</p></section></div>
+<p>曲線是「如果結算在這個價位，買方總共能拿回多少錢」。最低點 ${n(mp.k)} 就是最大痛點（本合約履約價子集口徑，範圍外履約價未計），也是賣方（俗稱莊家）最賺的位置。${mp.k === Math.min(...rows.map(r => r.k)) || mp.k === Math.max(...rows.map(r => r.k)) ? '<b class="warn">最低點落在資料範圍的邊緣，代表某一邊的未平倉很少，真正的最大痛點可能在更外面。</b>' : ''}</p></section></div>
 <section class="sec"><h2>三大法人臺指選擇權未平倉${io?.d ? '（' + io.d + '）' : ''}</h2>${io?.rows?.length ? `<div class="scroll"><table class="dt"><thead><tr><th>身份</th><th>買權 買方</th><th>買權 賣方</th><th>買權淨</th><th>賣權 買方</th><th>賣權 賣方</th><th>賣權淨</th><th>白話</th></tr></thead><tbody>
 ${io.rows.map(r => { const cn = r.call_buy - r.call_sell, pn = r.put_buy - r.put_sell; return `<tr><td>${esc(r.who)}</td><td>${n(r.call_buy)}</td><td>${n(r.call_sell)}</td><td class="${cls(cn)}">${s(cn)}</td><td>${n(r.put_buy)}</td><td>${n(r.put_sell)}</td><td class="${cls(-pn)}">${s(pn)}</td><td class="tl">${cn >= 0 ? '買權偏買（看漲）' : '買權偏賣（看不太漲）'}、${pn >= 0 ? '賣權偏買（防跌）' : '賣權偏賣（看不太跌）'}</td></tr>` }).join('')}
 </tbody></table></div>` : '<p class="muted">沒有資料</p>'}</section>
 <div class="cols"><section class="sec"><h2>C／P 價格曲線（權利金，點）</h2><div class="chart" id="cpp"></div><p class="lg"><i style="background:#ff4d4f"></i>買權價格 <i style="background:#35d07f"></i>賣權價格</p><p>兩條線交叉的地方大約就是市場認為的「合理中心」，通常很靠近目前指數。</p></section>
-<section class="sec"><h2>C／P 成交量曲線（口數）</h2><div class="chart" id="cpv"></div><p class="lg"><i style="background:#ff4d4f"></i>買權成交量 <i style="background:#35d07f"></i>賣權成交量</p><p>今天大家最常交易的履約價在哪，量的高峰常是當天多空交戰的位置。</p></section></div>
+<section class="sec"><h2>C／P 成交量曲線（口數）</h2><div class="chart" id="cpv"></div><p class="lg"><i style="background:#ff4d4f"></i>買權成交量 <i style="background:#35d07f"></i>賣權成交量</p><p>該交易日大家最常交易的履約價在哪，量的高峰常是當天多空交戰的位置。</p></section></div>
 ${srcNote('inst_opt')}`;
     // 最大痛點曲線
     const line = (box, series, xs0, opt = {}) => {

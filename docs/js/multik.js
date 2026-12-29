@@ -11,7 +11,7 @@
   let watchLive = null, watchLiveAt = 0; // 後端 /api/heatmap watch 即時價（每20秒）
   const MAS = [5, 10, 20, 60, 120, 240];
   const MACOL = { 5: '#f5c518', 10: '#4da3ff', 20: '#ff7ab6', 60: '#b388ff', 120: '#4dd0c4', 240: '#ff9f43' };
-  let data = null, loading = false, liveQ = null, backendK = null, staticMinute = null, staticMinuteAt = 0;
+  let data = null, loading = false, liveQ = null, backendK = null, staticMinute = null, staticMinuteAt = 0, staticTx5 = null;
   // 詳情頁狀態保持：即時重繪把 DOM 洗掉時靠這個補回，不會突然跳出來
   let detailKey = null;
   try { detailKey = sessionStorage.getItem('txo.multik.detail') || null } catch (e) {}
@@ -189,8 +189,11 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     liveMinuteSavedAt = Date.now();
     try { localStorage.setItem('txo.liveMinute.v1', JSON.stringify(liveMinute)) } catch (e) {} };
   const minuteOf = key => {
-    const base = backendK?.items?.[key]?.minute?.bars?.length
-      ? backendK.items[key].minute.bars : (staticMinute?.[key] || []);
+    // B2修復：台指期靜態5分K(kline_5m)作備援，與後端分K非重疊合併（後端優先）
+    const be = backendK?.items?.[key]?.minute?.bars || [];
+    const st = key === 'tx' ? (staticTx5 || []) : (staticMinute?.[key] || []);
+    const base = !be.length ? st : !st.length ? be
+      : [...st.filter(b => b.d < be[0].d), ...be, ...st.filter(b => b.d > be[be.length - 1].d)];
     const live = liveMinute[key] || [];
     if (!live.length) return base;
     const sig = [base.length, base[base.length - 1]?.d, base[base.length - 1]?.c,
@@ -269,7 +272,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
           // 量只用夜盤分K加總：即時 q.vol 是全盤/當盤累計，拿來覆蓋夜盤量會污染
         }
         return last; } return null; }
-    mins = mins.filter(b => b.d.slice(0, 10) === today);
+    mins = mins.filter(b => b.d.slice(0, 10) === today && (key !== 'tx' || hmMins(b) >= 525)); // 凌晨屬昨夜，不另起今日全盤根
     const q = liveQ?.items?.[key === 'twvix' ? 'tw_vix' : key];
     const price = isWatch(key) ? watchToday(key)?.price : (q?.live ? q.price : null);
     let bar = null;
@@ -279,7 +282,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       v: mins.reduce((s, b) => s + (b.v || 0), 0) * (isWatch(key) ? 1000 : 1), live: true };
     if (price != null && isFinite(price)) {
       const m = tpMins();
-      const opened = isWatch(key) ? m >= 540 : key === 'tx' ? (m >= 525 || m < 300)
+      const opened = isWatch(key) ? m >= 540 : key === 'tx' ? m >= 525
         : (key === 'taiex' || key === 'tpex' || key === 'twvix') ? m >= 535 : true;
       if (bar) { bar.h = Math.max(bar.h, price); bar.l = Math.min(bar.l, price); bar.c = price;
         // 有分K就只用分K量（盤別正確）；即時累計量只在全盤且無分K時補，
@@ -300,6 +303,13 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       // 更早無分K期間保留公開日K，設定區文字有明示）。
       const synth = sessDaily(key, 'day');
       if (synth.length) bars = [...bars.filter(b => b.d < synth[0].d), ...synth];
+    }
+    if (sess === 'all' && key === 'tx') { // 全盤歷史真合併夜盤（官方日盤開盤不動）
+      const nd = new Map(nightDaily(key).map(b => [b.d, b]));
+      bars = bars.map(b => { const n = nd.get(b.d); return n
+        ? { ...b, h: Math.max(b.h, n.h), l: Math.min(b.l, n.l), c: n.c,
+            v: (b.v || 0) + (n.v || 0), live: b.live || n.live } : b; });
+      for (const n of nd.values()) if (!bars.length || n.d > bars[bars.length - 1].d) bars.push({ ...n });
     }
     const tb = todayBar(key, sess); if (!tb) return bars;
     const last = bars[bars.length - 1];
@@ -1088,7 +1098,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
 <p class="multik-sub"><b>作用範圍：</b>這裡的開關只影響「${data?.items[key]?.label || key} 詳情」這張主圖與下方判讀；②K線頁上方設定區是台指期判讀卡的開關，兩邊互不影響、不要混著調。</p>
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
-${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：分K涵蓋期間只用08:45–13:45合成、更早為公開日K（台指期公開日K本身即日盤）':'全盤：日盤+夜盤合併'}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
+${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：分K涵蓋期間只用08:45–13:45合成、更早為公開日K（台指期公開日K本身即日盤）':(key==='tx'&&nightDaily(key).length?`全盤：日盤+夜盤合併（夜盤涵蓋 ${nightDaily(key)[0].d}～${nightDaily(key).at(-1).d}，之前只有日盤）`:'全盤：目前只有日盤（夜盤分K未載入）')}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
 <div class="multik-group"><span class="multik-gname">均線（含斐波那契13/34/55/89、50/200、87/284、43MA、飛鳥36/60/250）</span><div class="multik-ta">${maBtns}<button type="button" data-mk-clear="${key}:ma">清除均線</button></div></div>
 ${groups}
@@ -1172,7 +1182,7 @@ ${groups}
       // 海外今日日K是盤中快照（富台/摩台/美元），未收盤不可標「收盤」
       const ddTxt = dd ? (overseas && typeof overseasHoliday === 'function' && overseasHoliday(dd)
         ? `・休市前最後報價（快照日期標 ${dd}，該市場休市、非今日盤中）`
-        : overseas && dd === tpToday() ? `・今日 ${dd} 盤中快照（未收盤）` : `・日K ${dd} 收盤`) : '';
+        : overseas && dd === tpToday() ? (sess.open ? `・今日 ${dd} 盤中快照（未收盤）` : `・延遲快照（快照日期標 ${dd}，該市場未開盤、非今日盤中）`) : `・日K ${dd} 收盤`) : '';
       return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${ddTxt}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
         : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? '・日K ' + dd : ''}${staleRelay}</span>`; }
     if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
@@ -1244,7 +1254,7 @@ ${groups}
       + taBar(key)
       + `<div class="multik-read">${reading(key, it.bars || [], true)}</div>`
       + `<p class="multik-sub" data-mk-minstatus="${key}">${minuteStatusTxt(key)}</p>`
-      + ((cfg(key).session === 'night' && !nightDaily(key).length) ? '<p class="multik-sub">夜盤K需後端群益分K合成，目前分K未載入（後端未連上或中繼未同步），所以夜盤圖暫無K棒；切回全盤/日盤可看公開日K，不拿日盤冒充夜盤。</p>' : '')
+      + ((cfg(key).session === 'night' && !nightDaily(key).length) ? '<p class="multik-sub">夜盤K由分K合成（後端即時或靜態5分K備援），目前分K未載入，所以夜盤圖暫無K棒；切回全盤/日盤可看公開日K，不拿日盤冒充夜盤。</p>' : '')
       + `<p class="multik-sub">最新日K ${dailyOf(key).slice(-1)[0]?.d || it.date || ''}・日K ${dailyOf(key).length} 根${it.note ? '・' + it.note : ''}<br>來源：${it.source}</p></section>`;
   }
   function openDetail(key, scroll = true) {
@@ -1293,7 +1303,7 @@ ${groups}
   // 座標與軸公式已證明正確。改在每次重繪後量測實際版面：svg 寬須≥容器寬 90%、
   // K 棒 x 須填到繪圖寬 70% 以上；不合格先以 inline !important 強制尺寸，
   // 仍不合格就走初始渲染路徑整卡重建（保留捲動），最多兩輪不無限重繪。
-  window.__mkVer = 49;
+  window.__mkVer = 52;
   let verifyToken = 0, lastRebuildAt = 0, rebuildCount = 0;
   function scheduleVerify(key) {
     const tok = ++verifyToken;
@@ -1313,24 +1323,34 @@ ${groups}
         if (d && detailKey === key) verifyChart(d, key, attempt + 1); }, 400);
       return;
     }
-    let bars = 0;
-    svg.querySelectorAll('rect').forEach(x => { if (x.querySelector('title')) bars++; });
+    let bars = 0, barMaxX = 0;
+    svg.querySelectorAll('rect').forEach(x => { if (x.querySelector('title')) { bars++;
+      barMaxX = Math.max(barMaxX, (+x.getAttribute('x') || 0) + (+x.getAttribute('width') || 0)); } });
     const st = crossState[key];
-    // B1五次修復：量測基準改卡片內容寬（舊版以容器寬為基準，容器塌陷時比例≈1永不修）
+    // B1六次修復：基準改獨立祖先 main/#pg（卡片自己塌陷時舊基準同縮、永遠判正常）；
+    // 並量 K 棒 x 分布（svg 滿寬但內部擠左也抓得到，正常末根≥71.5%）
     const cs = getComputedStyle(detail);
-    const expectW = detail.clientWidth - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0);
+    const pg = document.getElementById('pg'), mainEl = document.querySelector('main');
+    const pgCs = pg ? getComputedStyle(pg) : null;
+    const outerW = Math.min(mainEl?.clientWidth || innerWidth, 1240)
+      - (pgCs ? parseFloat(pgCs.paddingLeft || 0) + parseFloat(pgCs.paddingRight || 0) : 24);
+    const expectW = outerW - parseFloat(cs.paddingLeft || 0) - parseFloat(cs.paddingRight || 0) - 2;
     const bad = () => { const r = svg.getBoundingClientRect();
-      return cw < expectW * .9 || r.width < expectW * .9
-        || r.height < r.width * 300 / 720 * .9 || (st && bars !== st.showN); };
+      return detail.clientWidth < outerW * .9 || cw < expectW * .9 || r.width < expectW * .9
+        || r.height < r.width * 300 / 720 * .9 || barMaxX < 720 * .65 || (st && bars !== st.showN); };
     try { const diag = { t: Date.now(), ver: window.__mkVer, innerWidth, dpr: devicePixelRatio,
       cardW: detail.clientWidth, expectW: Math.round(expectW), cw,
       svgW: Math.round(svg.getBoundingClientRect().width), svgH: Math.round(svg.getBoundingClientRect().height),
-      bars, showN: st?.showN, bad: bad() };
+      bars, showN: st?.showN, outerW: Math.round(outerW), boxW: document.getElementById('multik-detail')?.clientWidth, pgW: pg?.clientWidth, barMaxX: Math.round(barMaxX), bad: bad() };
       window.__mkB1Diag = diag; localStorage.setItem('txo.b1diag', JSON.stringify(diag)); } catch (e) {}
     if (!bad()) return;
     // 第一段：同時強制容器與 svg 尺寸（inline !important 蓋過任何外來 stylesheet）
-    ch.style.setProperty('width', '100%', 'important');
-    ch.style.setProperty('max-width', '100%', 'important');
+    for (const el of [document.getElementById('multik-detail'), detail, ch]) if (el) {
+      el.style.setProperty('width', '100%', 'important');
+      el.style.setProperty('max-width', '100%', 'important');
+      el.style.setProperty('grid-column', '1 / -1', 'important');
+      el.style.setProperty('flex', '1 1 100%', 'important'); }
+    svg.style.setProperty('aspect-ratio', '720 / 300', 'important');
     svg.setAttribute('width', '720'); svg.setAttribute('height', '300');
     svg.style.setProperty('display', 'block', 'important');
     svg.style.setProperty('width', '100%', 'important');
@@ -1595,6 +1615,11 @@ ${groups}
               data.items.tx = { label: '台指期', source: '期交所日K（kline_d.json，近月拼接）＋群益即時價', bars,
                 date: L.d, last: L.c, chg: P ? L.c - P.c : null, pct: P ? +((L.c / P.c - 1) * 100).toFixed(2) : null,
                 note: '分K在詳情週期列（拉條縮放/往前看在圖下方）' }; } } catch (e) {}
+          try { const r5 = await fetch('data/kline_5m.json?t=' + Math.floor(Date.now() / 600000), { cache: 'no-store' });
+            const j5 = r5.ok ? await r5.json() : null;
+            if (j5?.bars?.length) staticTx5 = j5.bars.map(a => ({
+              d: new Date((a[0] + 480) * 60000).toISOString().slice(0, 16).replace('T', ' '),
+              o: a[1], h: a[2], l: a[3], c: a[4], v: a[5] || 0 })); } catch (e) {}
           inject(); }
         else { loadFails++; setTimeout(load, Math.min(30000, 3000 * loadFails)); } }); // 失敗退避重試，不永久缺席
   }

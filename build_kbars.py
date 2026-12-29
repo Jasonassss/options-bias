@@ -153,8 +153,8 @@ def intraday(cache, today, keep_days):
     for day in days:   # 期交所只留最近 30 個交易日
         if day.weekday() >= 5 or f"{day:%Y%m%d}" in complete:
             continue
-        if day == today and dt.datetime.now(TW).hour < 15:
-            continue  # 今天日盤資料還沒公布
+        if day == today and dt.datetime.now(TW).hour < 5:
+            continue  # 今日檔含昨夜夜盤，05:00夜盤收盤後即可抓；只有夜盤段非complete，日盤段之後重抓合併
         raw = get_zip(day)
         if not raw:
             continue
