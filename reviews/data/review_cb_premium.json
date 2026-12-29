@@ -1,0 +1,221 @@
+{
+ "run_at": "2026-12-29T08:44+08:00",
+ "selftest": "ok",
+ "repo_file": {
+  "d": "2026-12-24",
+  "conv_period": "2026-11",
+  "coverage": {
+   "listed": 383,
+   "cb_price": 381,
+   "conv": 377,
+   "stock_same_day": 378,
+   "premium": 371
+  },
+  "median_prem": 44.05,
+  "low_n": 40,
+  "neg_n": 16,
+  "in_money_n": 64,
+  "hist_days": 1
+ },
+ "live": {
+  "cb_day": "2026-12-28",
+  "conv_period": "2026-11",
+  "coverage": {
+   "listed": 383,
+   "cb_price": 381,
+   "conv": 377,
+   "stock_same_day": 380,
+   "premium": 373
+  },
+  "coverage_pct": 97.4,
+  "median_prem": 45.31,
+  "low_n": 36,
+  "neg_n": 17,
+  "stock_dates": [
+   "2026-12-28"
+  ],
+  "missing_reasons": {
+   "no_cb_price": 2,
+   "no_conv": 6,
+   "no_stock_same_day": 3,
+   "no_conv_codes": [
+    "23673燿華三",
+    "30338威健八",
+    "31471大綜一",
+    "45403全球傳動三",
+    "45563旭然三",
+    "77111永擎一"
+   ]
+  }
+ },
+ "lag_by_period": [
+  {
+   "from": "2025-11",
+   "to": "2025-12",
+   "common": 339,
+   "changed": 16,
+   "changed_pct": 4.7,
+   "median_abs_chg_pct": 1.7,
+   "max_abs_chg_pct": 3.33,
+   "down_n": 16,
+   "up_n": 0,
+   "new_in_next": 13
+  },
+  {
+   "from": "2025-12",
+   "to": "2026-01",
+   "common": 339,
+   "changed": 13,
+   "changed_pct": 3.8,
+   "median_abs_chg_pct": 1.57,
+   "max_abs_chg_pct": 2.81,
+   "down_n": 13,
+   "up_n": 0,
+   "new_in_next": 21
+  },
+  {
+   "from": "2026-01",
+   "to": "2026-02",
+   "common": 356,
+   "changed": 4,
+   "changed_pct": 1.1,
+   "median_abs_chg_pct": 1.63,
+   "max_abs_chg_pct": 3.89,
+   "down_n": 4,
+   "up_n": 0,
+   "new_in_next": 7
+  },
+  {
+   "from": "2026-02",
+   "to": "2026-03",
+   "common": 361,
+   "changed": 8,
+   "changed_pct": 2.2,
+   "median_abs_chg_pct": 1.9,
+   "max_abs_chg_pct": 6.19,
+   "down_n": 8,
+   "up_n": 0,
+   "new_in_next": 12
+  },
+  {
+   "from": "2026-03",
+   "to": "2026-04",
+   "common": 368,
+   "changed": 27,
+   "changed_pct": 7.3,
+   "median_abs_chg_pct": 3.19,
+   "max_abs_chg_pct": 9.55,
+   "down_n": 27,
+   "up_n": 0,
+   "new_in_next": 4
+  },
+  {
+   "from": "2026-04",
+   "to": "2026-05",
+   "common": 367,
+   "changed": 7,
+   "changed_pct": 1.9,
+   "median_abs_chg_pct": 1.58,
+   "max_abs_chg_pct": 5.12,
+   "down_n": 7,
+   "up_n": 0,
+   "new_in_next": 20
+  },
+  {
+   "from": "2026-05",
+   "to": "2026-06",
+   "common": 381,
+   "changed": 47,
+   "changed_pct": 12.3,
+   "median_abs_chg_pct": 1.19,
+   "max_abs_chg_pct": 6.6,
+   "down_n": 47,
+   "up_n": 0,
+   "new_in_next": 9
+  },
+  {
+   "from": "2026-06",
+   "to": "2026-07",
+   "common": 372,
+   "changed": 136,
+   "changed_pct": 36.6,
+   "median_abs_chg_pct": 2.66,
+   "max_abs_chg_pct": 21.68,
+   "down_n": 136,
+   "up_n": 0,
+   "new_in_next": 17
+  },
+  {
+   "from": "2026-07",
+   "to": "2026-08",
+   "common": 375,
+   "changed": 71,
+   "changed_pct": 18.9,
+   "median_abs_chg_pct": 2.37,
+   "max_abs_chg_pct": 12.97,
+   "down_n": 71,
+   "up_n": 0,
+   "new_in_next": 21
+  },
+  {
+   "from": "2026-08",
+   "to": "2026-09",
+   "common": 378,
+   "changed": 52,
+   "changed_pct": 13.8,
+   "median_abs_chg_pct": 2.55,
+   "max_abs_chg_pct": 16.33,
+   "down_n": 51,
+   "up_n": 1,
+   "new_in_next": 15
+  },
+  {
+   "from": "2026-09",
+   "to": "2026-10",
+   "common": 376,
+   "changed": 8,
+   "changed_pct": 2.1,
+   "median_abs_chg_pct": 1.34,
+   "max_abs_chg_pct": 6.0,
+   "down_n": 8,
+   "up_n": 0,
+   "new_in_next": 17
+  },
+  {
+   "from": "2026-10",
+   "to": "2026-11",
+   "common": 383,
+   "changed": 9,
+   "changed_pct": 2.3,
+   "median_abs_chg_pct": 1.96,
+   "max_abs_chg_pct": 4.24,
+   "down_n": 9,
+   "up_n": 0,
+   "new_in_next": 15
+  }
+ ],
+ "lag_summary": {
+  "pairs": 12,
+  "mean_changed_pct": 8.9,
+  "max_changed_pct": 36.6,
+  "max_month": "2026-07",
+  "median_of_median_abs_chg": 1.8,
+  "total_down": 397,
+  "total_up": 1
+ },
+ "impact_missed_low_prem": {
+  "traded_above_5pct": 118,
+  "expected_missed_low_prem_now": 0.38,
+  "within_5_to_15pct": 10
+ },
+ "impact_now": {
+  "p_any_bond_changed_next_period": 9.1,
+  "if_changed_abs_err_pts_median": 3.41,
+  "if_changed_abs_err_pts_p90": 11.18,
+  "expected_bonds_wrong_now": 33.8,
+  "low_prem_traded_now": 21,
+  "low_prem_flip_prob_if_changed_pct": 0.2,
+  "low_prem_expected_flips": 0.0,
+  "listed_not_in_month_file": 6
+ }
+}
