@@ -121,6 +121,7 @@ from fubon_adapter import OPT_RE as FUBON_OPT_RE, FubonAdapter, FubonOptionsStor
 LIVE_MODES = ("capital", "fubon")  # 有真即時報價的模式（富邦主、群益備援）
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
+import push_log  # noqa: E402
 import wall_push  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -977,7 +978,7 @@ class Backend:
                         tg = None
                         if self.cfg.get("wall_push_telegram") is not False:
                             tg = wall_push.telegram_io(self.cfg.get("_config_path") or os.path.join(HERE, "config.json"))
-                        out = wall_push.Outlet(self.wall_outlet, tg)
+                        out = wall_push.Outlet(self.wall_outlet, tg, push_log.record)
                         pusher = wall_push.WallPush(out.send, out.edit, state_path=os.path.join(HERE, "data", "wall_push_state.json"))
                     if _time.time() - outlook_at > 3600:
                         outlook_at = _time.time()

@@ -116,4 +116,9 @@ if __name__ == "__main__":
         sched_push.run(log)
     except Exception as ex:  # noqa: BLE001  只記錯誤類型，不記內容
         log(f"定時推播失敗：{type(ex).__name__}")
+    try:   # TG 推播成績單（2026-12-29）：每天 14 點後算一次，只寫本機 data/tg_scorecard.txt，不推播
+        import push_log
+        push_log.daily()
+    except Exception as ex:  # noqa: BLE001
+        log(f"推播成績單失敗：{type(ex).__name__}")
     sys.exit(code)

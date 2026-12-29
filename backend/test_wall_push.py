@@ -86,7 +86,7 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("39,800", out[0])
         self.assertEqual(self.p.step(base(exp="2026-12-23"), 39900, T0.replace(hour=13, minute=31)), [])
 
-    def test_flow_needs_five_minutes(self):
+    def test_flow_needs_one_minute(self):
         for s in range(0, 360, 5):
             self.go(39000, s, flow=(39500, 38500))
         self.assertEqual(self.f.loud(), [])
@@ -159,7 +159,8 @@ class TestWallPush(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("站回最大支撐牆 38,000 上方，守住 3 分鐘", got[0])
         self.assertIn("跌破後最深 50 點", got[0])
-        self.assertIn("偏假跌破", got[0])
+        self.assertNotIn("假跌破", got[0])
+        self.assertIn("只當價位提醒", got[0])
         self.assertIn("下個支撐", got[0])
         self.assertIn("下個壓力", got[0])
         # 守住後又跌破：推一次，30 分鐘內不重推
@@ -175,10 +176,12 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("靠近", self.go(38100, 3600)[0])
         self.assertIn("跌破最大支撐牆", self.go(37950, 3620)[0])
         self.assertEqual(self.go(37870, 3640), [])                          # 已延伸 130 點，但離上一則不到 3 分鐘
-        got = self.play([(s, 37870) for s in range(3645, 3805, 5)])
+        got = self.wall(self.play([(s, 37870) for s in range(3645, 3805, 5)]))
         self.assertEqual(len(got), 1)
         self.assertIn("跌破最大支撐牆 38,000 後再延伸 130 點", got[0])
-        self.assertIn("波動放大，偏單邊走勢", got[0])
+        self.assertIn("波動放大。", got[0])
+        self.assertNotIn("單邊", got[0])
+        self.assertIn("不宜追", got[0])
         self.assertIn("下個壓力 38,000", got[0])
         # 第二段 0.6%（228 點）才再推；第一段不重複
         self.assertEqual(self.wall(self.play([(s, 37870) for s in range(3805, 4000, 5)])), [])
@@ -212,7 +215,7 @@ class TestWallPush(unittest.TestCase):
         self.go(39950, 180)
         got = self.go(39950, 365)
         self.assertIn("跌回最大壓力牆 40,000 下方，維持 3 分鐘", got[0])
-        self.assertIn("偏假突破", got[0])
+        self.assertNotIn("假突破", got[0])
 
     def test_next_levels_from_ladder(self):
         b = base()
@@ -245,6 +248,40 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("GEX上方集中", card)
         self.assertIn("下個支撐 38,800", card)
         self.assertIn("GEX下方集中", card)
+
+    def gex_play(self, plan):
+        """plan: [(秒, 下方集中價位)]，每分鐘一步。"""
+        orig, out = w.gex, []
+        try:
+            for s, dn in plan:
+                w.gex = lambda *a, **k: {"up": 39500, "dn": dn, "net": 1}
+                out += [x for x in self.go(39000, s) if x.startswith("⚡")]
+        finally:
+            w.gex = orig
+        return out
+
+    def test_gex_every_change_is_pushed_promptly(self):
+        # 換價位後下一分鐘再算仍相同就推；只移動 100 點也推
+        self.assertEqual(self.gex_play([(0, 38000), (60, 38000), (120, 38100)]), [])
+        self.assertEqual(len(self.gex_play([(180, 38100)])), 1)
+        self.setUp()
+        # 每 10 分鐘來回跳：每一次都推（開頭那個是起點，不算變化）
+        got = self.gex_play([(m * 60, 38000 if m // 10 % 2 == 0 else 38500) for m in range(60)])
+        self.assertEqual(len(got), 5, got)
+        self.setUp()
+        # 只出現一分鐘就跳回：不推
+        self.assertEqual(self.gex_play([(0, 38000), (60, 38000), (120, 38500), (180, 38000), (240, 38000)]), [])
+
+    def test_gex_timer_restarts_after_market_gap(self):
+        self.gex_play([(0, 38000), (60, 38000), (120, 38500)])
+        self.assertEqual(self.gex_play([(7200, 38500)]), [])                     # 休市的時間不算維持
+        self.assertEqual(len(self.gex_play([(7260, 38500)])), 1)
+
+    def test_flow_back_and_forth_all_pushed(self):
+        out = []
+        for s in range(0, 1200, 5):
+            out += self.go(39000, s, flow=(39500 if s // 300 % 2 == 0 else 39600, 38500))
+        self.assertEqual(sum("SC 壓力牆" in x for x in out), 3, out)
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
