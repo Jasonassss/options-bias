@@ -2124,7 +2124,7 @@ ${inp('lwCenter', '對稱中心（YYYY-MM-DD HH:MM）', c.center, 'text')}${inp(
       : ['接刀風險', '指數跌、融資還在增加：有人用槓桿接刀，斷頭賣壓還沒出清，最危險的一格'];
     const inp = 'style="width:110px;font-size:16px;padding:7px 9px;background:#151012;border:1px solid var(--line);border-radius:8px;color:var(--ink)"';
     return `<section class="sec" id="cheng-deep"><h2>鄭詩翰社團深挖：43MA生命線・扣抵倒數・第二買點・融資四象限・安全期日曆</h2>
-<p>台指期日K（${v.date} 收 <b class="num">${n(v.close)}</b>；加權口徑12/18收38,437、43MA約41,251、87MA約44,137、284MA約38,387，與台指期數值略有差、方向對照為主）。不改法人選擇權燈號。</p>
+<p>台指期日K（${v.date} 收 <b class="num">${n(v.close)}</b>；加權口徑數值略有差、方向對照為主（舊12/18對照快照已移除，避免停舊誤讀））。不改法人選擇權燈號。</p>
 <div class="kpis">
 ${kpi('k-cheng', '43MA日生命線', n(v.ma43d), `現價距它 ${v.dist43d.toFixed(1)}%・${v.above ? '站上' : '跌破'}第 ${v.streak} 天${v.lastCrossUp ? `・最近站上 ${v.lastCrossUp.t}` : ''}`, cls(v.close - v.ma43d))}
 ${kpi('k-cheng', '回測第二買點', v.in87 ? '回測87中' : v.in284 ? '回測284中' : '不在帶內', '87>284時回測87±2%／284±2%（△普通）', v.in87 || v.in284 ? 'r' : '')}
