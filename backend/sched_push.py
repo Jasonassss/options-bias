@@ -51,6 +51,8 @@ def _conf():
 def _send(token, chat, text):
     from telegram_control import TelegramAPI
     TelegramAPI(token).call("sendMessage", {"chat_id": chat, "text": text}, timeout=20)
+    import push_log
+    push_log.record("sched", text)
 
 
 def _load():

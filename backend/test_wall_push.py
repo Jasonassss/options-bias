@@ -159,7 +159,8 @@ class TestWallPush(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIn("站回最大支撐牆 38,000 上方，守住 3 分鐘", got[0])
         self.assertIn("跌破後最深 50 點", got[0])
-        self.assertIn("偏假跌破", got[0])
+        self.assertNotIn("假跌破", got[0])
+        self.assertIn("只當價位提醒", got[0])
         self.assertIn("下個支撐", got[0])
         self.assertIn("下個壓力", got[0])
         # 守住後又跌破：推一次，30 分鐘內不重推
@@ -178,7 +179,9 @@ class TestWallPush(unittest.TestCase):
         got = self.play([(s, 37870) for s in range(3645, 3805, 5)])
         self.assertEqual(len(got), 1)
         self.assertIn("跌破最大支撐牆 38,000 後再延伸 130 點", got[0])
-        self.assertIn("波動放大，偏單邊走勢", got[0])
+        self.assertIn("波動放大。", got[0])
+        self.assertNotIn("單邊", got[0])
+        self.assertIn("不宜追", got[0])
         self.assertIn("下個壓力 38,000", got[0])
         # 第二段 0.6%（228 點）才再推；第一段不重複
         self.assertEqual(self.wall(self.play([(s, 37870) for s in range(3805, 4000, 5)])), [])
@@ -212,7 +215,7 @@ class TestWallPush(unittest.TestCase):
         self.go(39950, 180)
         got = self.go(39950, 365)
         self.assertIn("跌回最大壓力牆 40,000 下方，維持 3 分鐘", got[0])
-        self.assertIn("偏假突破", got[0])
+        self.assertNotIn("假突破", got[0])
 
     def test_next_levels_from_ladder(self):
         b = base()
@@ -245,6 +248,30 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("GEX上方集中", card)
         self.assertIn("下個支撐 38,800", card)
         self.assertIn("GEX下方集中", card)
+
+    def gex_play(self, plan):
+        """plan: [(秒, 下方集中價位)]，每分鐘一步。"""
+        orig, out = w.gex, []
+        try:
+            for s, dn in plan:
+                w.gex = lambda *a, **k: {"up": 39500, "dn": dn, "net": 1}
+                out += [x for x in self.go(39000, s) if x.startswith("⚡")]
+        finally:
+            w.gex = orig
+        return out
+
+    def test_gex_needs_30_min_and_once_per_session(self):
+        # 每 20 分鐘來回跳：都不滿 30 分鐘，不推
+        self.assertEqual(self.gex_play([(m * 60, 38000 if m // 20 % 2 == 0 else 38500) for m in range(120)]), [])
+        self.setUp()
+        # 每 40 分鐘來回跳（同一盤 4 小時）：兩個價位各推一次就停
+        got = self.gex_play([(m * 60, 38000 if m // 40 % 2 == 0 else 38500) for m in range(240)])
+        self.assertEqual(len(got), 2, got)
+
+    def test_gex_timer_restarts_after_market_gap(self):
+        self.gex_play([(0, 38000), (60, 38500)])
+        self.assertEqual(self.gex_play([(7200, 38500), (7260, 38500)]), [])      # 休市的時間不算維持
+        self.assertEqual(len(self.gex_play([(7200 + m * 60, 38500) for m in range(2, 32)])), 1)
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""

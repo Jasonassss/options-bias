@@ -15,7 +15,7 @@
   2026-12-24 起使用者改為「統一都用同個bot」：預設直接送原本 bot 的私訊，訊息開頭標【預警頻道】並分🚨預警／⚠️風險升高；綁過群組才改送群組。
 由 relay_sync.py 每 10 分鐘呼叫一次 run()；只用標準函式庫；不印、不記 token。
 """
-import datetime as dt, json, os, urllib.request as ur
+import datetime as dt, json, os, time, urllib.error, urllib.request as ur
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -28,8 +28,16 @@ MIN_GAP = 15      # 風險升高級：全期命中率 − 同位置沒亮 ≥ 15
 
 def _get(url, timeout=20):
     req = ur.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with ur.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8", "ignore"))
+    for i in range(3):       # 網路瞬斷再試兩次（12-26 早上連 3 輪抓不到）
+        try:
+            with ur.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", "ignore"))
+        except urllib.error.HTTPError:
+            raise            # 伺服器有回應（404 等），重試沒用
+        except urllib.error.URLError:
+            if i == 2:
+                raise
+            time.sleep(3)
 
 
 def _cfg():
@@ -228,6 +236,8 @@ def run(log=print, now=None, dry=False):
     if dry:
         return text
     _tg(token, "sendMessage", {"chat_id": target, "text": text})
+    import push_log
+    push_log.record("alert", text)
     st["sent"] = (list(sent) + [k for _, k, _ in new])[-400:]
     _save(st)
     log(f"預警頻道已送 {len(new)} 則（{sum(g == 'good' for g, _, _ in new)} 預警）")

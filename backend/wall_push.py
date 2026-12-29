@@ -20,6 +20,7 @@ import os
 TW = dt.timezone(dt.timedelta(hours=8))
 NEAR, BREAK, AWAY = 0.003, 0.001, 0.006
 CONFIRM = 300        # GEX／SC-SP 牆要維持 5 分鐘才提醒，避免來回跳
+GEX_CONFIRM = 1800   # GEX 集中價位要維持 30 分鐘才提醒，同一價位同一盤只推一次（2026-12-29：最近 30 則有 15 則是它來回跳）
 COOLDOWN = 1800      # 同一件事 30 分鐘內不重複
 MOVE = 0.004         # Gamma 價位移動小於 0.4% 不提醒（只更新看板）
 # 收盤穿過牆之後的隔天（backtests/oi_wall.py）：都沒有續走慣性。與 push/push.py 的 AFTER 同數字
@@ -38,6 +39,9 @@ HELD_TTL = 3600                      # 守住後再盯 1 小時，期間又穿�
 REBREAK_CD = 1800                    # 「守住」「又跌破／又站上」同一價位各 30 分鐘內只推一次（每 4 分鐘換邊也不洗版）
 VOL_WIN, VOL_BASE, VOL_X = 300, 3600, 1.5   # 近 5 分鐘振幅 ≥ 前 1 小時各 5 分鐘振幅平均的 1.5 倍＝波動放大
 LADDER_PCT, LADDER_MIN = 0.3, 500    # 下個支撐/壓力候選：未平倉 ≥ 該側最大量 30% 且 ≥ 500 口
+# 方向提示拿掉（2026-12-29 用 11/9～12/28 的 5 分K 重播，60 分鐘後）：延伸後續走 48%、守住後往遠離牆的方向走 46%，和把牆移開的假牆差不多
+EXT_NOTE = "延伸後會不會續走接近一半一半，只當價位提醒，不宜追。"
+HOLD_NOTE = "之後的方向接近一半一半，只當價位提醒。"
 NEXT_MIN = 0.0003                    # 下個支撐/壓力至少離現價 0.03%（約 12 點），避免報到腳下那一檔
 
 
@@ -187,12 +191,12 @@ class WallPush:
         fired[key] = ts
         return text
 
-    def _held(self, name, value, ts):
-        """value 連續維持 CONFIRM 秒才算數。"""
+    def _held(self, name, value, ts, need=CONFIRM):
+        """value 連續維持 need 秒才算數。"""
         h = self.s.setdefault("held", {})
         if name not in h or h[name][0] != value:
             h[name] = [value, ts]
-        return ts - h[name][1] >= CONFIRM
+        return ts - h[name][1] >= need
 
     def step(self, base, spot, now, live=None, flow=None, outlook=""):
         """base=盤後 chain（未平倉）；spot=即時台指；live=即時權利金；flow=(SC第一,SP第一) 或 None；outlook=方向背景一句話。"""
@@ -200,7 +204,8 @@ class WallPush:
         if not base or not base.get("rows") or not spot:
             return sent
         if self.hist and ts - self.hist[-1][0] > 900:
-            self.hist = []           # 中間斷線/休市超過 15 分鐘：波動重算
+            self.hist = []           # 中間斷線/休市超過 15 分鐘：波動重算，「維持多久」也重新計時
+            self.s.pop("held", None)
         self.hist = [x for x in self.hist if ts - x[0] <= VOL_BASE + VOL_WIN] + [(ts, spot)]
         exp = base["expiry_date"]
         if now >= dt.datetime.fromisoformat(exp + "T13:30:00+08:00"):
@@ -277,9 +282,9 @@ class WallPush:
             if g:
                 ref = self.s.setdefault("gref", {"up": g["up"], "dn": g["dn"], "pos": g["net"] >= 0})
                 for name, lab in (("up", "上方"), ("dn", "下方")):
-                    if self._held("g" + name, g[name], ts) and abs(g[name] - ref[name]) / spot >= MOVE:
-                        sent.append(self._alert(f"g:{name}:{g[name]}",
-                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts))
+                    if self._held("g" + name, g[name], ts, GEX_CONFIRM) and abs(g[name] - ref[name]) / spot >= MOVE:
+                        sent.append(self._alert(f"g:{name}:{g[name]}:{sess}",
+                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts, 86400))
                         ref[name] = g[name]
                 pos = g["net"] >= 0
                 if self._held("gpos", pos, ts) and pos != ref["pos"]:
@@ -349,9 +354,9 @@ class WallPush:
                 else:
                     x = v[0] / v[1] if v[1] else 99
                     vt = f"近5分鐘振幅 {fmt(v[0])} 點，是前1小時平均 {fmt(v[1])} 點的 {x:.1f} 倍 → " + (
-                        "波動放大，偏單邊走勢。" if x >= VOL_X else "波動沒有明顯放大，是慢慢走，還不算單邊加速。")
+                        "波動放大。" if x >= VOL_X else "波動沒有明顯放大。")
                 t = (f"{'📈 站上' if up else '📉 跌破'}{name} {fmt(K)} 後再延伸 {fmt(past)} 點（台指 {fmt(spot)}）\n"
-                     + vt + "\n" + nx)
+                     + vt + "\n" + EXT_NOTE + "\n" + nx)
                 out.append(self._alert(f"ext:{K}:{up}:{f['start']}:{n}", t, ts))
                 f["ext_n"], f["last"] = n, ts
             if past <= -brk:
@@ -363,9 +368,9 @@ class WallPush:
                 f["back_at"] = ts                        # 碰線：守住計時重來
             elif ts - f["back_at"] >= FOLLOW_HOLD:
                 mins = FOLLOW_HOLD // 60
-                t = (f"✅ 站回{name} {fmt(K)} 上方，守住 {mins} 分鐘（台指 {fmt(spot)}；跌破後最深 {fmt(f['peak'])} 點）→ 這次跌破沒延續，偏假跌破。"
+                t = (f"✅ 站回{name} {fmt(K)} 上方，守住 {mins} 分鐘（台指 {fmt(spot)}；跌破後最深 {fmt(f['peak'])} 點）。" + HOLD_NOTE
                      if not up else
-                     f"✅ 跌回{name} {fmt(K)} 下方，維持 {mins} 分鐘（台指 {fmt(spot)}；站上後最多 {fmt(f['peak'])} 點）→ 這次突破沒延續，偏假突破，壓力還在。")
+                     f"✅ 跌回{name} {fmt(K)} 下方，維持 {mins} 分鐘（台指 {fmt(spot)}；站上後最多 {fmt(f['peak'])} 點）。" + HOLD_NOTE)
                 out.append(self._alert(f"hold:{K}:{up}", t + "\n" + nx, ts, REBREAK_CD))
                 f["state"], f["held_at"], f["last"] = "held", ts, ts
         elif f["state"] == "held" and past >= brk:
@@ -425,12 +430,14 @@ class LocalOutlet:
 class Outlet:
     """網頁一定送；Telegram 有設定就一起送。Telegram 失敗會丟例外，讓 WallPush 下次再試。"""
 
-    def __init__(self, local, tg=None):
-        self.local, self.tg = local, tg
+    def __init__(self, local, tg=None, log=None):
+        self.local, self.tg, self.log = local, tg, log      # log(來源, 全文)：Telegram 送成功的提醒留底對答案
 
     def send(self, text, silent):
         mid = self.tg[0](text, silent) if self.tg else None      # 先送 Telegram，失敗就整則重來，網頁不會重複
         n = self.local.send(text, silent)
+        if self.tg and self.log and not silent:
+            self.log("wall", text)
         return mid or n
 
     def edit(self, mid, text):
