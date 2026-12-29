@@ -19,9 +19,8 @@ import os
 
 TW = dt.timezone(dt.timedelta(hours=8))
 NEAR, BREAK, AWAY = 0.003, 0.001, 0.006
-CONFIRM = 300        # GEX／SC-SP 牆要維持 5 分鐘才提醒，避免來回跳
+CONFIRM = 60         # GEX／SC-SP 牆換價位、淨 GEX 翻轉：維持 1 分鐘（GEX 每分鐘算一次＝連兩次相同）就推；有變化都推，來回跳也推（使用者 2026-12-29）
 COOLDOWN = 1800      # 同一件事 30 分鐘內不重複
-MOVE = 0.004         # Gamma 價位移動小於 0.4% 不提醒（只更新看板）
 # 收盤穿過牆之後的隔天（backtests/oi_wall.py）：都沒有續走慣性。與 push/push.py 的 AFTER 同數字
 AFTER = {"最大支撐牆": "過去收盤跌破後，隔天平均反彈0.3%（162次），沒有續跌慣性。",
          "第一支撐": "過去收盤跌破後，隔天沒有續跌慣性（474次），先看最大支撐牆。",
@@ -281,15 +280,14 @@ class WallPush:
             if g:
                 ref = self.s.setdefault("gref", {"up": g["up"], "dn": g["dn"], "pos": g["net"] >= 0})
                 for name, lab in (("up", "上方"), ("dn", "下方")):
-                    if self._held("g" + name, g[name], ts) and abs(g[name] - ref[name]) / spot >= MOVE:
-                        # 新價位 5 分鐘確認就推；同一價位同一盤只推一次，來回跳不重複（最近 30 則有 15 則是它），目前值看看板
-                        sent.append(self._alert(f"g:{name}:{g[name]}:{sess}",
-                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts, 86400))
+                    if self._held("g" + name, g[name], ts) and g[name] != ref[name]:
+                        sent.append(self._alert(f"g:{name}:{g[name]}",
+                                    f"⚡ GEX {lab}集中價位 {fmt(ref[name])} → {fmt(g[name])}（台指 {fmt(spot)}）\n" + nx, ts, 0))
                         ref[name] = g[name]
                 pos = g["net"] >= 0
                 if self._held("gpos", pos, ts) and pos != ref["pos"]:
                     sent.append(self._alert(f"g:pos:{pos}", "⚡ 淨 GEX 翻" + ("正，波動傾向收斂" if pos else "負，波動傾向放大、漲跌容易加速")
-                                            + f"（台指 {fmt(spot)}）", ts))
+                                            + f"（台指 {fmt(spot)}）", ts, 0))
                     ref["pos"] = pos
         # 3) 當日 SC／SP 最大賣方牆
         if flow:
@@ -300,7 +298,7 @@ class WallPush:
             for side, lab, k in (("SC", "壓力", flow[0]), ("SP", "支撐", flow[1])):
                 if k and self._held("f" + side + sess, k, ts):
                     if side in ref and ref[side] != k:
-                        sent.append(self._alert(f"f:{side}:{k}", f"🧭 盤中 {side} {lab}牆 {fmt(ref[side])} → {fmt(k)}（賣方成交最集中，快照估算）\n" + nx, ts))
+                        sent.append(self._alert(f"f:{side}:{k}", f"🧭 盤中 {side} {lab}牆 {fmt(ref[side])} → {fmt(k)}（賣方成交最集中，快照估算）\n" + nx, ts, 0))
                     ref[side] = k
         # 4) 看板
         g, body = self.s.get("gex"), f"台指 {fmt(spot)}　{now:%H:%M} 更新\n" + self._walls(lv, spot) + "\n" + nx

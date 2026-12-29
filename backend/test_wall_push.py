@@ -86,7 +86,7 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("39,800", out[0])
         self.assertEqual(self.p.step(base(exp="2026-12-23"), 39900, T0.replace(hour=13, minute=31)), [])
 
-    def test_flow_needs_five_minutes(self):
+    def test_flow_needs_one_minute(self):
         for s in range(0, 360, 5):
             self.go(39000, s, flow=(39500, 38500))
         self.assertEqual(self.f.loud(), [])
@@ -176,7 +176,7 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("靠近", self.go(38100, 3600)[0])
         self.assertIn("跌破最大支撐牆", self.go(37950, 3620)[0])
         self.assertEqual(self.go(37870, 3640), [])                          # 已延伸 130 點，但離上一則不到 3 分鐘
-        got = self.play([(s, 37870) for s in range(3645, 3805, 5)])
+        got = self.wall(self.play([(s, 37870) for s in range(3645, 3805, 5)]))
         self.assertEqual(len(got), 1)
         self.assertIn("跌破最大支撐牆 38,000 後再延伸 130 點", got[0])
         self.assertIn("波動放大。", got[0])
@@ -260,20 +260,28 @@ class TestWallPush(unittest.TestCase):
             w.gex = orig
         return out
 
-    def test_gex_prompt_but_once_per_session(self):
-        # 新價位：維持 5 分鐘就推，不用等更久
-        plan = [(m * 60, 38000 if m < 10 else 38500) for m in range(20)]
-        self.assertEqual(self.gex_play(plan[:15]), [])
-        self.assertEqual(len(self.gex_play(plan[15:16])), 1)
+    def test_gex_every_change_is_pushed_promptly(self):
+        # 換價位後下一分鐘再算仍相同就推；只移動 100 點也推
+        self.assertEqual(self.gex_play([(0, 38000), (60, 38000), (120, 38100)]), [])
+        self.assertEqual(len(self.gex_play([(180, 38100)])), 1)
         self.setUp()
-        # 每 40 分鐘來回跳（同一盤 4 小時）：兩個價位各推一次就停
-        got = self.gex_play([(m * 60, 38000 if m // 40 % 2 == 0 else 38500) for m in range(240)])
-        self.assertEqual(len(got), 2, got)
+        # 每 10 分鐘來回跳：每一次都推（開頭那個是起點，不算變化）
+        got = self.gex_play([(m * 60, 38000 if m // 10 % 2 == 0 else 38500) for m in range(60)])
+        self.assertEqual(len(got), 5, got)
+        self.setUp()
+        # 只出現一分鐘就跳回：不推
+        self.assertEqual(self.gex_play([(0, 38000), (60, 38000), (120, 38500), (180, 38000), (240, 38000)]), [])
 
     def test_gex_timer_restarts_after_market_gap(self):
-        self.gex_play([(0, 38000), (60, 38500)])
-        self.assertEqual(self.gex_play([(7200, 38500), (7260, 38500)]), [])      # 休市的時間不算維持
-        self.assertEqual(len(self.gex_play([(7200 + m * 60, 38500) for m in range(2, 7)])), 1)
+        self.gex_play([(0, 38000), (60, 38000), (120, 38500)])
+        self.assertEqual(self.gex_play([(7200, 38500)]), [])                     # 休市的時間不算維持
+        self.assertEqual(len(self.gex_play([(7260, 38500)])), 1)
+
+    def test_flow_back_and_forth_all_pushed(self):
+        out = []
+        for s in range(0, 1200, 5):
+            out += self.go(39000, s, flow=(39500 if s // 300 % 2 == 0 else 39600, 38500))
+        self.assertEqual(sum("SC 壓力牆" in x for x in out), 3, out)
 
     def test_same_as_website(self):
         """真實盤後檔：牆與 GEX 要和網站、每日推播一致（資料換日時只檢查有值）。"""
