@@ -104,8 +104,8 @@
     const zone = z => z ? `${n(z.zone[0])}～${n(z.zone[1])}（增倉 ${n(z.inc)} 口、占合約總OI ${(z.ratio * 100).toFixed(1)}%${z.ratio >= 0.10 ? '，達事件門檻10%' : '，未達事件門檻10%'}）` : '未取得';
     const last = ev.slice(-2).map(e => `${esc(e.date.slice(5))} ${e.side === 'call' ? '上方Call簇' : '下方Put簇'} ${n(e.zone[0])}～${n(e.zone[1])}（${esc(e.source)}）${e.status}`).join('；');
     const btTxt = bt ? `歷史回測2023–2026（最近到期合約958日）：上方Call簇事件${bt.call.n}次，後5日收盤突破簇上緣${bt.call.d5.break}%（對照普通區間${bt.call.ctrl.d5.break}%）、均${bt.call.d5.avg > 0 ? '+' : ''}${bt.call.d5.avg}%；下方Put簇${bt.put.n}次，後5日跌破下緣${bt.put.d5.break}%（對照${bt.put.ctrl.d5.break}%）、均${bt.put.d5.avg > 0 ? '+' : ''}${bt.put.d5.avg}%。增倉簇後反而偏漲、不是可靠的壓力/防守訊號，只觀察累積。` : '';
-    return `<p><b>OI增倉簇（觀察・不進燈號）：</b>牆看舊部位堆在哪，增倉簇看「今天新進場的錢」堆在哪：昨收上/下方各0.8%寬區間內（以昨收計約${cur?Math.round(cur.base_price*0.008):300}點，區間實際範圍見下方目前讀數），Call/Put未平倉單日增倉總和最大的一段。增倉看不到買賣身分，可能是賣方防守，也可能是買方抄底/避險，不可直接當壓力或支撐。看觸發後1/3/5日突破與否，每日盤後更新、08:35結算。</p>`
-      + (cur ? `<p>目前讀數（${esc(cur.date)} 盤後，${esc(cur.code)}，昨收 ${n(cur.base_price)}）：上方Call簇 <b>${zone(cur.call)}</b>；下方Put簇 <b>${zone(cur.put)}</b>。</p>` : '<p>目前增倉簇讀數未取得（不編造）。</p>')
+    return `<p><b>OI增倉簇（觀察・不進燈號）：</b>牆看舊部位堆在哪，增倉簇看「今天新進場的錢」堆在哪：基準收盤任意距離、寬度0.8%區間內（以基準計約${cur?Math.round(cur.base_price*0.008):300}點，區間實際範圍見下方目前讀數），Call/Put未平倉單日增倉總和最大的一段。增倉看不到買賣身分，可能是賣方防守，也可能是買方抄底/避險，不可直接當壓力或支撐。看觸發後1/3/5日突破與否，每日盤後更新、08:35結算。</p>`
+      + (cur ? `<p>目前讀數（${esc(cur.date)} 盤後，${esc(cur.code)}，基準收盤 ${n(cur.base_price)}）：上方Call簇 <b>${zone(cur.call)}</b>；下方Put簇 <b>${zone(cur.put)}</b>。</p>` : '<p>目前增倉簇讀數未取得（不編造）。</p>')
       + (last ? `<p class="muted">登錄事件：${last}。首筆作者案例12/23上方簇37,700～38,000隔日被突破、下方簇37,000～37,300守住。</p>` : '')
       + (btTxt ? `<p class="muted">${btTxt}</p>` : '');
   }

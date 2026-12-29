@@ -145,7 +145,7 @@ const Stocks = (() => {
   }
   const stockRow = (r, i) => `<tr>
     <td class="tl"><span class="muted">${i + 1}</span> <b>${esc(r[1])}</b> <span class="muted">${esc(r[0])}・${esc(r[2])}・${esc(r[3])}</span></td>
-    <td><b>${n(r[4], r[4] < 100 ? 2 : 1)}</b></td>
+    <td><b>${n(r[4], r[4] < 100 ? 2 : r[4] < 500 ? 1 : 0)}</b></td>
     <td class="${cls(r[5])}"><b>${s(r[5], 2)}%</b></td>
     <td>${yi(r[6])}</td><td>${lots(r[7])}</td></tr>`;
   const stockTable = rows => `<div class="scroll"><table class="dt stk"><thead><tr>
@@ -308,11 +308,11 @@ const Stocks = (() => {
         : '量比累積中（歷史量不足5日）';
       return `<div class="sig" style="border-top:4px solid ${r[5] >= 0 ? '#ff4d4f' : '#35d07f'}">
 <div><b>${cfg.name} ${cfg.code}</b><span class="bd">${src}</span></div>
-<p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : 1)}</b> <b class="${cls(r[5])}" style="font-size:18px">${Math.abs(r[5])>100?'漲跌幅資料異常（原始值 '+s(r[5],2)+'%）':s(r[5], 2)+'%'}</b>
+<p><b class="num" style="font-size:24px">${n(r[4], r[4] < 100 ? 2 : r[4] < 500 ? 1 : 0)}</b> <b class="${cls(r[5])}" style="font-size:18px">${Math.abs(r[5])>100?'漲跌幅資料異常（原始值 '+s(r[5],2)+'%）':s(r[5], 2)+'%'}</b>
 <span class="muted">・${esc(r[2])}・${esc(r[3])}</span></p>
 <p>成交量 <b class="num">${lots(r[7])}</b>・成交金額 <b class="num">${yi(r[6])}</b>・${volTxt}</p>${watchJudge(cfg, r, volRatio, isLive, effDate)}${cfg.code === '2412' ? chtEState(r, isLive, effDate) : ''}</div>`;
     }).join('');
-    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() && tpMins() >= 540 && tpMins() <= 810 ? '即時價每20秒更新' : '盤中即時、顯示最近收盤，日期標在每張卡上，日期標在每張卡上'}</small></h2>
+    return `<section class="sec" id="self-watch" style="border-color:#ffd740"><h2>自選清單 <small class="muted">固定台積電2330＋中華電信2412，${liveFresh() && tpMins() >= 540 && tpMins() <= 810 ? '即時價每20秒更新' : '盤中即時、顯示最近收盤，日期標在每張卡上'}</small></h2>
 <div class="sigs">${rows}</div>
 <p class="muted">這兩檔固定顯示、不會因為掉出族群成交金額前20名就消失（後端 heatmap 強制併入自選代碼抓即時價；後端還沒同步新版時，中華電信先顯示盤後價並標日期）。台積電同時也在下方三重底檢核與半導體熱力圖裡，中華電信在通信網路族群裡，這裡是把兩檔拉到第一屏方便盯價，不是買賣建議。</p></section>`;
   }

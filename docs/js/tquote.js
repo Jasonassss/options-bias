@@ -19,7 +19,7 @@
   }
   const dayLbl = () => { const d = S.chain?.data_date || (S.chain?.updated || '').slice(0, 10);
     const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-    return d && d !== today ? d.slice(5).replace('-', '/') + '（資料日，非今日）' : '今天'; };
+    const mins=new Date(Date.now()+8*3600e3);const hm=mins.getUTCHours()*60+mins.getUTCMinutes();return d && d !== today ? d.slice(5).replace('-','/')+'（資料日，非今日）' : (hm<525?'夜盤已收盤・日盤未開（昨晚夜盤值）':'今天'); };
   function oneLine(r, U) { const DL = dayLbl();
     const c = r.c, p = r.p, cITM = r.k < U, pITM = r.k > U;
     let t = `<b>${n(r.k)}</b>｜買權 ${c.px == null ? DL + '未成交' : n(c.px, 1) + ' 點（一口約 ' + money(c.px) + ' 元），' + DL + ' ' + s(c.chg, 1) + ' 點'}；${cITM ? '已在價內' : c.px != null ? '價外，到期要漲過 ' + n(r.k + c.px) + ' 才回本' : '價外'}。`;
