@@ -19,7 +19,7 @@ const Margin8 = (() => {
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(j => { D = j; loadedAt = Date.now(); })
       .catch(() => { if (!D) D = { history: {} }; loadedAt = Date.now() - 540000; }) // 失敗 60 秒後再試
-      .finally(() => { loading = false; });
+      .finally(() => { loading = false; const el = document.getElementById('margin8-cards'); if (el && rows().length && el.textContent.includes('資料載入中')) el.outerHTML = cards(); }); // fetch完立刻換上真卡，不等每分鐘重繪（2026-12-30檢測）
   }
 
   function rows() {

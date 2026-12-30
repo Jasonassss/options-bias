@@ -3029,7 +3029,9 @@ ${x.kdExtreme ? `<div class="banner">⚠ ${x.label} KD 極端值警示：K ${x.k
     const verdict = L.c > hi ? '已突破區間上緣（看量能確認與回測不破）'
       : L.c < lo ? '已跌破區間下緣（盤整失效，轉地獄列車劇本）'
       : pos >= 85 ? '接近區間上緣，突破前先當壓力看'
+      : pos >= 70 ? '區間上半部、偏上緣，追價空間有限，靠近上緣先當壓力看'
       : pos <= 15 ? '接近區間下緣，跌破前先當支撐看'
+      : pos <= 30 ? '區間下半部、偏下緣，靠近下緣先看支撐守不守'
       : rangeRatio < 0.4 ? '區間內收斂中（近10日振幅不到區間四成），等方向表態'
       : '區間中段震盪，上下緣之間來回，靠近邊緣再動作';
     return { lo, hi, loT: e.origin.t, hiT: e.aHigh.t, close: L.c, date: L.t, pos,

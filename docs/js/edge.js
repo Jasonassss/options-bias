@@ -83,8 +83,8 @@ const Edge = (() => {
     const x = TH().x, hot = r => Math.max(r.bid ?? 0, r.last ?? 0, r.hi ?? 0) >= x;
     const rows = w.rows.map(r => `<tr><td><b>${n(r.k)}</b>${hot(r) ? ' <span class="bd up">≥ ' + n(x, 1) + '</span>' : ''}</td><td class="${(r.bid ?? 0) >= x ? 'r' : ''}">${n(r.bid, 1)} / ${n(r.ask, 1)}</td><td class="${(r.last ?? 0) >= x ? 'r' : ''}">${n(r.last, 1)}</td><td class="${(r.hi ?? 0) >= x ? 'r' : ''}">${n(r.hi, 1)}</td><td>${n(r.vol)}</td><td>${n(r.oi)}</td></tr>`).join('');
     return `<p>${head}</p><p>到期前指數不可能跌破約 <b>${n(w.floor)}</b>（每天最多跌 10%，再多留 0.5%），所以下面 ${w.count} 個履約價的 Put 到期<b>一定歸零</b>：</p>
-<p class="muted">買價、收盤或今天最高到 ${n(x, 1)} 點以上的標紅（門檻在下面「提醒門檻」改）。</p>
-<div class="scroll"><table class="mini"><tr><th>履約價</th><th>收盤買價 / 賣價</th><th>收盤</th><th>今天最高</th><th>成交量</th><th>未平倉</th></tr>${rows}</table></div>
+<p class="muted">買價、收盤或資料日最高到 ${n(x, 1)} 點以上的標紅（門檻在下面「提醒門檻」改）。</p>
+<div class="scroll"><table class="mini"><tr><th>履約價</th><th>收盤買價 / 賣價</th><th>收盤</th><th>資料日最高</th><th>成交量</th><th>未平倉</th></tr>${rows}</table></div>
 <p class="muted">怎麼用：收盤時這些 Put 通常只剩 0.1～0.5 點，直接賣幾乎賺不到。機會在有人恐慌或亂掛單時用高價買走，所以是事先在高一點的價位（例如 5～10 點）掛賣單等成交，持有到結算歸零。</p>`;
   };
 
