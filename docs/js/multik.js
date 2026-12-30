@@ -1137,6 +1137,14 @@ ${groups}
       if (mins >= openM && mins <= closeM) return { open: true, label: isWatch(key) ? '交易中（09:00–13:30）' : '盤中（約08:55–13:50）' };
       return { open: false, label: mins < openM ? `未開盤・顯示昨收，${isWatch(key) ? '09:00' : '約08:55'} 開盤` : '已收盤・顯示今日收盤', next: '開盤自動切即時' };
     }
+    if (key === 'ftse') { // SGX 富台：日盤08:45-13:50、夜盤15:00-隔日05:15，清晨05:15-08:45休市不可稱盤中（2026-12-30）
+      if ((mins >= 525 && mins < 830) || mins >= 900 || mins < 315) return { open: true, label: '海外交易中' };
+      return { open: false, label: '夜盤已收盤・08:45 開盤', next: '開盤自動切即時' };
+    }
+    if (key === 'msci') { // HKEX 摩台：日盤08:45-16:30、夜盤17:15-隔日03:00
+      if ((mins >= 525 && mins < 990) || mins >= 1035 || mins < 180) return { open: true, label: '海外交易中' };
+      return { open: false, label: mins < 525 ? '夜盤已收盤・08:45 開盤' : '日盤已收盤・17:15 夜盤', next: '開盤自動切即時' };
+    }
     return { open: true, label: '海外即時' };
   }
   const sessionNote = () => {
@@ -1184,7 +1192,7 @@ ${groups}
         ? `・休市前最後報價（快照日期標 ${dd}，該市場休市、非今日盤中）`
         : overseas && dd === tpToday() ? (sess.open ? `・今日 ${dd} 盤中快照（未收盤）` : `・延遲快照（快照日期標 ${dd}，該市場未開盤、非今日盤中）`) : `・日K ${dd} 收盤`) : '';
       return sess.open ? `<span style="color:#f5c518;font-weight:800">○ 延遲${ddTxt}${key === 'dxy' ? '（美元指數無即時價）' : ''}${staleRelay}</span>`
-        : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? '・日K ' + dd : ''}${staleRelay}</span>`; }
+        : `<span style="color:#c9b8b8;font-weight:800">○ ${sess.label}${dd ? (overseas && dd === tpToday() ? `・延遲快照（快照日期標 ${dd}，該市場未開盤、非今日盤中）` : '・日K ' + dd) : ''}${staleRelay}</span>`; }
     if (q.relay) return `<span style="color:#f5c518;font-weight:800">● 中繼資料 ${q.relayAt || ''}（延遲約${q.relayDelayMin || '?'}分鐘）</span>`;
     const age = q.updated ? (Date.now() - Date.parse(q.updated)) / 1000 : 0;
     const qtime = q.updated ? new Date(q.updated).toLocaleTimeString('zh-TW', { hour12: false, timeZone: 'Asia/Taipei' }) : '';

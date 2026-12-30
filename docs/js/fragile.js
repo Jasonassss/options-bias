@@ -61,7 +61,7 @@
     parts.push(gap.tpex_div
       ? `櫃買背離（${gap.tpex_div.d}）：櫃買 ${S(gap.tpex_div.tpex_pct)}% vs `
         + `加權 ${S(gap.tpex_div.taiex_pct)}%，差 ${S(gap.tpex_div.diff_pp)} 個百分點`
-        + `（櫃買比加權弱＝中小型先退，廣度變差）`
+        + (gap.tpex_div.diff_pp < 0 ? `（櫃買比加權弱，中小型先退、廣度變差）` : gap.tpex_div.diff_pp > 0 ? `（櫃買比加權強，中小型跟上、廣度不差）` : `（櫃買與加權同步）`)
       : '櫃買背離：缺值');
     parts.push(gap.twvix
       ? `台VIX（${gap.twvix.d}）：${gap.twvix.v}（已累積 ${gap.twvix.n_days} 日，`

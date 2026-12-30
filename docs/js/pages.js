@@ -41,7 +41,7 @@
     const bull = sigs.filter(x => x.v > 0).length, bear = sigs.filter(x => x.v < 0).length;
     // 盤後資料不是今天時不要寫「今天漲/跌」，標明資料日期（週末看週五資料最容易誤會）
     const sessLbl = quoteSession(c); // 盤後檔標「日期 日盤收盤」，不用現在時間硬標夜盤
-    const dayLbl = S.mode === 'live' || S.mode === 'relay' ? (sessLbl.includes('夜盤') ? '夜盤' : '今天') : !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/'); // 中繼/即時漲跌是夜盤對昨結算，data_date是盤後基準日不可拿來標日期
+    const dayLbl = sessLbl.includes('日盤收盤') && c.data_date && c.data_date !== todayISO() ? c.data_date.slice(5).replace('-', '/') : S.mode === 'live' || S.mode === 'relay' ? (sessLbl.includes('夜盤') ? '夜盤' : '今天') : !c.data_date || c.data_date === todayISO() ? '今天' : c.data_date.slice(5).replace('-', '/'); // 盤前看昨收不可寫今天漲（2026-12-30） // 中繼/即時漲跌是夜盤對昨結算，data_date是盤後基準日不可拿來標日期
     const pct = c.underlying.pct ?? (ch != null && u - ch > 0 ? ch / (u - ch) * 100 : null);
     const head = `${esc(c.underlying.name || '台指期')}・${sessLbl} ${n(u)}${ch == null ? '，漲跌暫無資料' : `，${dayLbl}${ch >= 0 ? '漲' : '跌'} ${n(Math.abs(ch))} 點<span style="white-space:nowrap">${pct != null ? `（${s(pct, 2)}%）` : ''}<small style="font-size:.55em;font-weight:400;opacity:.8">（對昨結算）</small></span>`}`; // ②詳情漲跌對昨收盤，兩口徑差昨結算-昨收，須標明
     const sigDir = x => x.na ? '無資料' : x.v > 0 ? '偏多' : x.v < 0 ? '偏空' : '觀望';
@@ -89,7 +89,7 @@ ${typeof Vol !== 'undefined' ? Vol.ovCard() : ''}
 <div class="cols">
 <section class="sec"><h2>量能：${sum.cV + sum.pV > 0 ? `買權成交 ${sum.cV > sum.pV ? '多於' : sum.cV < sum.pV ? '少於' : '與賣權相同'}${sum.cV === sum.pV ? '' : '賣權'}` : '成交量無資料'}</h2>
 ${Chart.hbars([{ label: '買權總量', v: sum.cV, cls: 'pos' }, { label: '賣權總量', v: sum.pV, cls: 'neg' }, { label: '台指期成交' + (kv ? `（${kv.d.slice(5)}）` : ''), v: kv?.v || 0, cls: 'mid' }], { fmt: v => n(v) + ' 口', plain: true })}
-<p>${sum.pcrV == null ? 'P/C 成交量比無資料（買權成交量為 0 或缺資料），不判讀。' : `P/C 成交量比 ${n(sum.pcrV, 1)}%：${sum.pcrV > 100 ? '今天買賣權的人比較多，偏避險' : sum.pcrV < 100 ? '今天買買權的人比較多，偏積極' : '買賣權成交量相同'}。`}</p></section>
+<p>${sum.pcrV == null ? 'P/C 成交量比無資料（買權成交量為 0 或缺資料），不判讀。' : `P/C 成交量比 ${n(sum.pcrV, 1)}%（${c.data_date ? c.data_date.slice(5).replace('-','/') + ' 資料日' : '資料日'}）：${sum.pcrV > 100 ? '該日買賣權的人比較多，偏避險' : sum.pcrV < 100 ? '該日買買權的人比較多，偏積極' : '買賣權成交量相同'}。`}</p></section>
 <section class="sec"><h2>籌碼：三大法人台指期淨部位</h2>
 ${fl ? Chart.hbars([{ label: '外資', v: fl.foreign }, { label: '投信', v: fl.trust }, { label: '自營商', v: fl.dealer }], { fmt: v => s(v) + ' 口' }) : '<p class="muted">沒有資料</p>'}
 <p>正數＝淨做多、負數＝淨做空。外資部位最大，市場最常看它。<a href="#futchip">看歷史變化 →</a></p></section>
@@ -323,7 +323,7 @@ ${rows.map(r => `<tr${r.k === c.atm ? ' class="atm"' : ''}><td>${n(r.k)}</td><td
   function chips(el) {
     const c = S.chain, sum = Calc.oiSummary(c), mp = Calc.maxPain(c), u = U(), rows = c.rows, mx = Math.max(1, ...rows.flatMap(r => [r.c.oi || 0, r.p.oi || 0]));
     const io = S.market?.inst_opt;
-    el.innerHTML = `<section class="hero"><h1>最大痛點 ${mp.k ? n(mp.k) : '–'}，指數離它 ${mp.k ? s(u - mp.k) : '–'} 點</h1><p>買權未平倉 ${n(sum.cOI)} 口、賣權 ${n(sum.pOI)} 口（本合約 ${esc(c.expiry_date||'')}、履約價 ${n(Math.min(...rows.map(r=>r.k)))}–${n(Math.max(...rows.map(r=>r.k)))} 子集口徑；本合約PCR ${sum.cOI?(sum.pOI/sum.cOI*100).toFixed(1):'–'}%，與①全市場PCR不同口徑、數字不同屬正常）。壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}、支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}。</p></section>
+    el.innerHTML = `<section class="hero"><h1>最大痛點 ${mp.k ? n(mp.k) : '–'}，指數離它 ${mp.k ? s(u - mp.k) : '–'} 點</h1><p>買權未平倉 ${n(sum.cOI)} 口、賣權 ${n(sum.pOI)} 口（本合約 ${esc(c.expiry_date||'')}、履約價 ${n(Math.min(...rows.map(r=>r.k)))}–${n(Math.max(...rows.map(r=>r.k)))} 子集口徑；本合約子集PCR ${sum.cOI?(sum.pOI/sum.cOI*100).toFixed(1):'–'}%，①全市場PCR ${(S.market?.pcr||[]).slice(-1)[0]?.oi!=null?n((S.market.pcr).slice(-1)[0].oi,1)+'%':'見①'}，兩者不同口徑、數字不同屬正常；子集PCR只核對不計分、不進燈號）。壓力 ${sum.maxC ? n(sum.maxC.k) : '–'}、支撐 ${sum.maxP ? n(sum.maxP.k) : '–'}。</p></section>
 <div class="cols"><section class="sec"><h2>期權籌：各履約價未平倉</h2>
 <div class="bf"><div class="bfh"><span class="r">買權未平倉</span><span>履約價</span><span class="g">賣權未平倉</span></div>
 ${rows.map(r => `<div class="bfr${r.k === c.atm ? ' atm' : ''}${r.k === mp.k ? ' mp' : ''}"><span class="bl"><em>${r.c.oi ? n(r.c.oi) : ''}</em><i style="width:${(r.c.oi || 0) / mx * 100}%"></i></span><span class="bk">${n(r.k)}</span><span class="br"><i style="width:${(r.p.oi || 0) / mx * 100}%"></i><em>${r.p.oi ? n(r.p.oi) : ''}</em></span></div>`).join('')}</div>
