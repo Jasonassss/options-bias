@@ -466,18 +466,21 @@ def trend_alert(j=None):
 
 def combo_alert(j=None):
     """籌碼×價格組合預警（⑦準確度頁「組合測試」）：只推 backtests/combo_chip.py 分級「有效」（建模/驗證分段＋BH 校正＋
-    全期≥20段＋≥2年一致）且今天亮的組合；觀察中不推。"""
+    全期≥20段＋≥2年一致）且今天亮的組合；觀察中不推，
+    但從有效降下來的（keep_push）亮燈照推，改標「風險升高，僅供參考」（使用者 2026-12-30：不要讓它靜音）。"""
     j = j if j is not None else js(RAW + "docs/data/combo_chip.json")
     if not j or j.get("updated") != TODAY:
         return ""
     L = []
     for r in j.get("rows", []):
-        if r.get("grade") != "good" or not r.get("on"):
+        good = r.get("grade") == "good"
+        if not r.get("on") or not (good or r.get("keep_push")):
             continue
         f = r.get("full") or {}
+        head = "⚠️ 組合預警" if good else "⚠️ 風險升高，僅供參考"
         what = ("10 天內再創20日新" + ("高" if r["side"] > 0 else "低")) if r["use"] == "cont" else \
             ("10 天內反彈≥3%" if r["side"] > 0 else "10 天內回檔≥3%")
-        L.append(f"⚠️ 組合預警（{r['kind']}）：「{r['name']}」同時成立。過去{what} {f.get('hit', 0):.0f}%"
+        L.append(f"{head}（{r['kind']}）：「{r['name']}」同時成立。過去{what} {f.get('hit', 0):.0f}%"
                  f"（同樣位置沒亮 {f.get('hit_o', 0):.0f}%），{f.get('ep')} 段樣本。")
     return "\n".join(L)
 

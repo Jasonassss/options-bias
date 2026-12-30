@@ -25,10 +25,19 @@ jobs:
         run: python backtests/threshold_compare.py selftest
       - name: 寬鬆／嚴格門檻滾動前向比較（docs/data/threshold_compare.json）
         run: python backtests/threshold_compare.py
+      - name: 凍結組合每週重驗，有效 ⇄ 觀察中自動升降（docs/data/combo_chip.json；會影響推播等級，不會靜音）
+        run: python backtests/combo_chip.py selftest && python backtests/combo_chip.py regrade
+        continue-on-error: true     # 失敗就維持原分級
+      - name: 指標組合×參數網格×穩健性（docs/data/combo_grid.json；觀察層，不進燈號、不推播）
+        run: python backtests/combo_grid.py selftest && python backtests/combo_grid.py weekly
+        continue-on-error: true     # 失敗不影響門檻比較報表
+      - name: 損益算法用 VectorBT 獨立對照
+        run: pip install -q vectorbt==1.2.3 && python backtests/combo_grid.py crosscheck
+        continue-on-error: true
       - run: |
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add docs/data/threshold_compare.json
+          git add docs/data/threshold_compare.json docs/data/combo_grid.json docs/data/combo_chip.json
           if git diff --cached --quiet; then echo "報表沒有變化"; exit 0; fi
           git commit -q -m "每週門檻比較報表 $(date +%F)"
           for i in 1 2 3; do
