@@ -4,7 +4,8 @@
 
 兩級（都送到另一個獨立群組，和原本推播群組分開）：
   🚨 預警＝回測有效（前段建模、後段驗證＋多重檢定校正、全期 ≥20 段、≥2 年度一致）且現在亮；
-  ⚠️ 風險升高（觀察中，僅供參考）＝建模段過關、驗證段方向對但沒過校正，而且全期命中率比同位置沒亮高 ≥15 個百分點。
+  ⚠️ 風險升高（觀察中，僅供參考）＝建模段過關、驗證段方向對但沒過校正，而且全期命中率比同位置沒亮高 ≥15 個百分點；
+    另外，從有效降下來的組合（combo_chip.json keep_push）不看差距，亮燈一律照推這一級。
 來源（全部是 repo 裡每天算好的結果，這裡不另加判斷）：
   盤前／夜間即時：docs/data/lead.json（台指夜盤、費半、台積電 ADR、美股 VIX、那指期 × 籌碼/價格組合）——
     夜盤用本機後端 relay.json 的台指期即時價、美股用 Yahoo 即時報價，和前 250 天比（同研究算法），美股未收盤標「即時」；
@@ -155,7 +156,8 @@ def evening(now):
                 continue
             f = r.get("full") or {}
             gap = (f.get("hit") or 0) - (f.get("hit_o") or 0)
-            tier = "good" if r["grade"] == "good" else "watch" if gap >= MIN_GAP else None
+            # keep_push＝從有效降下來的：不管差距多少都照推（使用者 2026-12-30：不要讓它靜音）
+            tier = "good" if r["grade"] == "good" else "watch" if gap >= MIN_GAP or r.get("keep_push") else None
             if tier:
                 what = ("10 天內再創20日新" + ("高" if r["side"] > 0 else "低")) if r["use"] == "cont" else \
                        ("10 天內反彈≥3%" if r["side"] > 0 else "10 天內回檔≥3%")

@@ -12,7 +12,8 @@ description: options-bias 指標回測。新增、複測或優化任何指標時
 2. `python backtests/combo_grid.py selftest`（必過：無偷看未來、正負控制、與 combo_chip 一致）。
 3. `python backtests/combo_grid.py weekly`（單獨、兩兩、三項；中繼與反轉預警；多空兩邊，自動全做）。
 4. `pip install vectorbt` 後 `python backtests/combo_grid.py crosscheck`（損益算法獨立對照）。
-5. 看 `docs/data/combo_grid.json`，把結論寫進 HANDOFF.md，開分支和 PR。
+5. `python backtests/combo_chip.py regrade`：正在推播的凍結組合重驗升降級；`combo_grid.json` 的 `challengers` 看有沒有更準的替代組合。
+6. 看 `docs/data/combo_grid.json`，把結論寫進 HANDOFF.md，開分支和 PR。
 
 ## 不可違反
 - 不可只測單獨指標。
@@ -21,3 +22,4 @@ description: options-bias 指標回測。新增、複測或優化任何指標時
 - 樣本短時位移檢定要每種位移各用一次（`exact()`），隨機重複抽會把 p 算得太小。
 - 樣本外比較的對照要用同一時期沒亮的日子，不能只用過去的日子，否則會把行情波動變大當成指標有效。
 - good 也只是「歷史過關」；凍結後新樣本滿 20 段且贏對照才可提案。燈號、推播、config 要使用者另外同意才動。
+- 推播中的組合降級時不可靜音：保留 `keep_push`，改推「⚠️ 風險升高，僅供參考」（使用者 2026-12-30）。

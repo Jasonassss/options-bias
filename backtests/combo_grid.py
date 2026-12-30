@@ -13,6 +13,8 @@
 5. 穩健性：相鄰參數 ≥80% 有效、價格加 0.1% 雜訊 ≥70% 有效且效果保留一半、晚 1／2 天仍有效、半年分段 ≥70% 有效、整段重抽 5% 下界 >0。
 6. 分級：good＝BH 過＋全期 ≥20 段＋≥2 年度一致＋穩健性適用項目全過；watch＝驗證 p<0.10 且效果為正；其餘 bad。
 7. 持續優化：凍結名單只增不換，用凍結日之後的新資料結算；新樣本滿 20 段且贏對照才標「可提案」。
+8. 挑戰者：對正在推播的組合（combo_chip.json good 或 keep_push），每週拿「同組換參數、減一項、換一項、單獨一項」逐季樣本外對打；
+   贏得夠明顯才標「建議換」，由人決定，不自動改推播規則。
 只寫 docs/data/combo_grid.json。不進燈號、不推播（推播程式不讀這個檔）。
 
 用法：python backtests/combo_grid.py weekly     # 全跑＋更新凍結名單（weekly.yml 每週六）
@@ -223,15 +225,9 @@ def delayed(X, k):
     return o
 
 
-class _AllShifts:
-    """給 cc.test 當亂數源：每種位移剛好用一次。樣本短時隨機抽會重複抽到同幾種位移，把 p 算得太小（79 天只有 59 種，p 最小約 0.017）。"""
-    @staticmethod
-    def integers(lo, hi, size): return np.arange(lo, hi)
-
-
 def exact(fr, x, idx):
-    idx = idx[fr.trend[idx]]
-    return cc.test(fr, x, idx, max(len(idx) - 20, 1), _AllShifts)
+    """每種位移剛好用一次（79 天只有 59 種，p 最小約 0.017）。"""
+    return cc.test(fr, x, idx, 10 ** 9, None)
 
 
 def nb_share(g, i, eff):
@@ -250,6 +246,20 @@ def quick_robust(c, g, X, i, r, tr):
 
 # ---------- 並排比較（逐季往前滾動） ----------
 METHODS = ["單獨・預設參數", "單獨・網格平台", "組合・預設參數", "組合・網格最高點", "組合・網格平台", "組合・平台＋穩健"]
+
+
+def quarter_lift(c, x, ok, te, t0):
+    """一季的亮燈日 [(命中, 對照)]；整季都亮或都沒亮回 []。"""
+    on, off = te[x[te]], te[~x[te]]
+    if not len(on) or len(off) < 3: return []       # 整季都亮就沒有同期對照，不計
+    past = ok[(ok + H < t0) & ~x[ok]]
+    if not len(past): return []
+
+    def exp(i):                                     # 建模段裡同位置沒亮的命中率
+        z = past[c.fr.cell[past] == c.fr.cell[i]]
+        return float(c.fr.y[z if len(z) >= 4 else past].mean())
+    drift = float(np.mean([c.fr.y[i] - exp(i) for i in off]))   # 同一季沒亮的日子也變好／變差多少，要扣掉
+    return [(float(c.fr.y[i]), exp(i) + drift) for i in on]
 
 
 def walk_forward(K, F, sets, start="2025-07-01"):
@@ -273,15 +283,7 @@ def walk_forward(K, F, sets, start="2025-07-01"):
         for m, L in book.items():
             got = []
             for v, case, x, ok, te, tre in sorted(L, key=lambda z: -z[0])[:TOP]:
-                c = C[case]; on, off = te[x[te]], te[~x[te]]
-                if not len(on) or len(off) < 3: continue        # 整季都亮就沒有同期對照，不計
-                past = ok[(ok + H < t0) & ~x[ok]]
-
-                def exp(i):                                     # 建模段裡同位置沒亮的命中率
-                    z = past[c.fr.cell[past] == c.fr.cell[i]]
-                    return float(c.fr.y[z if len(z) >= 4 else past].mean())
-                drift = float(np.mean([c.fr.y[i] - exp(i) for i in off]))   # 同一季沒亮的日子也變好／變差多少，要扣掉
-                got += [(float(c.fr.y[i]), exp(i) + drift, tre) for i in on]
+                got += [(a, b, tre) for a, b in quarter_lift(C[case], x, ok, te, t0)]
             a = np.array(got).reshape(-1, 3); pool[m].append(a)
             row[m] = {"n": len(a), "lift": round(float((a[:, 0] - a[:, 1]).mean()) * 100, 1) if len(a) else None}
         folds.append(row)
@@ -296,6 +298,71 @@ def walk_forward(K, F, sets, start="2025-07-01"):
                   "ci80": [round(float(np.quantile(bt, z)), 1) for z in (.1, .9)]}
     return {"from": qs[0], "to": qs[-1], "top": TOP, "results": res, "folds": folds,
             "note": "每季各方法取建模段分數前 10 名；對照＝同一季沒亮的日子，並校正離高低點的位置差；80% 區間以季重抽，季數少只供參考"}
+
+
+# ---------- 挑戰者（正在推播的組合 vs 換參數／減一項／換一項／單獨） ----------
+CC2GRID = {"ma5_20": "ma_x", "ma200": "ma_env"}      # combo_chip 的指標名 → 這裡的指標名，其餘同名
+
+
+def rivals(F, inc):
+    """和現行組合至少共用 k-1 項的組合，加上每一項單獨；三項以內，組合至少含一項非價格指標。"""
+    s = set(inc); return [k for k in keysets(F) if set(k) == s or (len(k) == 1 and k[0] in s) or (len(k) > 1 and len(k) <= len(s) and len(s & set(k)) >= len(s) - 1)]
+
+
+def best_rival(F, G, c, end):
+    """只用 end 之前的資料選一組：建模段平台分數最高、通過快速穩健性的。"""
+    L = []
+    for key, g in G.items():
+        ok = np.where(g.have & c.fr.trend)[0]; tr = ok[ok + H < end]
+        if len(tr) < 60: continue
+        X = g.masks(c.side); r = c.score(X, tr); pl = g.plateau(point_score(r)); i = int(pl.argmax())
+        if pl[i] > 0: L.append((float(pl[i]), key, i, X, r, tr, ok))
+    for v, key, i, X, r, tr, ok in sorted(L, key=lambda z: -z[0]):
+        if quick_robust(c, G[key], X, i, r, tr): return key, i, X[i], ok
+    return None
+
+
+def challenge(K, F, w, start="2025-01-01"):
+    inc = tuple(CC2GRID.get(k, k) for k in w["combo"])
+    if any(k not in F for k in inc): return None
+    inc = tuple(k for k in F if k in inc); c = Case(K, w["use"], w["side"]); G = {k: Grid(F, k) for k in rivals(F, inc)}
+    D = np.array(K["d"]); n = len(D); q = np.array([f"{d[:4]}Q{(int(d[5:7]) + 2) // 3}" for d in D]); g0 = G[inc]; x0 = g0.masks(c.side)[g0.default]; ok0 = np.where(g0.have & c.fr.trend)[0]
+    qs, A = [], {"現行": [], "挑戰者": []}
+    for Y in sorted({z for z, d in zip(q[:n - H], D) if d >= start}):
+        t0 = int(np.where(q == Y)[0][0]); b = best_rival(F, G, c, t0); row = {"q": Y}
+        for nm, x, ok in [("現行", x0, ok0)] + ([("挑戰者", b[2], b[3])] if b else []):
+            te = ok[(q[ok] == Y) & (ok + H < n)]; a = quarter_lift(c, x, ok, te, t0); hits = int(c.fr.y[te].sum())
+            A[nm] += a; row[nm] = {"n": len(a), "lift": round(float(np.mean([u - v for u, v in a])) * 100, 1) if a else None, "catch": [int(c.fr.y[te[x[te]]].sum()), hits]}
+        if b: row["pick"] = param_label(F, b[0], G[b[0]].pt[b[1]], c.side)
+        qs.append(row)
+    dif = np.array([r["挑戰者"]["lift"] - r["現行"]["lift"] for r in qs if (r.get("挑戰者") or {}).get("lift") is not None and r["現行"]["lift"] is not None])
+    rng = np.random.default_rng(SEED); ci = [round(float(np.quantile([dif[rng.integers(0, len(dif), len(dif))].mean() for _ in range(2000)], z)), 1) for z in (.1, .9)] if len(dif) else None
+    tot = {}
+    for nm, a in A.items():
+        cat = [r[nm]["catch"] for r in qs if nm in r]; h, t = sum(z[0] for z in cat), sum(z[1] for z in cat)
+        tot[nm] = {"n": len(a), "hit": round(float(np.mean([u for u, _ in a])) * 100, 1) if a else None, "lift": round(float(np.mean([u - v for u, v in a])) * 100, 1) if a else None, "catch_pct": round(h / t * 100) if t else None}
+    b = best_rival(F, G, c, n); now = None
+    if b: now = {"keys": list(b[0]), "params": [list(map(int, z)) for z in G[b[0]].pt[b[1]]], "name": param_label(F, b[0], G[b[0]].pt[b[1]], c.side)}
+    win = len(dif) >= 6 and ci[0] > 0
+    return {"name": w["name"], "use": w["use"], "side": w["side"], "incumbent": list(inc), "rivals": len(G), "quarters": qs, "total": tot, "diff": {"q": len(dif), "mean": round(float(dif.mean()), 1) if len(dif) else None, "ci80": ci}, "now": now,
+            "verdict": "挑戰者明顯較準，建議換（仍要人工決定）" if win else f"可比的季數不到 6 季（現在 {len(dif)} 季），維持現行" if len(dif) < 6 else "挑戰者沒有明顯較準，維持現行"}
+
+
+def challengers(K, F, old, path=None):
+    """挑戰者換人時追加一筆凍結（不刪舊的），之後只用凍結日後的新資料和現行組合比。"""
+    path = path or os.path.join(ROOT, "docs/data/combo_chip.json")
+    if not os.path.exists(path): return []
+    prev = {(o["name"], o["use"], o["side"]): o.get("frozen", []) for o in old}; out = []
+    for w in json.load(open(path, encoding="utf-8"))["rows"]:
+        if w["grade"] != "good" and not w.get("keep_push"): continue
+        r = challenge(K, F, w)
+        if not r: continue
+        W = prev.get((r["name"], r["use"], r["side"]), []); base = {"use": r["use"], "side": r["side"], "grade": "watch"}
+        if not W: W = [{**base, "role": "現行", "name": r["name"], "keys": r["incumbent"], "params": [list(map(int, F[k]["default"])) for k in r["incumbent"]], "frozen_on": K["d"][-1]}]
+        if r["now"] and len(W) < 11 and all((z["keys"], z["params"]) != (r["now"]["keys"], r["now"]["params"]) for z in W):
+            W.append({**base, "role": "挑戰者", **r["now"], "frozen_on": K["d"][-1]})
+        r["frozen"] = forward(K, F, W); out.append(r)
+    return out
 
 
 # ---------- 穩健性 ----------
@@ -424,9 +491,9 @@ def forward(K, F, W):
 
 
 def weekly(out=OUT, write=True):
-    K, F = load(); sets = keysets(F); wf = walk_forward(K, F, sets); rows, tested, pts = search(K, F, sets)
+    K, F = load(); sets = keysets(F); old = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}
+    ch = challengers(K, F, old.get("challengers", [])); wf = walk_forward(K, F, sets); rows, tested, pts = search(K, F, sets)
     keep = sorted([r for r in rows if r["grade"] != "bad"], key=lambda r: (r["grade"] != "good", -r["robust"]["pass"] / r["robust"]["of"], r["valid"]["p_match"]))
-    old = json.load(open(out, encoding="utf-8")) if os.path.exists(out) else {}
     W = old.get("frozen", []); have = {json.dumps([w["use"], w["side"], w["keys"], w["params"]]) for w in W}
     fams = [set(w["keys"]) | {w["use"], w["side"]} for w in W]; new = 0
     for r in keep:      # 有新資料才加，每次最多 5 組、總數上限 20；只收穩健性全過的，同用途同指標組不重複，舊的不換掉
@@ -444,12 +511,13 @@ def weekly(out=OUT, write=True):
            "good": sum(r["grade"] == "good" for r in rows), "watch": sum(r["grade"] == "watch" for r in rows),
            "grid_vs_default": {"n": len(val), "grid": round(float(np.mean([a for a, _ in val])), 1), "default": round(float(np.mean([b for _, b in val])), 1),
                                "better_pct": round(float(np.mean([a > b for a, b in val])) * 100)} if val else None,
-           "walk_forward": wf, "rows": keep[:40], "pnl": pnl_table(K, F, keep[:15]), "frozen": forward(K, F, W)}
+           "walk_forward": wf, "rows": keep[:40], "pnl": pnl_table(K, F, keep[:15]), "frozen": forward(K, F, W), "challengers": ch}
     if write: json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(json.dumps({k: res[k] for k in ("data_date", "tested", "param_points", "candidates", "good", "watch", "grid_vs_default")}, ensure_ascii=False))
     for m, x in wf["results"].items(): print(m, x)
     for r in keep[:15]: print(r["grade"], r["kind"], r["name"], "| 驗證", r["valid"], "BH", r.get("bh"), "| 全期", r["full"], "年", r["agree"], "| 穩健", r["robust"])
     for x in res["pnl"][:8]: print("損益", x)
+    for r in ch: print("挑戰者", r["name"], r["total"], r["diff"], r["verdict"], "| 現在選", (r["now"] or {}).get("name"))
     print("凍結", [(w["name"], w["status"]) for w in W])
     return res
 

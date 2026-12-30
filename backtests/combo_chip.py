@@ -16,6 +16,7 @@
   由 scratch 抓取、不進 repo）。缺資料的指標標「未測」，不編造。
 用法：python backtests/combo_chip.py [--cache DIR] [--data DIR] [--out docs/data/combo_chip.json]（研究：全量搜尋＋凍結）
       python backtests/combo_chip.py live（update.yml 每日：只算凍結組合今天亮不亮＋凍結後新樣本）／selftest
+      python backtests/combo_chip.py regrade（weekly.yml 每週：凍結組合用最新資料重驗，有效 ⇄ 觀察中 自動升降；降級照樣推播，只換等級）
 """
 import argparse, collections, glob, itertools, json, math, os, sys
 import numpy as np
@@ -257,7 +258,8 @@ def test(fr, sig, idx, shifts, rng):
     keep = cnt[inv] >= 4
     G = len(cells)
     M = np.zeros((n, G), np.float32); M[np.arange(n), inv] = 1; M[~keep] = 0
-    ks = rng.integers(10, n - 10, shifts)
+    # 位移只有 n-20 種。要求次數超過種類數時每種各用一次；隨機重複抽會把 p 算得比做得到的最小值還小（2026-12-30 修）
+    ks = np.arange(10, n - 10) if shifts >= n - 20 else rng.integers(10, n - 10, shifts)
     Lm = np.stack([np.roll(lab, -int(k)) for k in ks] + [lab]).astype(np.float32)   # 最後一列＝實際
     a_sum, a_n = (Lm * y) @ M, Lm @ M
     c_sum, c_n = (y @ M)[None, :] - a_sum, M.sum(0)[None, :] - a_n
@@ -267,8 +269,8 @@ def test(fr, sig, idx, shifts, rng):
     ud = A / nA - (y.sum() - A) / (n - nA)
     res.update({"hit": round(float(y[lab].mean()) * 100, 1), "hit_o": round(float(y[~lab].mean()) * 100, 1),
                 "eff": round(float(md[-1]) * 100, 1),
-                "p_match": round(float(((md[:-1] >= md[-1]).sum() + 1) / (shifts + 1)), 4),
-                "p_shift": round(float(((ud[:-1] >= ud[-1]).sum() + 1) / (shifts + 1)), 4)})
+                "p_match": round(float(((md[:-1] >= md[-1]).sum() + 1) / (len(ks) + 1)), 4),
+                "p_shift": round(float(((ud[:-1] >= ud[-1]).sum() + 1) / (len(ks) + 1)), 4)})
     return res
 
 
@@ -389,12 +391,87 @@ def main():
               f" | 驗證 p={v.get('p_match')} 效果{v.get('eff')} {v.get('ep')}段 BH={r['bh']} | 全期 {f.get('ep')}段 命中{f.get('hit')}%/對照{f.get('hit_o')}% 年{r['agree']} {r['years']}{' ●亮' if r['on'] else ''}")
 
 
+def masks(S, r, n):
+    """凍結組合的（每項都有資料, 亮燈）；缺資料回 None。"""
+    if not all(k in S for k in r["combo"]):
+        return None
+    a = np.array([[np.nan if v is None else v for v in S[k]] for k in r["combo"]], float)
+    return ~np.isnan(a).any(0), (a == r["side"]).all(0)
+
+
+def forward(fr, have, sig, D, frozen):
+    """凍結日之後的新樣本：天數、段數、命中，對照＝新樣本裡同位置沒亮的日子（test 的 hit_o／eff）。"""
+    i = np.where(have & fr.trend & (np.array(D) > frozen))[0]; on = i[sig[i]]; ep, last = 0, -99
+    for t in on:
+        if t - last > 5:
+            ep += 1; last = t
+    r = {"days": len(i), "n": len(on), "ep": ep, "hit": round(float(fr.y[on].mean()) * 100, 1) if len(on) else None}
+    t = test(fr, sig, i, 10 ** 9, None)
+    if t and t.get("p_match") is not None:
+        r.update({"hit_o": t["hit_o"], "eff": t["eff"], "p_match": t["p_match"]})
+    return r
+
+
+def judge(rows, m):
+    """rows：[(valid, full, agree, fwd)]；m＝當初一起檢定的候選數。回傳 [(good?, 原因)]。
+    甲（原標準）：驗證段 BH q=0.10 過＋效果為正＋全期 ≥20 段＋≥2 年度一致。這次算不到的候選一律當 p=1（只會更嚴）。
+    乙（全新資料）：凍結後新樣本 ≥20 段、效果為正，且在追蹤名單內做 BH q=0.10 過。"""
+    pa = [(v or {}).get("p_match") for v, *_ in rows]; pa = [1. if p is None else p for p in pa]
+    pb = [f["p_match"] if f and f.get("ep", 0) >= 20 and f.get("p_match") is not None else 1. for *_, f in rows]
+    A, B = tc.bh(pa + [1.] * max(m - len(pa), 0))[:len(pa)], tc.bh(pb); out = []
+    for (v, full, ag, f), a, b in zip(rows, A, B):
+        if a and v["eff"] > 0 and full["ep"] >= 20 and ag >= 2:
+            out.append((True, "驗證段通過多重檢定校正"))
+        elif b and f["eff"] > 0:
+            out.append((True, f"凍結後新樣本 {f['ep']} 段贏過同位置對照"))
+        else:
+            out.append((False, "驗證段沒通過多重檢定校正，凍結後新樣本也還不夠或沒贏"))
+    return out
+
+
+def regrade(out=os.path.join(ROOT, "docs/data/combo_chip.json"), cache=os.path.join(ROOT, "cache"), data=""):
+    """每週：規則與切割日都不變，用最新資料重驗凍結組合。只在 有效 ⇄ 觀察中 之間自動升降，不會降到不推。
+    從有效降下來的加 keep_push：亮燈照樣推，改用「⚠️ 風險升高，僅供參考」（push.py、alert_channel.py 讀這個欄位）。"""
+    j = json.load(open(out, encoding="utf-8"))
+    K = json.load(open(os.path.join(ROOT, "docs/data/kline_d.json"), encoding="utf-8"))
+    D = K["d"]; n = len(D); S = all_states(K, cache, data); frozen = j.get("frozen_on") or j["updated"]; got = []
+    for r in j["rows"]:
+        m = masks(S, r, n)
+        if m is None:
+            continue            # 需要本機寬度／逐履約價資料的組合：這裡驗不到，分級維持原樣
+        fr = Frame(D, K["h"], K["l"], K["c"], r["use"], r["side"]); have, sig = m
+        ix = np.where(have & fr.trend)[0]; c = np.searchsorted(D, r["split"])
+        v, full = (test(fr, sig, z, 10 ** 9, None) for z in (ix[ix >= c], ix))
+        if not full or full.get("eff") is None:
+            continue
+        r["valid"], r["full"] = v, full; r["agree"], r["years"] = years_agree(fr, sig, ix); r["fwd"] = forward(fr, have, sig, D, frozen); got.append(r)
+    need = j["candidates"]
+    for r, (ok, why) in zip(got, judge([(r["valid"], r["full"], r["agree"], r["fwd"]) for r in got], need)):
+        new = "good" if ok else "watch"; r["bh"] = bool(ok); v = r["valid"] or {}
+        # 這個檢定最小只能到 1/(天數-19)；樣本太短時再準也過不了，寫清楚免得誤會成「沒效」
+        r["gate"] = {"p": v.get("p_match"), "p_min": round(1 / max(v.get("days", 0) - 19, 1), 4), "p_need": round(.10 / need, 4), "fwd_ep": r["fwd"]["ep"], "fwd_need": 20, "why": why}
+        if new != r["grade"]:
+            j.setdefault("grade_log", []).append({"date": D[-1], "name": r["name"], "from": r["grade"], "to": new, "why": why})
+            if r["grade"] == "good":
+                r["keep_push"] = True
+            print("分級變動", r["name"], r["grade"], "→", new, why)
+            r["grade"] = new
+    j["regraded"] = D[-1]
+    j["good"], j["watch"] = (sum(r["grade"] == g for r in j["rows"]) for g in ("good", "watch"))
+    json.dump(j, open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
+    for r in got:
+        print(r["grade"], r["name"], r["gate"], "照推" if r.get("keep_push") else "")
+    return j
+
+
 def live(out=os.path.join(ROOT, "docs/data/combo_chip.json"), cache=os.path.join(ROOT, "cache"), data=""):
     """每日（update.yml）：不重新挑選，只對研究當天凍結的有效/觀察中組合算今天亮不亮，並結算凍結日之後的新樣本。
     寬度/最大痛點/GEX 需要 --data（不在 repo），Actions 上算不到的組合標「今日無資料」，不編造。"""
     if not os.path.exists(out):
         return print("還沒有研究結果，先跑 python backtests/combo_chip.py --data DIR")
     j = json.load(open(out, encoding="utf-8"))
+    if "regraded" not in j:         # 還沒用修正後的檢定重驗過（剛上線或剛重跑研究）：先重驗一次，之後由 weekly.yml 每週做
+        j = regrade(out, cache, data)
     K = json.load(open(os.path.join(ROOT, "docs/data/kline_d.json"), encoding="utf-8"))
     D, Hh, L, C = K["d"], K["h"], K["l"], K["c"]; n = len(D); i0 = n - 1
     S = all_states(K, cache, data)
@@ -408,9 +485,7 @@ def live(out=os.path.join(ROOT, "docs/data/combo_chip.json"), cache=os.path.join
         tr_ok = (C[i0] > ma) == ((r["side"] > 0) if r["use"] == "cont" else (r["side"] < 0))
         r["on"], r["today"] = bool(on and tr_ok), ("亮" if on and tr_ok else "未亮")
         fr = Frame(D, Hh, L, C, r["use"], r["side"])
-        new = [i for i in range(n - H) if D[i] > frozen and fr.trend[i] and all(S[k][i] is not None for k in r["combo"])]
-        hits = [bool(fr.y[i]) for i in new if all(S[k][i] == r["side"] for k in r["combo"])]
-        r["fwd"] = {"days": len(new), "n": len(hits), "hit": round(sum(hits) / len(hits) * 100, 1) if hits else None}
+        r["fwd"] = forward(fr, *masks(S, r, n), D, frozen)
     j["frozen_on"], j["updated"] = frozen, D[i0]
     json.dump(j, open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     print("combo_chip live", D[i0], [(r["kind"], r["name"][:30], r["today"]) for r in j["rows"]])
@@ -433,8 +508,16 @@ def selftest():
     assert r["hit"] == 100.0 and r["p_match"] < .05, r
     z = test(fr, rng.random(n) < .2, np.arange(n), 300, np.random.default_rng(3))   # 負控制：隨機訊號不該顯著
     assert z["p_match"] > .01, z
+    # 位移不可重複抽：80 天只有 60 種位移，p 不可能小於 1/61
+    k = np.zeros(n, bool); k[up[:20]] = True; w = test(fr, k, up[:80], 2000, np.random.default_rng(4))
+    assert w["p_match"] >= round(1 / 61, 4), w
+    # 升降級：現況（89 天、p=0.0143、53 候選）不過；驗證段夠小、或凍結後新樣本滿 20 段且贏才升；19 段不升
+    F = {"ep": 23}; no = {"ep": 0}; J = lambda p, f: judge([({"p_match": p, "eff": 30.}, F, 3, f)], 53)[0][0]   # noqa: E731
+    fw = lambda e, x, p: {"ep": e, "eff": x, "p_match": p}   # noqa: E731
+    assert not J(.0143, no) and J(.0018, no) and J(.0143, fw(20, 15., .02)), "升級規則"
+    assert not J(.0143, fw(19, 15., .02)) and not J(.0143, fw(25, -5., .02)) and not J(.0143, fw(25, 5., .4)), "不該升級"
     print("selftest ok", r["p_match"], z["p_match"])
 
 
 if __name__ == "__main__":
-    {"selftest": selftest, "live": live}.get((sys.argv[1:2] or [""])[0], main)()
+    {"selftest": selftest, "live": live, "regrade": regrade}.get((sys.argv[1:2] or [""])[0], main)()
