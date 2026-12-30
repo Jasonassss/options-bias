@@ -1,61 +1,61 @@
 {
- "updated": "2026-12-29",
+ "updated": "2026-12-30",
  "method": "近120日日K、0.5%價格箱、量按高低區間分配；事件距離<=2.0%量比>=1.5；15:00前不納入當日未收盤K",
  "readings": {
   "TXF": {
    "label": "台指期",
-   "date": "2026-12-29",
-   "close": 39062,
+   "date": "2026-12-30",
+   "close": 39205,
    "poc": {
     "price": 45967.19,
     "share": 4.1,
-    "dist_pct": 17.68
+    "dist_pct": 17.25
    },
    "above": {
     "price": 40175.78,
     "share": 1.3,
-    "dist_pct": 2.85
+    "dist_pct": 2.48
    },
    "below": {
-    "price": 37466.18,
-    "share": 1.0,
-    "dist_pct": -4.09
+    "price": 38991.32,
+    "share": 1.6,
+    "dist_pct": -0.55
    }
   },
   "2330": {
    "label": "台積電 2330",
-   "date": "2026-12-29",
-   "close": 2140.0,
+   "date": "2026-12-30",
+   "close": 2175.0,
    "poc": {
     "price": 2387.66,
-    "share": 5.7,
-    "dist_pct": 11.57
+    "share": 5.8,
+    "dist_pct": 9.78
    },
    "above": {
-    "price": 2150.24,
-    "share": 2.3,
-    "dist_pct": 0.48
+    "price": 2282.86,
+    "share": 2.1,
+    "dist_pct": 4.96
    },
    "below": {
-    "price": 2015.24,
-    "share": 1.2,
-    "dist_pct": -5.83
+    "price": 2150.24,
+    "share": 2.4,
+    "dist_pct": -1.14
    }
   },
   "2412": {
    "label": "中華電信 2412",
-   "date": "2026-12-29",
-   "close": 172.0,
+   "date": "2026-12-30",
+   "close": 175.0,
    "poc": {
     "price": 136.35,
     "share": 4.4,
-    "dist_pct": -20.73
+    "dist_pct": -22.09
    },
    "above": null,
    "below": {
     "price": 165.63,
     "share": 4.2,
-    "dist_pct": -3.7
+    "dist_pct": -5.35
    }
   }
  },
