@@ -28,13 +28,13 @@
    "close": 2150.0,
    "poc": {
     "price": 2387.66,
-    "share": 5.8,
+    "share": 6.0,
     "dist_pct": 11.05
    },
    "above": {
-    "price": 2282.86,
-    "share": 2.1,
-    "dist_pct": 6.18
+    "price": 2387.66,
+    "share": 6.0,
+    "dist_pct": 11.05
    },
    "below": {
     "price": 2015.24,
@@ -77,20 +77,29 @@
    "close": 164.5,
    "ret5": 0.3,
    "ret20": 4.86
+  },
+  {
+   "symbol": "2412",
+   "date": "2026-11-19",
+   "kind": "below_touch",
+   "zone": 163.98,
+   "close": 166.0,
+   "ret5": 0.3,
+   "ret20": 3.01
   }
  ],
  "stats": {
   "below_touch": {
-   "n": 1,
+   "n": 2,
    "d5": {
-    "n": 1,
-    "win": 0,
-    "avg": -1.22
+    "n": 2,
+    "win": 50,
+    "avg": -0.46
    },
    "d20": {
-    "n": 1,
+    "n": 2,
     "win": 100,
-    "avg": 4.86
+    "avg": 3.94
    }
   },
   "above_reject": {

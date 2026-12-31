@@ -11,8 +11,8 @@
   "r5": null,
   "r20": null,
   "is_divergence": false,
-  "trust_rank_2y": 212,
-  "trust_n_2y": 725,
+  "trust_rank_2y": 172,
+  "trust_n_2y": 483,
   "foreign_5d_yi": 115.4,
   "trust_5d_yi": 72.4
  },
@@ -120,7 +120,7 @@
  ],
  "eight_banks": {
   "d": "2026-12-31",
-  "eight_banks_yi": null,
+  "eight_banks_yi": 57.8,
   "n_days": 12
  },
  "taiyin_tsmc": {
