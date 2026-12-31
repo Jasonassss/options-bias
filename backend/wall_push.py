@@ -17,6 +17,8 @@ import json
 import math
 import os
 
+import iv_parity
+
 TW = dt.timezone(dt.timedelta(hours=8))
 NEAR, BREAK, AWAY = 0.003, 0.001, 0.006
 CONFIRM = 60         # GEX／SC-SP 牆換價位、淨 GEX 翻轉：維持 1 分鐘（GEX 每分鐘算一次＝連兩次相同）就推；有變化都推，來回跳也推（使用者 2026-12-29）
@@ -26,6 +28,7 @@ AFTER = {"最大支撐牆": "過去收盤跌破後，隔天平均反彈0.3%（16
          "第一支撐": "過去收盤跌破後，隔天沒有續跌慣性（474次），先看最大支撐牆。",
          "最大壓力牆": "過去收盤站上後，隔天只比平常多漲0.06%（186次），續漲優勢很小。",
          "第一壓力": "過去收盤站上後，隔天沒有續漲優勢（584次）。"}
+GEX_VER = 2          # GEX 算法版本：換算法後第一次只重設基準，不把算法差異當成盤中變動推出去
 CHAIN_URL = "https://raw.githubusercontent.com/Jasonassss/options-bias/main/docs/data/chain.json"
 
 # 穿過後追蹤（使用者 2026-12-23 04:53：跌破/突破後波動放大單邊、還是拉回守住，及下個支撐壓力都要即時推）
@@ -64,47 +67,26 @@ def levels(rows, base):
     return out
 
 
-def gex(rows, F, expiry, now, live=None):
+def gex(rows, F, expiry, now, live=None, eod=None):
     """同 docs/js/calc.js gammaTable：價外那側反推 IV，買權正、賣權負（推估，實際持倉方向未公開）。
-    live: {(k,'c'|'p'): 即時價}；沒有即時價的履約價用盤後結算價。"""
-    end = dt.datetime.fromisoformat(expiry + "T13:30:00+08:00")
-    T = max(.5 / 365, (end - now).total_seconds() / 86400 / 365)
-    st = math.sqrt(T)
-    N = lambda x: .5 * (1 + math.erf(x / math.sqrt(2)))  # noqa: E731
-
-    def bs(K, v, cp):
-        q = v * st
-        a = (math.log(F / K) + v * v * T / 2) / q
-        return F * N(a) - K * N(a - q) if cp == "c" else K * N(q - a) - F * N(-a)
-
-    def iv(K, p, cp):
-        if not p or p <= max(0, F - K if cp == "c" else K - F) + .05:
-            return None
-        lo, hi = .01, 3
-        for _ in range(45):
-            m = (lo + hi) / 2
-            lo, hi = (lo, m) if bs(K, m, cp) > p else (m, hi)
-        return (lo + hi) / 2
-    R, I = sorted(rows, key=lambda r: r["k"]), {}
-    for r in R:
-        cp = "c" if r["k"] >= F else "p"
-        px = (live or {}).get((r["k"], cp))
-        I[r["k"]] = iv(r["k"], px if px else (r.get(cp) or {}).get("px"), cp)
-    ok = [k for k, v in I.items() if v]
-    if not ok:
+    IV 與 Gamma 用同到期日買賣權反推的標的價（iv_parity.py），報價不足才用台指期 F；上方／下方以台指期 F 分。
+    live: {(k,'c'|'p'): {bid, ask, t}} 即時掛單；eod: rows 結算價的資料日。"""
+    sm = iv_parity.smile(rows, F, expiry, now, live, eod)
+    I, U, T = iv_parity.fill(sm["iv"]), sm["F"], sm["T"]
+    if not I:
         return None
     G = []
-    for r in R:
+    for r in sorted(rows, key=lambda r: r["k"]):
         k = r["k"]
-        v = I[k] or I[min(ok, key=lambda z: abs(z - k))]
-        a = (math.log(F / k) + v * v * T / 2) / (v * st)
-        g = math.exp(-a * a / 2) / math.sqrt(2 * math.pi) / (F * v * st) * 50 * F * F * .01
+        q = I[k] * math.sqrt(T)
+        a = math.log(U / k) / q + q / 2
+        g = math.exp(-a * a / 2) / math.sqrt(2 * math.pi) / (U * q) * 50 * U * U * .01
         G.append((k, ((r.get("c") or {}).get("oi") or 0) * g, ((r.get("p") or {}).get("oi") or 0) * g))
     up, dn = [x for x in G if x[0] >= F], [x for x in G if x[0] <= F]
     if not up or not dn or not any(x[1] or x[2] for x in G):
         return None
     return {"up": max(up, key=lambda x: x[1])[0], "dn": max(dn, key=lambda x: x[2])[0],
-            "net": sum(x[1] - x[2] for x in G)}
+            "net": sum(x[1] - x[2] for x in G), "from": sm["from"], "F": U}
 
 
 def ladder(rows, spot, lv=None, g=None, flow=None):
@@ -215,6 +197,11 @@ class WallPush:
             card = self.s.get("card")
             self.s = {"oid": oid, "zone": {}, "fired": {}, "card": card,
                       "lv": levels(base["rows"], base["underlying"]["price"])}
+        if self.s.get("gex_ver") != GEX_VER:
+            self.s["gex_ver"], self.s["gex_at"] = GEX_VER, 0
+            self.s.pop("gref", None)
+            for n in ("gup", "gdn", "gpos"):
+                self.s.get("held", {}).pop(n, None)
         lv = self.s.get("lv")
         sess = session_key(now)
         if not lv:
@@ -225,7 +212,7 @@ class WallPush:
         g_new = ts - self.s.get("gex_at", 0) >= 60 or first
         if g_new:
             self.s["gex_at"] = ts
-            self.s["gex"] = gex(base["rows"], spot, exp, now, live)
+            self.s["gex"] = gex(base["rows"], spot, exp, now, live, base["data_date"])
         nx = next_levels(ladder(base["rows"], spot, lv, self.s.get("gex"), flow), spot)
         if first and old:
             t = f"🧱 未平倉更新（{base['data_date'][5:].replace('-', '/')} 盤後，{base.get('expiry', base['code'])}）\n" + self._walls(lv, spot)
@@ -304,6 +291,8 @@ class WallPush:
         g, body = self.s.get("gex"), f"台指 {fmt(spot)}　{now:%H:%M} 更新\n" + self._walls(lv, spot) + "\n" + nx
         if g:
             body += f"\nGEX：上方 {fmt(g['up'])}｜下方 {fmt(g['dn'])}，淨值{'正，波動傾向收斂' if g['net'] >= 0 else '負，波動傾向放大'}"
+            if g.get("from") == "future":
+                body += "（選擇權掛單不足，暫用台指期估）"
         if flow and any(flow):
             body += "\n盤中賣方牆：SC " + (fmt(flow[0]) if flow[0] else "–") + "｜SP " + (fmt(flow[1]) if flow[1] else "–")
         if outlook:

@@ -55,19 +55,39 @@ window.Calc = (() => {
 
   const mid = o => o.px ?? (o.bid != null && o.ask != null ? (o.bid + o.ask) / 2 : null);
 
+  // 現在能成交的價格：盤中用買賣中價（掛單要新、價差不能太寬），沒有才用成交價；盤後用結算價
+  const quotePx = (o, chain, src) => { const q = src === 'demo' ? null : Greeks.quote(o, chain, src); return Greeks.usable(q) ? q.px : mid(o) };
+
+  /* 標的價與各履約價 IV：同到期日買賣權反推（F＝K＋C－P，算法在 greeks.js），報價不足才退回台指期。
+     退回台指期時，IV 用盤後結算價在盤後那個時間點反推，不拿昨天的權利金配今天的指數。
+     規則與 backend/iv_parity.py 相同，改一邊要改兩邊 */
+  function smile(chain, src) {
+    const fut = chain.underlying.price, minT = .5 / 24 / 365, ks = chain.rows.map(r => r.k);
+    if (src === 'demo' || chain.demo) {
+      const T = yearsTo(chain.expiry_date), m = new Map();
+      for (const r of chain.rows) { const side = r.k >= fut ? 'C' : 'P'; m.set(r.k, { iv: iv(fut, r.k, T, mid(side === 'C' ? r.c : r.p), side), side }) }
+      return { F: fut, T, from: 'future', iv: m };
+    }
+    const T = Math.max(minT, daysTo(chain.expiry_date, new Date(Date.parse(chain.updated) || Date.now())) / 365);
+    const ivs = (Q, F, t) => new Map(ks.map(k => {
+      const x = Q.get(k), at = (q, call) => Greeks.usable(q) ? Greeks.iv(q.px, F, k, t, call) : null, c = at(x.c, true), p = at(x.p, false);
+      return [k, k >= F ? { iv: c || p, side: c || !p ? 'C' : 'P' } : { iv: p || c, side: p || !c ? 'P' : 'C' }];
+    }));
+    if (src !== 'eod') { const Q = Greeks.clean(chain, src), f = Greeks.forward(chain, src, Q); if (f.from === 'parity') return { F: f.F, T, from: 'parity', iv: ivs(Q, f.F, T) } }
+    const day = src === 'eod' ? chain.data_date : chain.oi_date || chain.data_date;
+    const T0 = Math.max(minT, daysTo(chain.expiry_date, new Date(`${day}T13:45:00+08:00`)) / 365);
+    const Q = Greeks.clean(chain, 'eod'), f = Greeks.forward(chain, 'eod', Q), I = ivs(Q, f.F, T0);
+    return src === 'eod' ? { F: f.F, T: T0, from: f.from, iv: I } : { F: fut, T, from: 'future', iv: I };
+  }
+
   // 每個履約價的隱含波動率與 Gamma 曝險
-  function gammaTable(chain) {
-    const F = chain.underlying.price, T = yearsTo(chain.expiry_date), M = chain.multiplier || 50;
-    const rows = chain.rows.map(r => {
-      const cp = r.k >= F ? 'C' : 'P', o = cp === 'C' ? r.c : r.p;   // 用價外那一邊算 IV 比較準
-      const v = iv(F, r.k, T, mid(o), cp);
-      return { k: r.k, iv: v, ivSide: cp, coi: r.c.oi || 0, poi: r.p.oi || 0 };
-    });
-    // 沒算出 IV 的用鄰近值補
-    const ok = rows.filter(r => r.iv);
-    for (const r of rows) if (!r.iv && ok.length) r.iv = ok.reduce((a, b) => Math.abs(b.k - r.k) < Math.abs(a.k - r.k) ? b : a).iv;
-    // IV 異常標記（2026-12-23）：實測斷層在價平兩側——賣權側 IV ~77%、買權側 ~35%
-    // （結算日 T 小＋報價舊），整側都低不是單點異常，不可整片標掉。
+  function gammaTable(chain, src = 'eod') {
+    const { F, T, from, iv: I } = smile(chain, src), M = chain.multiplier || 50;
+    const rows = chain.rows.map(r => ({ k: r.k, iv: I.get(r.k).iv, ivSide: I.get(r.k).side, coi: r.c.oi || 0, poi: r.p.oi || 0 }));
+    // 沒算出 IV 的用鄰近值補（ivFill），同距離取低履約價
+    const ok = rows.filter(r => r.iv).sort((a, b) => a.k - b.k);
+    for (const r of rows) if (!r.iv && ok.length) { r.iv = ok.reduce((a, b) => Math.abs(b.k - r.k) < Math.abs(a.k - r.k) ? b : a).iv; r.ivFill = true }
+    // IV 異常標記（2026-12-23）：價平兩側斷層的主因是用台指期當標的（2026-12-31 改反推價後消失），留著當檢查。
     // 只有「孤立尖峰」（左右鄰居彼此接近、只有自己差 >15 個百分點且 >1.5 倍）才標 ivCliff，
     // Gamma 改用鄰近中位數估；兩側落差由 atmGap 揭露，Gamma 各用該側 IV。
     const ascIv = rows.slice().sort((a, b) => a.k - b.k);
@@ -99,7 +119,8 @@ window.Calc = (() => {
     const asc = rows.slice().sort((a, b) => a.k - b.k);
     let cum = 0, flip = null;
     for (const r of asc) { const before = cum; cum += r.net; if (flip == null && before !== 0 && Math.sign(cum) !== Math.sign(before)) flip = r.k; }
-    return { F, T, rows, flip, atmGap, total: rows.reduce((s, r) => s + r.net, 0) };
+    const atm = rows.length ? rows.reduce((m, r) => Math.abs(r.k - F) < Math.abs(m.k - F) ? r : m).k : null;   // 價平＝離標的價最近的履約價
+    return { F, T, from, atm, rows, flip, atmGap, total: rows.reduce((s, r) => s + r.net, 0) };
   }
 
   // 最大痛點：結算在哪個價位時，買方拿回的錢最少（賣方最賺）
@@ -191,5 +212,5 @@ window.Calc = (() => {
     return { trades, n: trades.length, win: trades.length ? wins / trades.length * 100 : 0, total, avg: trades.length ? total / trades.length : 0, dd, money: total * mult, curve, now: pos[pos.length - 1] };
   }
 
-  return { ncdf, price, gamma, delta, iv, yearsTo, daysTo, mid, gammaTable, maxPain, oiSummary, sma, vwap, RULES, backtest };
+  return { ncdf, price, gamma, delta, iv, yearsTo, daysTo, mid, quotePx, gammaTable, maxPain, oiSummary, sma, vwap, RULES, backtest };
 })();

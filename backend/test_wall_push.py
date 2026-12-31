@@ -182,7 +182,7 @@ class TestWallPush(unittest.TestCase):
         self.assertIn("波動放大。", got[0])
         self.assertNotIn("單邊", got[0])
         self.assertIn("不宜追", got[0])
-        self.assertIn("下個壓力 38,000", got[0])
+        self.assertIn("下個壓力 37,900（差 30 點，GEX上方集中）", got[0])     # IV 改同到期反推後（2026-12-31）的新位置
         # 第二段 0.6%（228 點）才再推；第一段不重複
         self.assertEqual(self.wall(self.play([(s, 37870) for s in range(3805, 4000, 5)])), [])
         self.assertIn("再延伸 250 點", self.go(37750, 4000)[0])
@@ -225,9 +225,9 @@ class TestWallPush(unittest.TestCase):
         self.go(39000, 0, b)
         self.go(38080, 60, b)
         brk = self.go(37950, 120, b)[0]
-        self.assertIn("下個支撐 37,900（差 50 點，GEX下方集中）", brk)   # 本分鐘新算的 GEX 比 37,500 Put 牆更近
+        self.assertIn("下個支撐 37,500（差 450 點，Put 2,000口、GEX下方集中）", brk)   # IV 改同到期反推後，GEX 下方集中在有量的 37,500
         self.assertIn("下個壓力 38,000（差 50 點，最大支撐牆", brk)
-        self.assertIn("下個支撐 37,900", self.f.edits[-1][1] if self.f.edits else self.f.sent[0][0])
+        self.assertIn("下個支撐 37,500", self.f.edits[-1][1] if self.f.edits else self.f.sent[0][0])
 
     def test_restart_while_broken_tracks_silently(self):
         self.go(37700, 0)                                                   # 啟動時已在牆下 300 點

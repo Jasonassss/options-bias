@@ -21,7 +21,7 @@ const Vol = (() => {
   }
   // 價平 IV（週選，%）
   function atmIV() {
-    try { const g = Calc.gammaTable(S.chain), a = g.rows.find(r => r.k === S.chain.atm) || g.rows.reduce((m, r) => Math.abs(r.k - U()) < Math.abs(m.k - U()) ? r : m); return a?.iv ? a.iv * 100 : null } catch (e) { return null }
+    try { const g = Calc.gammaTable(S.chain, S.src), a = g.rows.find(r => r.k === g.atm); return a?.iv ? a.iv * 100 : null } catch (e) { return null }
   }
   function stats() {
     const L = vixList(); if (!L.length) return null;
@@ -58,14 +58,11 @@ const Vol = (() => {
   function skewInfo() {
     try {
       if (S.src === 'demo' || S.chain?.demo || !S.chain?.rows?.length) return null; // 示範鏈IV不可冒充即時
-      const F = U(); if (!F) return null;
-      const T = Calc.yearsTo(S.chain.expiry_date); if (!(T > 0)) return null;
+      const g = Calc.gammaTable(S.chain, S.src), F = g.F; if (!F) return null;
       const pick = target => S.chain.rows.reduce((m, r) => Math.abs(r.k - target) < Math.abs(m.k - target) ? r : m).k;
-      const ivAt = (k, cp) => { const r = S.chain.rows.find(x => x.k === k); if (!r) return null;
-        const px = Calc.mid(cp === 'C' ? r.c : r.p); const v = px ? Calc.iv(F, k, T, px, cp) : null;
-        return v && v > 0.01 && v < 3 ? v * 100 : null };
+      const ivAt = k => { const r = g.rows.find(x => x.k === k); return r?.iv && !r.ivFill && !r.ivCliff ? r.iv * 100 : null };   // 那一檔自己沒報價就不算，不拿鄰近值頂替
       const kp = pick(F * 0.95), kc = pick(F * 1.05), ka = pick(F);
-      const vp = ivAt(kp, 'P'), vc = ivAt(kc, 'C'), va = ivAt(ka, ka >= F ? 'C' : 'P');
+      const vp = ivAt(kp), vc = ivAt(kc), va = ivAt(ka);
       if (vp == null || vc == null) return null;
       return { kp, kc, ka, vp, vc, va, diff: vp - vc, expiry: S.chain.expiry || '', dte: Calc.daysTo(S.chain.expiry_date) }; // 顯示剩餘天數用真實值，T有0.5天下限只給IV定價
     } catch (e) { return null }
@@ -189,12 +186,12 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
     return out.slice(0, 5);
   }
   function endday(el) {
-    const c = S.chain, F = U(), M = c.multiplier || 50, realT = Calc.yearsTo(c.expiry_date);
-    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = P_.prev ? 1.5 : Calc.daysTo(c.expiry_date) * 24, end = P_.prev || c.expiry_date === new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 末日=到期日當天，非剩<24h // 倒數顯示真實值；realT有0.5天下限（定價用）會誤報12.0小時（2026-12-28檢測）
+    const c = S.chain, g = Calc.gammaTable(c, S.src), F = g.F, M = c.multiplier || 50, realT = Math.max(.5 / 24, Calc.daysTo(c.expiry_date)) / 365;   // F＝同到期日買賣權反推的標的價
+    const T = P_.prev ? 1.5 / 24 / 365 : realT, hrs = P_.prev ? 1.5 : Calc.daysTo(c.expiry_date) * 24, end = P_.prev || c.expiry_date === new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); // 末日=到期日當天，非剩<24h // 倒數顯示真實值；realT 最少留 30 分鐘（定價用）
     const live = S.src !== 'demo' && !S.chain?.demo, vx = (vixList().at(-1)?.v || 20) / 100;
-    const g = Calc.gammaTable(c), ivAt = k => live ? (g.rows.find(r => r.k === k) || {}).iv : vx * (1 - 1.2 * Math.log(k / F) + 25 * Math.log(k / F) ** 2);
+    const ivAt = k => live ? (g.rows.find(r => r.k === k) || {}).iv : vx * (1 - 1.2 * Math.log(k / F) + 25 * Math.log(k / F) ** 2);
     const theo = (r, cp) => { const v = ivAt(r.k); return v ? Math.max(0.1, Math.round(Calc.price(F, r.k, T, v, cp) * 10) / 10) : null };
-    const px = (r, cp) => live && !P_.prev ? Calc.mid(cp === 'C' ? r.c : r.p) : theo(r, cp);
+    const px = (r, cp) => live && !P_.prev ? Calc.quotePx(cp === 'C' ? r.c : r.p, c, S.src) : theo(r, cp);
     const atm = c.rows.reduce((m, r) => Math.abs(r.k - F) < Math.abs(m.k - F) ? r : m, c.rows[0]);
     const strad = (px(atm, 'C') || 0) + (px(atm, 'P') || 0), aiv = ivAt(atm.k);
     const tvNow = aiv ? Calc.price(F, atm.k, T, aiv, 'C') + Calc.price(F, atm.k, T, aiv, 'P') : null;
@@ -230,7 +227,7 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
 <li><b>為什麼危險：</b>買方大多歸零；賣方看起來穩收，但末日 Gamma 最大，指數一跑，價外幾小時內就變價內，虧損沒有上限。</li></ul></section>
 <section class="sec"><h2>買權（押大漲）<small class="muted">${!live ? '示範：用台指 VIX 算的理論價' : P_.prev ? '預覽理論價' : S.src === 'eod' ? '盤後結算價' : '即時報價'}</small></h2>${C.length ? tbl(C, true) : '<p class="muted">沒有價外買權報價</p>'}</section>
 <section class="sec"><h2>賣權（押大跌）<small class="muted">${!live ? '示範：用台指 VIX 算的理論價' : P_.prev ? '預覽理論價' : S.src === 'eod' ? '盤後結算價' : '即時報價'}</small></h2>${Pp.length ? tbl(Pp, false) : '<p class="muted">沒有價外賣權報價</p>'}
-<p class="muted">機率用 Black-76 模型、各履約價的隱含波動率估算，只代表「依目前報價，市場隱含的機率」，不是預測。回本機率＝結算價超過「履約價＋權利金」的機率。</p></section>
+<p class="muted">機率用 Black-76 模型、各履約價的隱含波動率估算，只代表「依目前報價，市場隱含的機率」，不是預測。回本機率＝結算價超過「履約價＋權利金」的機率。${live && g.from === 'parity' ? `還差幾點從 ${n(F)} 算起（同到期日買權、賣權反推的標的價，不是近月台指期）。` : ''}</p></section>
 <div class="cols"><section class="sec"><h2>末日要注意</h2><ul class="rd">
 <li>買方：當彩券，只放「全部歸零也沒關係」的錢，買之前先算好最多賠多少。</li>
 <li>賣方：不要裸賣價外；改用價差（賣一口、買一口更價外的）把最大虧損鎖住。</li>

@@ -133,5 +133,5 @@ window.Greeks = (() => {
     return { net: z(-legs.filter(l => l.t !== 'F').reduce((s, l) => s + l.q * l.px, 0)), max: slope > 0 ? Infinity : Math.max(...Y), min: slope < 0 ? -Infinity : Math.min(...Y),
       be: [...new Set(be.map(x => Math.round(x * 100) / 100))].sort((a, b) => a - b), flat };
   }
-  return { ncdf, black76, iv, years, quote, forward, table, analyse, pnl };
+  return { ncdf, black76, iv, years, quote, usable, clean, forward, table, analyse, pnl };
 })();
