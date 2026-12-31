@@ -269,12 +269,12 @@ button.big{width:100%;font-size:16px;margin-top:4px}
 .meter i{display:block;height:100%;background:var(--blu)}.meter i.hot{background:var(--org)}
 .kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:8px 0}
 /* 個股熱力圖與 VIX 警示 */
-.heat{position:relative;width:100%;height:min(68vh,560px);min-height:420px;border-radius:12px;overflow:hidden;background:#1d1618;container-type:inline-size;box-shadow:inset 0 0 0 1px var(--line)}
-.heatbox{position:absolute;box-sizing:border-box;max-width:100%;max-height:100%;border:2px solid #1d1618;border-radius:7px;color:#fff;padding:5px 7px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start;justify-content:flex-start;cursor:pointer;transition:filter .15s}
+.heat{position:relative;width:100%;height:min(68vh,560px);min-height:420px;border-radius:12px;overflow:hidden;background:#1d1618;container-type:size;box-shadow:inset 0 0 0 1px var(--line)}
+.heatbox{position:absolute;box-sizing:border-box;max-width:100%;max-height:100%;border:2px solid #1d1618;border-radius:7px;color:#fff;padding:3px 6px;text-align:left;overflow:hidden;display:flex;flex-direction:column;gap:1px;align-items:flex-start;justify-content:flex-start;cursor:pointer;transition:filter .15s}
 .heatbox:hover,.heatbox:focus-visible{filter:brightness(1.25);z-index:2}
 .heatbox b{font-size:1em;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
 .heatbox span{font-size:.95em;font-weight:800;line-height:1.25;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.75)}
-.heatbox small{font-size:.72em;opacity:.95;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.heatbox small{font-size:.72em;line-height:1.25;opacity:.95;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .heatbox.sel{outline:3px solid var(--yel);outline-offset:-3px;z-index:1}
 .heatlegend{display:flex;align-items:center;gap:8px;margin:8px 2px 2px;color:#e8dcd8;font-size:12.5px}
 .heatlegend i{flex:1;height:10px;border-radius:5px;background:linear-gradient(90deg,rgba(16,138,72,1),rgba(16,138,72,.25))}
@@ -366,23 +366,23 @@ body button.pri{border-radius:8px;min-height:42px}
 <script src="js/pages.js?v=27"></script>
 <script src="js/turn.js?v=4"></script>
 <script src="js/edge.js?v=8"></script>
-<script src="js/vol.js?v=13"></script>
+<script src="js/vol.js?v=14"></script>
 <script src="js/compare.js?v=4"></script>
-<script src="js/kchart.js?v=56"></script>
+<script src="js/kchart.js?v=57"></script>
 <script src="js/decision.js?v=19"></script>
-<script src="js/stocks.js?v=18"></script>
+<script src="js/stocks.js?v=19"></script>
 <script src="js/bchip.js?v=2"></script>
 <script src="js/trendcont.js?v=2"></script>
 <script src="js/accuracy.js?v=83"></script>
-<script src="js/endyoung.js?v=7"></script>
+<script src="js/endyoung.js?v=8"></script>
 <script src="js/global.js?v=10"></script>
-<script src="js/multik.js?v=53"></script>
+<script src="js/multik.js?v=54"></script>
 <script src="js/cbwarn.js?v=3"></script>
-<script src="js/cbpremium.js?v=2"></script><!-- CB逐檔溢價率與事件觀察 -->
-<script src="js/cb.js?v=11"></script>
+<script src="js/cbpremium.js?v=3"></script><!-- CB逐檔溢價率與事件觀察 -->
+<script src="js/cb.js?v=12"></script>
 <script src="js/collapse.js?v=5"></script>
-<script src="js/guide.js?v=13"></script>
-<script src="js/combo.js?v=6"></script>
+<script src="js/guide.js?v=14"></script>
+<script src="js/combo.js?v=7"></script>
 <script src="js/vegaspa.js?v=10"></script>
 <script src="js/hushifib.js?v=3"></script>
 <script src="js/authors-daily.js?v=3"></script><!-- 作者最新主張與結算 2026-12-23 --><!-- 第一波菲波擴展 2026-12-23 -->

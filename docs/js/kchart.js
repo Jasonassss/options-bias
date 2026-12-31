@@ -1338,7 +1338,7 @@ ${btRow('負柱開始收縮（往 0）', h.bt.negContract)}
 </tbody></table>
 <p class="muted">誠實判讀：翻正後表現只比基準略好、翻負後也不差，這是<b>大週期方向濾網</b>不是進場訊號；
 正柱收縮後 20 日不輸基準，<b>收縮不要當賣訊</b>。原參數未公開，本卡是自建代理版（週 RSI14 − 其 5 週均線），不是海伊原版。
-每日記錄存本機 txo.htflog，08:35 驗證翻正/收縮後 5/20 日，⑦準確度已分級。不改法人燈號。</p></section>`;
+每日記錄存本機 txo.htflog，08:35 驗證翻正/收縮後 5/20 日，⑦準確度已分級。不改法人燈號。注意：指數詳情圖的 HTF 柱是各指數週收盤 RSI 版，與本卡台指期 Wilder 暫算版口徑不同、數字不可直接比。</p></section>`;
   }
 
 
@@ -1882,7 +1882,7 @@ ${inp('yunoSup1', '支撐1', c.sup1)}${inp('yunoSup3', '支撐3', c.sup3)}${inp(
 <tbody>${targets.map(tgtRow).join('')}</tbody></table></div>
 <p class="muted">注意：這組目標與 YUNO 小5目標 <b class="num">40,500–40,800</b> 重疊，兩位作者看到同一區間<b>非獨立證據</b>、不算兩份，
 只是同一個價位區被兩種數法指到。作者<b>失效價未公開</b>；本站判準寫死：日K收盤收破 <b class="num">${n(c.invalid)}</b> 之前觸及目標才算命中，
-先收破就判計數失效、不再追目標。${invalidHit ? `<b>目前日K收盤已收破 ${n(c.invalid)}，依本站判準計數失效。</b>` : `目前收盤還在 ${n(c.invalid)} 上方（緩衝 ${n(L.c - c.invalid)} 點）。`}
+先收破就判計數失效、不再追目標。${invalidHit ? `<b>目前日K收盤已收破 ${n(c.invalid)}，依本站判準計數失效。</b>` : `緩衝距離統一以現價 <b class="num">${n(price)}</b>（${priceT}）為基準：距失效價 ${n(c.invalid)} 還有 <b class="num">${n(price - c.invalid)}</b> 點，與上方目標距離同一基準；失效判準本身看日K收盤（${n(L.c)}，${L.t}，距失效價 ${n(L.c - c.invalid)} 點），兩個價不要混著比。`}
 價位可在下方表單調整（作者改口就改這裡，存這台裝置 txo.longwu.v1）。</p>
 <h3>② 時間對稱投影</h3>
 <p>中心 <b class="num">${c.center}</b>、跨度 <b class="num">${c.span}</b> 根 60分K、投影到期 <b class="num">${c.proj}</b>（皆可調）。
@@ -3129,7 +3129,7 @@ ${x.kdExtreme ? `<div class="banner">⚠ ${x.label} KD 極端值警示：K ${x.k
     const all = bars();
     if (!all.length) {
       el.innerHTML = `<p class="empty">${needM ? '分 K 資料還沒準備好（每天盤後從期交所每筆成交資料產生，第一次要等排程跑完）。' : '沒有 K 線資料'}</p>`
-        + `<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2><p class="muted"><b>作用範圍：</b>這裡是台指期判讀卡的開關；指數清單點進詳情後，詳情主圖有自己的指標開關，兩邊互不影響。</p>${head()}</section>`; bind(el); return;
+        + `<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2><p class="muted"><b>作用範圍：</b>這裡是台指期判讀卡的開關；指數清單點進詳情後，詳情主圖有自己的指標開關，兩邊互不影響（例外：「組合測試1」會同時改兩邊開關，再按一次回復）。</p>${head()}</section>`; bind(el); return;
     }
     const C = all.map(b => b.c), mas = {}; for (const p of MAS) mas[p] = Calc.sma(C, p);
     const cost = Calc.vwap(all, 20);
@@ -3146,7 +3146,7 @@ ${x.kdExtreme ? `<div class="banner">⚠ ${x.label} KD 極端值警示：K ${x.k
     const page = `
 <section class="hero"><h1>${n(L.c)}，站上 ${above.length}／${on.length} 條均線${bull ? '，<span class="r">多頭排列</span>' : bear ? '，<span class="g">空頭排列</span>' : ''}</h1>
 <p>${c20 != null ? `最近 20 ${unit()}的平均成本約 <b>${n(c20)}</b>，現價${L.c >= c20 ? '在上面，這段期間進場的人多數賺錢' : '在下面，這段期間進場的人多數被套'}（${s(L.c - c20)} 點）。` : ''}</p></section>
-<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2><p class="muted"><b>作用範圍：</b>這裡是台指期判讀卡的開關；指數清單點進詳情後，詳情主圖有自己的指標開關，兩邊互不影響。</p>
+<section class="sec" id="k-settings"><h2>設定：週期・均線・指標開關・關鍵價位・顏色</h2><p class="muted"><b>作用範圍：</b>這裡是台指期判讀卡的開關；指數清單點進詳情後，詳情主圖有自己的指標開關，兩邊互不影響（例外：「組合測試1」會同時改兩邊開關，再按一次回復）。</p>
 ${head(ind)}
 </section>
 <div class="kpis">

@@ -155,7 +155,7 @@ ${cb.risk180.map(e => `<tr><td>${e.d}</td><td class="num">${e.days}</td><td>${es
 <div id="cbPremium"></div>
 <h3>${cb?.d ? cb.d.slice(5).replace('-', '/') + ' 的' : ''}CB溫度與作者ABC劇本${typeof twClosedNote === 'function' && twClosedNote() ? '（今天' + twClosedNote() + '，顯示上一交易日盤後）' : ''}</h3>
 <div class="kpis">
-<div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔` : '手動備援'}</small></div>
+<div class="kpi"><span>CB均價</span><b class="num" style="font-size:34px">${avg == null ? '–' : avg.toFixed(2)}</b><small>${cb ? `自動 ${cb.d}・${cb.n}/${cb.total}檔（每日行情表有價格口徑，與上方逐檔溢價率的發行清單檔數不同）` : '手動備援'}</small></div>
 <div class="kpi"><span>中位數</span><b class="num" style="font-size:34px">${cb?.median?.toFixed(2) ?? '–'}</b><small>一半CB在這之下</small></div>
 <div class="kpi"><span>破百占比</span><b class="num" style="font-size:34px">${below == null ? '–' : below + '%'}</b><small>價格&lt;100的比例</small></div>
 <div class="kpi"><span>ABC水位</span><b class="${plan?.[1] || ''}" style="font-size:28px">${plan ? plan[0] : '資料不足'}</b><small>鄭詩翰劇本（回測✗，僅對照）</small></div>
