@@ -8,6 +8,12 @@
 (() => {
   const fmt = v => v == null || isNaN(v) ? '–' : Number(v).toLocaleString('en-US');
   const sgn = v => v == null || isNaN(v) ? '–' : (v > 0 ? '+' : '') + fmt(Math.round(v));
+  // 日期誠實標示（2026-12-31 第二批）：live chain 的 data_date 是報價日、
+  // oi_date 才是未平倉盤後日（backend/capital_adapter.py 併入即時報價時改寫）；
+  // 盤後 chain 無 oi_date，data_date 即未平倉日。不可把報價/產生日寫成資料日，
+  // 否則盤前會出現「未平倉資料日今天」與頂欄「未平倉昨盤後」互相矛盾。
+  const oiDateOf = c => c.oi_date || c.data_date || (c.updated || '').slice(0, 10) || '';
+  const quoteDateOf = c => (c.updated || '').slice(0, 10) || c.data_date || '';
 
   function oiData() {
     const c = S.chain, m = S.market || {};
@@ -111,10 +117,10 @@
     meas.font = '400 28px "Noto Sans TC",sans-serif';
     const verdictLines = wrapLines(meas, '白話判讀：' + verdict(d), W - 96);
     meas.font = '400 23px "Noto Sans TC",sans-serif';
-    const dateTxt0 = d.c.data_date || (d.c.updated || '').slice(0, 10) || '日期未標';
+    const dateTxt0 = oiDateOf(d.c) || '日期未標';
     const footLines = [
       ...wrapLines(meas, '做什麼用：看籌碼堆在哪判斷支撐壓力區；看多久：結算前這幾天。回測牆不比普通價位更擋得住（⑦準確度），不進燈號、非買賣建議。', W - 96),
-      ...wrapLines(meas, '來源：' + (d.c.source || '期交所盤後資料') + '；更新 ' + (d.c.updated || dateTxt0) + '；與 T 字表同源。', W - 96)];
+      ...wrapLines(meas, '來源：' + (d.c.source || '期交所盤後資料') + '；未平倉資料日 ' + dateTxt0 + '；報價/產生更新 ' + (d.c.updated || dateTxt0) + '；與 T 字表同源。', W - 96)];
     const footY = fy + (verdictLines.length - 1) * 38 + 56;
     const H = footY + (footLines.length - 1) * 34 + 42;
     const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
@@ -124,8 +130,8 @@
     x.font = '700 52px "Noto Sans TC",sans-serif';
     x.fillText('台指選擇權 OI 籌碼圖卡', 48, 64);
     x.font = '400 30px "Noto Sans TC",sans-serif'; x.fillStyle = '#c9bab6';
-    const dateTxt = d.c.data_date || (d.c.updated || '').slice(0, 10) || '日期未標';
-    x.fillText((d.c.expiry || '') + '　資料日 ' + dateTxt, 48, 122);
+    const dateTxt = oiDateOf(d.c) || '日期未標', quoteTxt = quoteDateOf(d.c);
+    x.fillText((d.c.expiry || '') + '　未平倉資料日 ' + dateTxt + (quoteTxt && quoteTxt !== dateTxt ? '・報價更新 ' + quoteTxt : ''), 48, 122);
     x.font = '700 40px "Noto Sans TC",sans-serif'; x.fillStyle = '#f5c518';
     x.fillText('台指期 ' + fmt(d.spot) + (d.c.underlying?.change != null ? '（' + sgn(d.c.underlying.change) + '）' : ''), 48, 182);
     x.font = '400 29px "Noto Sans TC",sans-serif'; x.fillStyle = '#f0e7e4';
@@ -197,10 +203,10 @@
     const cv = drawCard(d);
     const blob = await new Promise(res => cv.toBlob(res, 'image/png'));
     if (!blob) { toast('圖卡產生失敗'); return; }
-    const dateTxt = d.c.data_date || 'latest';
+    const dateTxt = oiDateOf(d.c) || 'latest';
     const name = 'oi-card-' + dateTxt + '.png';
     const url = URL.createObjectURL(blob);
-    open('每日 OI 圖卡（' + dateTxt + '）',
+    open('每日 OI 圖卡（未平倉資料日 ' + dateTxt + '）',
       '<p>' + esc(verdict(d)) + '</p>' +
       '<img src="' + url + '" alt="OI 籌碼圖卡" style="width:100%;border-radius:10px">' +
       '<div class="row"><a class="pri" style="flex:1;text-align:center;padding:12px;border-radius:8px;background:var(--yel);color:#1a1300;font-weight:700;text-decoration:none" href="' + url + '" download="' + name + '">下載圖片</a>' +
@@ -234,8 +240,8 @@
       tq.insertBefore(sec, tq.firstChild);
       const render = () => {
         const d = oiData(); if (!d) return;
-        const dateTxt = d.c.data_date || (d.c.updated || '').slice(0, 10) || '–';
-        const updD = (d.c.updated || '').slice(0, 10);
+        const dateTxt = oiDateOf(d.c) || '–';
+        const updD = quoteDateOf(d.c);
         sec.innerHTML = '<h2>每日 OI 籌碼圖卡（未平倉資料日 ' + esc(dateTxt) + (updD && updD !== dateTxt ? '・報價更新 ' + esc(updD) : '') + '）</h2>' +
           '<p>做什麼用：看 Call／Put 未平倉堆在哪，判斷支撐壓力區；看多久：結算前這幾天。' +
           (d.thin ? '<b class="warn">目前籌碼偏薄、牆未成形，不硬湊支撐壓力。</b>'
