@@ -579,3 +579,11 @@
 - 沒改：push/push.py（每小時推播、盤後總整理的 GEX 行）、decision.js 每日決策的價平 IV、backtests/how_seller_gex.py 仍是舊算法，可能與即時推播差一檔。
 - **部署**：同步 backend/iv_parity.py（新）、wall_push.py、server.py、capital_adapter.py，重開後端，/api/health 的 build 要是 2026-12-31-iv-parity。config.json 不要動。
 - 未驗：夜盤、結算日當天、新後端在使用者電腦正式執行、真 Telegram 發送、真機。
+
+## 交接紀錄 2026-12-31 每小時推播與每日決策頁也改用同到期反推標的價（Claude，燈號、config、帳密未動）
+- 使用者同意，補完上一段「沒改」的兩處。push/push.py 的 GEX 改用 backend/iv_parity.py，盤中（intra）另抓期交所 MIS 選擇權掛單；「淨GEX剛翻」比較一小時前時，沿用現在的 IV、標的價平移。開盤前（morning）沒有盤中掛單，用昨天盤後結算價反推 IV、標的價用夜盤收盤。decision.js 價平 IV 直接取 Calc.gammaTable。
+- 大震機率重算：新增 backtests/vol_odds.py（2019-01～2026-12，1,900 天，和開盤前推播同樣的算法）：夜盤大×GEX負 27%、夜盤大×GEX正 18%、夜盤平×GEX負 13%、夜盤平×GEX正 8%，平均 13%。原本推播寫 35／21／14／10、平均 15%，repo 沒有留下算法，用舊 GEX 重算也只有 27／17／13／8，所以差異主要不是換 GEX 造成的。2024 年起為 32／20／14／10。
+- 盤中與盤後那句：淨 GEX 為負時 17%→20%，為正仍 11%（backtests/gex.py）。⑦準確度兩條同步更新；gex_random.py 的數字沒有重跑。
+- **push.py 現在需要 backend/iv_parity.py**：電腦上本來就有 backend 資料夾。已停用的 Claude 雲端排程只下載 push.py 一支，若重新啟用，要改成連 backend/iv_parity.py 一起下載，否則 GEX 會顯示「現在算不出來」（其他內容照推）。
+- 仍是舊算法：backtests/how_seller_gex.py（獨立觀察卡）。
+- 部署：push/push.py 要和 backend/iv_parity.py 一起同步。

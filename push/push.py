@@ -4,12 +4,18 @@
 
 用法：python3 push.py morning｜intra｜evening   → 印出要推播的全文；第一行是 NO_PUSH 就不推播
       PUSH_NOW=2026-12-22T15:06 可模擬時間。
-判讀數字全部來自回測（backtests/outlook.py、gex.py、oi_wall.py），凍結於 2026-12-22，不要憑感覺改。
+判讀數字全部來自回測（backtests/outlook.py、gex.py、oi_wall.py、vol_odds.py），凍結於 2026-12-22；大震機率 2026-12-31 隨 GEX 新算法重算。不要憑感覺改。
 美股 P/C 只在極端時出現（使用者明確要求）；不影響網站燈號。
 """
 import csv, datetime as dt, io, json, os, ssl, sys, time, urllib.parse as up, urllib.request as ur
 from concurrent.futures import ThreadPoolExecutor
-from math import erf, exp, log, pi, sqrt
+from math import exp, log, pi, sqrt
+
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
+try:
+    import iv_parity
+except ImportError:      # 只下載這一支單獨跑：其他照推，GEX 顯示算不出來
+    iv_parity = None
 
 TW = dt.timezone(dt.timedelta(hours=8))
 NOW = dt.datetime.fromisoformat(os.environ["PUSH_NOW"]).replace(tzinfo=TW) if os.environ.get("PUSH_NOW") else dt.datetime.now(TW)
@@ -157,41 +163,42 @@ def expiry(c):
     return dt.datetime.fromisoformat(c["expiry_date"] + "T13:30:00+08:00")
 
 
-def gex(c, F, at):
-    """同網站 calc.js：盤後結算價反推波動率，買權正、賣權負（推估）。回 (上方, 下方, 淨值億)。"""
-    base, X = c["underlying"]["price"], expiry(c)
-    yr = lambda t: max(.5 / 365, (X - t).total_seconds() / 86400 / 365)  # noqa: E731
-    T0, T = yr(dt.datetime.fromisoformat(c["data_date"] + "T13:45:00+08:00")), yr(at)
-    N = lambda x: .5 * (1 + erf(x / sqrt(2)))  # noqa: E731
+def opt_quotes(c, night):
+    """期交所現在的選擇權掛單：{(履約價,'c'|'p'): {bid, ask}}；抓不到回空的。只在盤中用。"""
+    d = js(MIS + "getQuoteList", {"MarketType": "1" if night else "0", "SymbolType": "O", "KindID": "1", "CID": "TXO", "ExpireMonth": c["code"],
+                                  "RowSize": "全部", "PageNo": "", "SortColumn": "", "AscDesc": "A"})
+    Q = {}
+    for x in ((d or {}).get("RtData") or {}).get("QuoteList") or []:
+        s = str(x.get("SymbolID") or "")          # TXU38500A7-O：A～L 買權、M～X 賣權
+        try:
+            Q[int(s[3:8]), "c" if s[8] < "M" else "p"] = {"bid": float(x.get("CBestBidPrice") or 0), "ask": float(x.get("CBestAskPrice") or 0)}
+        except (ValueError, IndexError):
+            continue
+    return Q
 
-    def iv(K, p, cp):
-        if not p or p <= max(0, base - K if cp == "c" else K - base) + .05:
-            return None
-        lo, hi = .01, 3
-        for _ in range(45):
-            v = (lo + hi) / 2
-            g = v * sqrt(T0)
-            a = (log(base / K) + g * g / 2) / g
-            f = base * N(a) - K * N(a - g) if cp == "c" else K * N(g - a) - base * N(-a)
-            lo, hi = (lo, v) if f > p else (v, hi)
-        return (lo + hi) / 2
-    if "_iv" not in c:
-        c["_iv"] = {r["k"]: iv(r["k"], (r.get("c" if r["k"] >= base else "p") or {}).get("px"), "c" if r["k"] >= base else "p") for r in c["rows"]}
-    I = c["_iv"]
-    ok = [k for k in I if I[k]]
-    if not ok:
+
+def gex(c, F, at, live=None, now=None):
+    """同即時推播 wall_push.py 與網站 calc.js（backend/iv_parity.py）：同到期買賣權反推標的價，掛單不足才用台指期。
+    買權正、賣權負（推估）。回 (上方, 下方, 淨值億, 標的價來源)。now=(現在台指, 現在時間)：估稍早的 GEX 時，IV 沿用現在的、標的價平移。"""
+    if iv_parity is None:
+        return None
+    S, t = now or (F, at)
+    m = iv_parity.smile(c["rows"], S, c["expiry_date"], t, live, c["data_date"])
+    I, U, T = iv_parity.fill(m["iv"]), m["F"] + F - S, iv_parity.years(c["expiry_date"], at)
+    if not I:
         return None
     G = []
     for r in c["rows"]:
         k = r["k"]
-        g = (I[k] or I[min(ok, key=lambda z: abs(z - k))]) * sqrt(T)
-        a = (log(F / k) + g * g / 2) / g
-        y = exp(-a * a / 2) / (F * g) * 50 * F * F * .01 / sqrt(2 * pi)
+        g = I[k] * sqrt(T)
+        a = (log(U / k) + g * g / 2) / g
+        y = exp(-a * a / 2) / (U * g) * 50 * U * U * .01 / sqrt(2 * pi)
         G.append((k, oi(r, "c") * y, oi(r, "p") * y))
+    G.sort()
     U, L = [x for x in G if x[0] >= F], [x for x in G if x[0] <= F]
     if not U or not L:
         return None
-    return max(U, key=lambda x: x[1])[0], max(L, key=lambda x: x[2])[0], sum(x[1] - x[2] for x in G) / 1e8
+    return max(U, key=lambda x: x[1])[0], max(L, key=lambda x: x[2])[0], sum(x[1] - x[2] for x in G) / 1e8, m["from"]
 
 
 def gline(g):
@@ -309,8 +316,9 @@ def intra():
                 E.append((x, y, n, k, s))
             z = y
     R = [b for b in B if b[0] >= since] or B[-1:]
-    g1 = gex(c, S, q["t"])
-    g0 = gex(c, R[0][1], R[0][0]) if R else None
+    live = {} if os.environ.get("PUSH_NOW") else opt_quotes(c, night)
+    g1 = gex(c, S, q["t"], live)
+    g0 = gex(c, R[0][1], R[0][0], live, (S, q["t"])) if R else None
     L, hint = [], None
     if E:
         x, y, n, k, s = max(E, key=lambda e: ({"穿過": 3, "退回": 2, "靠近": 1}[e[1]], e[0]))
@@ -326,7 +334,7 @@ def intra():
     L.append(wline(W, S))
     if R:
         L.append(f"{'開盤到現在' if first else '這小時'} {f0(min(b[3] for b in R))}–{f0(max(b[2] for b in R))}")
-    L.append(gline(g1))
+    L.append(gline(g1) + ("（選擇權掛單不足，暫用台指期估）" if g1 and g1[3] == "future" else ""))
     L.append("— 接下來怎麼看 —")
     if hint:
         L.append(hint)
@@ -334,7 +342,7 @@ def intra():
         if g0 and (g0[2] >= 0) != (g1[2] >= 0):
             L.append("⚡ 淨GEX剛翻" + ("正，波動有機會收斂。" if g1[2] >= 0 else "負，波動容易放大，來回洗的機會增加。"))
         elif g1[2] < 0:
-            L.append("波動：淨GEX為負，日盤大震機率略高（17%，正值時11%）。")
+            L.append("波動：淨GEX為負，日盤大震機率略高（20%，正值時11%）。")
         else:
             L.append("波動：淨GEX為正，傾向收斂。")
     L.append(direction(st, not full))
@@ -371,7 +379,7 @@ def morning():
     W = walls(c) if c and NOW < expiry(c) else None
     g, r = gex(c, S, NOW) if W else None, night_ratio(q) if q else None
     big, neg = bool(r and r >= 1.3), bool(g and g[2] < 0)
-    p = 35 if big and neg else 21 if big else 14 if neg else 10
+    p = 27 if big and neg else 18 if big else 13 if neg else 8      # backtests/vol_odds.py（2019-01～2026-12，1,900天）
     L = ["⚡ 開盤前｜今天早盤波動可能偏大" if big else "開盤前｜今天早盤波動看起來正常"]
     if q:
         L.append(f"夜盤收 {f0(S)}，比昨天日盤 {S - c['underlying']['price']:+,.0f} 點" + (f"；夜盤震盪是平常的 {r:.1f} 倍" if r else "")) if c else None
@@ -382,7 +390,7 @@ def morning():
     if W:
         L.append(gline(g))
     L += ["— 接下來怎麼看 —",
-          f"波動：日盤大震機率約 {p}%（平均15%）" + ("，明顯高於平常。" if big else "，和平常差不多。"), direction(state(S))]
+          f"波動：日盤大震機率約 {p}%（平均13%）" + ("，明顯高於平常。" if big else "，和平常差不多。"), direction(state(S))]
     if c and c["expiry_date"] == TODAY:
         L.append("今天13:30結算，收盤後這組牆作廢。")
     return "\n".join(L)
@@ -522,7 +530,7 @@ def evening():
         L.append(gline(g))
     L.append("— 接下來怎麼看 —")
     if g:
-        L.append("波動：淨GEX為負，明天大震機率 17%（正值時11%）。" if g[2] < 0 else "波動：淨GEX為正，明天大震機率 11%，偏正常。")
+        L.append("波動：淨GEX為負，明天大震機率 20%（正值時11%）。" if g[2] < 0 else "波動：淨GEX為正，明天大震機率 11%，偏正常。")
     L.append(direction(s))
     return "\n".join(L)
 

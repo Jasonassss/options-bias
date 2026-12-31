@@ -396,10 +396,8 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
   }
   function atmIV() {
     const c = S.chain, F = c?.underlying?.price; if (!c || F == null) return null;
-    const T = Calc.yearsTo(c.expiry_date);
-    const row = c.rows.reduce((m, r) => Math.abs(r.k - F) < Math.abs(m.k - F) ? r : m, c.rows[0]);
-    const ivs = [['C', row.c], ['P', row.p]].map(([cp, o]) => Calc.iv(F, row.k, T, Calc.mid(o), cp)).filter(Boolean);
-    return ivs.length ? { k: row.k, iv: ivs.reduce((a, b) => a + b, 0) / ivs.length * 100 } : null;
+    const g = Calc.gammaTable(c, S.src), a = g.rows.find(r => r.k === g.atm);   // 同 Gamma 頁、VIX 頁
+    return a?.iv ? { k: a.k, iv: a.iv * 100 } : null;
   }
 
   // BC/SC/BP/SP 四象限＋賣方牆：BC買Call(賭漲) SC賣Call(壓上方) BP買Put(賭跌/避險) SP賣Put(撐下方)

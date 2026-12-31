@@ -100,6 +100,8 @@ with sync_playwright() as pw:
         g.goto("http://localhost:8099/#vix"); g.wait_for_timeout(2500); a = re.search(r"週選價平 IV\s+([\d.]+)%", g.inner_text("body"))
         assert a and abs(float(a[1]) - 30) < 1.5, a
         if SHOT: g.screenshot(path=f"{SHOT}/vix_{width}.png")
+        g.goto("http://localhost:8099/#decision"); g.wait_for_timeout(5000); d = re.search(r"價平（([\d,]+)）IV 約\s*([\d.]+)%", g.evaluate("document.body.textContent"))
+        assert d and abs(int(d[1].replace(",", "")) - 38700) <= 100 and abs(float(d[2]) - float(a[1])) <= .11, (d, a)     # 每日決策頁和 VIX 頁同一個數字
         g.goto("http://localhost:8099/#endday"); g.wait_for_timeout(1500); assert "還差幾點從 38,70" in g.inner_text("body") or "還差幾點從 38,69" in g.inner_text("body")
         print(width, "px：只動掛單，Gamma 頁", round(lag, 1), "秒內更新；掛單停住會退回台指期；VIX 頁價平 IV", a[1] + "%"); g.context.close()
 
