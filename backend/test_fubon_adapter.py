@@ -282,11 +282,57 @@ class Adapter(unittest.TestCase):
         class Boom(FakeSDK):
             def login(self, *a):
                 raise RuntimeError("bad cert C:\\certs\\A123456789.pfx pw-Secret!9")
-        a = self.make()
+        a = self.make(cfg={"fubon_login_retry_sec": 0})          # 0＝不重試（舊行為）
         a.mod = types.SimpleNamespace(FubonSDK=Boom, Mode=FAKE_MOD.Mode)
         a._run()
         self.assertEqual(self.fell_back, [1])
         self.no_secret()
+
+    def test_login_network_error_retries_then_recovers(self):
+        # 2026-12-30 13:01 斷網重啟：無法識別主機 → 改群益備援 → 每隔幾分鐘重試 → 成功就交回富邦
+        fails = {"n": 2}
+
+        class Flaky(FakeSDK):
+            def login(self, *a):
+                if fails["n"] > 0:
+                    fails["n"] -= 1
+                    raise ValueError("IO error: 無法識別這台主機。 (os error 11001)")
+                return FakeSDK.login(self, *a)
+        waits, back = [], []
+        a = self.make()
+        a._sleep = waits.append
+        a.mod = types.SimpleNamespace(FubonSDK=Flaky, Mode=FAKE_MOD.Mode)
+        a.recover = lambda: (back.append(1), a._stop.set())       # 交回後停掉主迴圈，測試才會結束
+        a._run()
+        self.assertEqual(self.fell_back, [1])                         # 只退回群益一次
+        self.assertEqual(waits, [180, 180])                           # 預設每 3 分鐘重試
+        self.assertEqual(back, [1])
+        self.assertEqual(a.diag["login_retries"], 2)
+        self.assertIsNone(a.diag["fallback"])
+        self.assertIs(a.sdk, FakeSDK.last)
+        self.no_secret()
+
+    def test_login_retry_stops_on_shutdown(self):
+        class Down(FakeSDK):
+            def login(self, *a):
+                raise OSError("network down")
+        a = self.make(cfg={"fubon_login_retry_sec": 60})
+        a.mod = types.SimpleNamespace(FubonSDK=Down, Mode=FAKE_MOD.Mode)
+        waits = []
+        a._sleep = lambda s: (waits.append(s), a._stop.set())
+        a._run()
+        self.assertEqual((waits, self.fell_back), ([60], [1]))
+        self.assertIn("1 分鐘後自動重試", self.store.status["detail"])
+
+    def test_login_rejected_not_retried(self):
+        # 富邦明確回登入未成功（帳密／簽署）：不重試，避免反覆送錯誤帳密
+        FakeSDK.login_ok, FakeSDK.login_msg = False, "密碼錯誤"
+        a = self.make()
+        waits = []
+        a._sleep = waits.append
+        a.mod = FAKE_MOD
+        a._run()
+        self.assertEqual((waits, self.fell_back), ([], [1]))
 
     def test_klines(self):
         a = self.make()
@@ -474,9 +520,10 @@ class OptionsOnlyServer(unittest.TestCase):
                 return True
 
         class Fub:
-            def __init__(s, store, cfg, codes, fallback=None, options_only=False, on_extra=None):
+            def __init__(s, store, cfg, codes, fallback=None, options_only=False, on_extra=None, recover=None):
                 made["fub"] = (store, codes, options_only)
                 made["on_extra"] = on_extra
+                made["recover"] = recover
                 s.fallback = fallback
 
             def start(s):
@@ -506,6 +553,27 @@ class OptionsOnlyServer(unittest.TestCase):
         be._start_fubon(fubon_cls=Fub, capital_cls=Cap)
         self.assertEqual(sorted(made["cap"][1]()), sorted(self.REST + self.OPTS))   # 群益下一輪重讀就加訂選擇權
         self.assertIsNone(be.store.status.get("option_provider"))
+        opt = self.OPTS[0]
+        be.store.put(opt, {"price": 10})                                   # 備援期間群益選擇權照收
+        self.assertEqual(be.store.get(opt)["price"], 10)
+
+    def test_fubon_recovers_takes_options_back(self):
+        be = self._backend()
+        made, Fub, Cap = self._fakes(True)
+        be._start_fubon(fubon_cls=Fub, capital_cls=Cap)
+        seen = []
+        be.store.listener = lambda c, q: seen.append(c)
+        made["recover"]()                                                  # 富邦重試登入成功
+        self.assertEqual(made["cap"][1](), self.REST)                       # 群益下一輪重讀就退訂選擇權
+        opt = self.OPTS[0]
+        be.store.put(opt, {"price": 11})                                   # 群益還掛著的選擇權：不收、不進淨量
+        self.assertIsNone(be.store.get(opt))
+        be.store.put(opt, {"price": 12}, False)                            # 期交所補價照收（不進淨量）
+        self.assertEqual(be.store.get(opt)["price"], 12)
+        F.FubonOptionsStore(be.store).put(opt, {"price": 13})              # 富邦選擇權照收、進淨量
+        self.assertEqual(be.store.get(opt)["price"], 13)
+        be.store.put(self.REST[0], {"price": 38000})                       # 群益期貨照收
+        self.assertEqual(seen, [opt, self.REST[0]])
 
 
 if __name__ == "__main__":
