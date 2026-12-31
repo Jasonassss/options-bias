@@ -259,7 +259,7 @@ class FubonOptionsStore:
 
     def put(self, code, q, primary=True):
         if OPT_RE.match(str(code)):
-            return self._s.put(code, q, primary)
+            return self._s.put(code, q, primary, owner="fubon")
         return None
 
     def set_status(self, **kw):
@@ -285,9 +285,13 @@ class FubonAdapter:
     CODES_EVERY = 60         # 每 60 秒依最新價平重排訂閱
     KLINE_EVERY = 600        # 分K每 10 分鐘重抓（或前端按需）
 
+    LOGIN_RETRY_SEC = 180    # 登入連線失敗（斷網、DNS）後每隔幾秒重試；config fubon_login_retry_sec 可改，0＝不重試
+
     def __init__(self, store, cfg, codes, fallback=None, sdk_loader=None, clock=None, options_only=False,
-                 on_extra=None):
+                 on_extra=None, recover=None, sleep=None):
         self.store, self.cfg = store, cfg
+        self.recover = recover     # 備援期間重試登入成功 → 通知 server 把選擇權交回富邦
+        self._sleep = sleep        # 測試用：取代重試等待
         self.options_only = options_only   # 只訂選擇權：不連現貨 websocket、不抓分K
         # options_only 時另外補訂同一期 T 字報價以外的履約價（主動買賣淨量用），新代碼交給 on_extra
         self.on_extra = on_extra
@@ -383,19 +387,53 @@ class FubonAdapter:
         return sdk, msg
 
     # ---- 主迴圈 ----
-    def _run(self):
+    def _retry_sec(self):
         try:
-            sdk, msg = self.login()
-        except Exception as e:  # noqa: BLE001
-            m = self._err("富邦登入", e)
-            self._status(state="error", detail=f"富邦登入失敗（{m}）。" + self._fallback_note())
-            self._do_fallback("login_error")
-            return
+            return max(0, int(self.cfg.get("fubon_login_retry_sec", self.LOGIN_RETRY_SEC)))
+        except (TypeError, ValueError):
+            return self.LOGIN_RETRY_SEC
+
+    def _wait(self, sec):
+        if self._sleep:
+            self._sleep(sec)
+            return self._stop.is_set()
+        return self._stop.wait(sec)
+
+    def _run(self):
+        # 登入丟例外（2026-12-30 13:01 斷網時重啟：無法識別主機 os error 11001）多半是網路問題：
+        # 先照舊改用群益備援，之後每隔 fubon_login_retry_sec 秒重試登入，成功就把選擇權交回富邦。
+        # 富邦明確回「登入未成功」（帳密／簽署問題）不重試，避免反覆送錯誤帳密被鎖。
+        tries, fell_back = 0, False
+        while True:
+            try:
+                sdk, msg = self.login()
+                break
+            except Exception as e:  # noqa: BLE001
+                tries += 1
+                m = self._err("富邦登入", e)
+                retry = self._retry_sec()
+                more = f"{retry // 60 or 1} 分鐘後自動重試登入（第 {tries} 次失敗）。" if retry else ""
+                self._status(state="error", detail=f"富邦登入失敗（{m}）。" + self._fallback_note() + more)
+                if not fell_back:
+                    self._do_fallback("login_error")
+                    fell_back = True
+                if not retry or self._wait(retry):
+                    return
         if sdk is None:
             hint = "（富邦說明：簽署後要先完成一次 API 連線測試，測試隔天才開通）" if "簽署" in msg else ""
             self._status(state="error", detail=f"富邦登入未成功：{msg}{hint}。" + self._fallback_note())
-            self._do_fallback("login_failed")
+            if not fell_back:
+                self._do_fallback("login_failed")
             return
+        if fell_back:
+            self.diag["fallback"] = None
+            self.diag["recovered_at"] = self.clock().isoformat(timespec="seconds")
+            self.diag["login_retries"] = tries
+            if self.recover:
+                try:
+                    self.recover()
+                except Exception as e:  # noqa: BLE001
+                    self._err("交回富邦", e)
         self.sdk = sdk
         n = 0
         while not self._stop.is_set():

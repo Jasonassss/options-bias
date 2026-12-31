@@ -120,6 +120,9 @@ class QuoteStore:
         self.status = {"state": "off", "detail": "尚未啟動", "invalid_codes": [],
                        "subscribed": 0, "last_quote_at": None}
         self.listener = None  # 可選 callback(code, q)：盤中 OP 籌碼流估算用
+        # 可選 callback(code)->bool：True＝這筆群益主報價不收（mode=fubon 富邦恢復後，
+        # 群益備援期間留下的選擇權訂閱不再進報價與 OP 籌碼流，避免和富邦重複計量）
+        self.skip = None
         # 帳戶只讀快照（權益/保證金/部位）：只存記憶體，不寫檔不上傳
         self.account = {"available": False, "state": "off",
                         "detail": "尚未查詢帳戶（只讀，不下單）", "positions": [],
@@ -132,9 +135,15 @@ class QuoteStore:
         with self._lock:
             self.account.update(kw)
 
-    def put(self, code, q, primary=True):
+    def put(self, code, q, primary=True, owner=None):
         """primary=False：備援來源（期交所公開報價）補的值，不算群益最後報價時間、不餵 OP 籌碼流，
-        避免群益斷線時被備援資料蓋住而看不出來。"""
+        避免群益斷線時被備援資料蓋住而看不出來。owner="fubon"：富邦選擇權（不受 skip 影響）。"""
+        if primary and owner is None and self.skip:
+            try:
+                if self.skip(code):
+                    return
+            except Exception:  # noqa: BLE001
+                pass
         q = dict(q)
         q["updated"] = dt.datetime.now(TW).isoformat(timespec="seconds")
         stored = {k: v for k, v in q.items() if k != "trades"}  # 逐筆只餵 listener、不進報價快照 API
@@ -738,9 +747,37 @@ class CapitalAdapter:
             while not ready.is_set() and time.time() < deadline:
                 pump()  # 等 3003 期間也要抽送訊息，否則事件永遠進不來
                 time.sleep(0.05)
-            if not ready.is_set():
-                store.set_status(state="error", detail="等不到行情就緒事件（3003），檢查憑證與 API 權限")
-                return
+            # 2026-12-30 斷網時後端重啟：登入成功但 3003 沒來，舊版直接放棄、網路恢復後也不重試，
+            # 群益行情停到下次重啟。改成退避重試（15 秒起、最多 5 分鐘），不重新登入（不碰帳密）。
+            wait_n = 0
+            while not ready.is_set():
+                wait_n += 1
+                wait = min(300, 15 * 2 ** (wait_n - 1))
+                diag["ready_retry"] = wait_n
+                store.set_status(state="error", diag=diag,
+                                 detail=f"等不到行情就緒事件（3003），{wait} 秒後自動重試（第 {wait_n} 次）；"
+                                        "常見於網路斷線，持續失敗再檢查憑證與 API 權限")
+                t_end = time.time() + wait
+                while not ready.is_set() and time.time() < t_end:
+                    pump(); time.sleep(0.2)
+                if ready.is_set():
+                    break
+                try:
+                    quote.SKQuoteLib_LeaveMonitor()
+                except Exception:  # noqa: BLE001
+                    pass
+                t_end = time.time() + 1
+                while time.time() < t_end:
+                    pump(); time.sleep(0.05)
+                try:
+                    quote.SKQuoteLib_EnterMonitorLONG()
+                except Exception as e:  # noqa: BLE001
+                    diag["reconnect_error"] = str(e)[:200]
+                deadline = time.time() + 30
+                while not ready.is_set() and time.time() < deadline:
+                    pump(); time.sleep(0.05)
+            if wait_n:
+                diag["ready_after_retry"] = dt.datetime.now(TW).isoformat(timespec="seconds")
             # 第 1 頁以外的代碼怎麼訂（2026-12-23 實測舊做法 RequestStocks 第 2 頁完全收不到）：
             # pages＝舊做法；auto＝頁碼 -1 讓群益自動配置；ticks＝逐筆成交 RequestTicks 一檔一頁。
             # 2026-12-23 盤中實測：pages 第2頁 rc=3006、auto(-1) rc=3006，ticks 每檔 rc=0 → 預設 ticks。
