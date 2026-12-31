@@ -782,7 +782,9 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
             else { const q = merged.get(key2); q.inds.push(ind); q.txts.push(m.txt); } }
           [...merged.values()].sort((a, b) => a.i - b.i).slice(-12).forEach(m => {
             const side = m.label.startsWith('頂') ? '頂背離' : '底背離✗';
-            markers.push({ i: m.i, p: m.p, col: m.col, txt: m.txts.join('；'), label: side + m.inds.join('+') }); });
+            // 圖上標籤縮寫（KD-K→KD、MACD柱→MACD、RSI14→RSI）減少右上擠字，完整名稱在 title/判讀
+            const shortInd = s => s.replace('KD-K', 'KD').replace('MACD柱', 'MACD').replace('RSI14', 'RSI');
+            markers.push({ i: m.i, p: m.p, col: m.col, txt: m.txts.join('；'), label: side + m.inds.map(shortInd).join('+') }); });
           const line = r => `${r.label}頂${r.top.state === 'confirmed' ? '⚠成立(' + r.top.last.confirmDate + '確認)' : r.top.state === 'pending' ? '形成中待確認' : '無(距' + r.W + '日高' + pct(r.top.distPct) + ')'}／底${r.bottom.state === 'none' ? '無' : '出現✗'}`;
           notes.push(`背離提示（做什麼用：價格創高但KD-K/RSI14/MACD柱沒跟上＝漲勢力竭警示，底背離反之；看多久：${tfName}，KD/RSI看60根新高、MACD柱看20根新高，成立後看後20根；目前${res.map(line).join('、')}；對後續影響：頂背離成立先不追高/減碼、不要做空——台指日K回測（選參2019–2023/驗證2024–2026，基準20日+2.56%）KD-K超額+0.89%(n22)、MACD柱+0.34%(n23)、RSI14+0.26%(n20)，分級△普通、頂背離後平均仍漲只是漲得少；底背離全不行/樣本不足（超額-1.00%~-7.59%）✗不當抄底；MACD線/ROC/威廉/量比/SNR/OBV背離✗不採用。規格：創W日新高＋指標落後前高≥近250日全距5%＋3日內收盤轉弱確認${c.tf === 'D' ? '' : '；回測只驗證日K，' + tfName + '背離未驗證、只當觀察'}。預設關、各指數各自保存、不進燈號）。`); } } }
     if (c.on.sweetzone) { if (!on('sweetzone')) notes.push(`區間撐壓互換：${lackTxt(avail(key, 'sweetzone'))}。`);
@@ -930,7 +932,38 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     const bw = Math.max(1, plotW / slots * .65);
     return { N, showN, off, start, end, fut, slots, plotW, x, bw };
   };
-  if (typeof window !== 'undefined') window.__txoMultikAxis = { axisRange, chartLayout };
+  // 圖上文字標籤寬度實估（中文≈字級、英數≈0.58字級）
+  const labelWidth = (txt, fs) => [...String(txt)].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? fs * 0.58 : fs), 0);
+  // 統一標籤避讓（2026-12-31 第二批）：色帶/時間窗/右軸/事件標記共用 placed 清單。
+  // 舊版事件標籤只試上下各 52px 共 9 列，貼圖頂的標籤向上列全出界、實際只剩 5 列，
+  // 右上擠第 6 個就 fallback 壓字；右軸 BOS 等標籤又走另一套、未進避讓清單。
+  // 本函式在整個繪圖區搜尋（y 逐列 13px、x 逐 32px 橫移），依離錨點距離排序取
+  // 第一個不重疊位置；真的塞不下才 hidden（呼叫端把文字收進圖下圖例，不壓字）。
+  // items: [{x:希望中心x, y:希望baseline, w:寬}]；placed: 已佔位 [{x,y,w}]（會被追加）；
+  // box: {x0,x1,y0,y1,rowH}。回傳與 items 對齊的 [{x,y,hidden}]。
+  const placeChartLabels = (items, placed, box) => {
+    const rowH = box.rowH || 13;
+    const hit = (x, y, w) => placed.some(q => Math.abs(q.x - x) < (w + q.w) / 2 + 4 && Math.abs(q.y - y) < rowH);
+    return items.map(it => {
+      const w = Math.min(it.w, box.x1 - box.x0);
+      const clampX = x => Math.max(box.x0 + w / 2, Math.min(box.x1 - w / 2, x));
+      const xs = new Set([clampX(it.x)]);
+      for (let d = 32; d <= box.x1 - box.x0; d += 32) { xs.add(clampX(it.x - d)); xs.add(clampX(it.x + d)); }
+      const ys = new Set();
+      const yBase = Math.max(box.y0, Math.min(box.y1, it.y));
+      for (let k = 0; k * rowH <= box.y1 - box.y0 + rowH; k++) {
+        if (yBase - k * rowH >= box.y0) ys.add(yBase - k * rowH);
+        if (yBase + k * rowH <= box.y1) ys.add(yBase + k * rowH);
+      }
+      const cands = [];
+      for (const x of xs) for (const y of ys)
+        cands.push({ x, y, cost: Math.abs(y - it.y) + Math.abs(x - it.x) * 0.6 + (y > it.y ? 2 : 0) });
+      cands.sort((a, b) => a.cost - b.cost);
+      for (const c of cands) if (!hit(c.x, c.y, w)) { placed.push({ x: c.x, y: c.y, w }); return { x: c.x, y: c.y, hidden: false }; }
+      return { x: clampX(it.x), y: yBase, hidden: true };
+    });
+  };
+  if (typeof window !== 'undefined') window.__txoMultikAxis = { axisRange, chartLayout, labelWidth, placeChartLabels };
 
   function chart(key, barsIn, detail = false) {
     const c = cfg(key);
@@ -953,14 +986,46 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     // svg 尺寸寫 inline，不只靠注入的 stylesheet：CSS 若被頁面重繪洗掉/未套用，
     // 無 width/height 的 svg 會縮成預設 300x150 貼左上角、右下大片空白（B1三次修復）
     let g = `<svg class="mk-main-svg" data-mk-cross="${key}" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%" role="img" aria-label="K線圖（滑鼠移動或手指橫拖看單根K棒）">`;
-    const rightLabels = []; // 右軸標籤防重疊：收集後依 y 排序、最小間距 13px 推開
+    // 已佔位標籤（色帶/時間窗/右軸/事件標記共用避讓，2026-12-31 第二批統一）
+    const placedLabels = [], hiddenLabels = [];
+    const labelW = labelWidth;
+    const rightLabels = []; // 右軸標籤：刻度＋水平線標籤（BOS前20高/低等）先算好位置
     for (const v of [hi, (hi + lo) / 2, lo]) {
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/>`;
-      rightLabels.push({ y: Y(v) + 4, txt: fmt(v, dec), col: '#cbb', fs: 13 });
+      rightLabels.push({ y: Y(v) + 4, txt: fmt(v, dec), col: '#cbb', fs: 13, pri: 3 });
     }
-    // 已佔位標籤（色帶/時間窗/事件標記共用避讓，2026-12-31檢測右上標籤互相壓字）
-    const placedLabels = [];
-    const labelW = (txt, fs) => [...String(txt)].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? fs * 0.58 : fs), 0);
+    A.hlines.forEach(h => {
+      if (h.p < lo || h.p > hi) // 圖外目標只在軸邊標箭頭+文字，不撐開座標
+        rightLabels.push({ y: h.p > hi ? padT + 10 : H - padB - 2,
+          txt: (h.p > hi ? '↑' : '↓') + h.label + '（圖外）', col: h.col, fs: 11.5, pri: h.label.startsWith('BOS') ? 2 : 1 });
+      else rightLabels.push({ y: Y(h.p) + 4, txt: h.label, col: h.col, fs: 11.5, pri: h.label.startsWith('BOS') ? 2 : 1 });
+    });
+    // 右軸容量上限：超過可排列數時先收起低優先且最擠的標籤（進圖下圖例），
+    // 不可硬壓間距到 13px 以下互相壓字（舊版反向夾邊會把間距壓回去）
+    const maxRightRows = Math.floor((H - padB - 11) / 13) + 1;
+    while (rightLabels.length > maxRightRows) {
+      let drop = -1, dropGap = Infinity;
+      rightLabels.forEach((l, i) => {
+        if (l.pri >= 3) return;
+        const gap = Math.min(...rightLabels.filter((q, j) => j !== i).map(q => Math.abs(q.y - l.y)));
+        if (l.pri < (rightLabels[drop]?.pri ?? 99) || (l.pri === rightLabels[drop]?.pri && gap < dropGap)) { drop = i; dropGap = gap; }
+      });
+      if (drop < 0) break;
+      hiddenLabels.push(rightLabels.splice(drop, 1)[0].txt);
+    }
+    rightLabels.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < rightLabels.length; i++)
+      if (rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i].y = rightLabels[i - 1].y + 13;
+    for (let i = rightLabels.length - 1; i >= 0; i--) {
+      rightLabels[i].y = Math.min(rightLabels[i].y, H - padB);
+      if (i && rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i - 1].y = rightLabels[i].y - 13;
+    }
+    rightLabels.forEach(l => { // 右軸標籤依長度縮字，不超出SVG右緣被截斷（B9）；並登記佔位
+      const wEst = [...l.txt].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? .55 : 1), 0);
+      l.fs = Math.max(8, Math.min(l.fs, (padR - 6) / Math.max(wEst, 1)));
+      l.w = labelW(l.txt, l.fs);
+      placedLabels.push({ x: W - padR + 4 + l.w / 2, y: Math.max(11, l.y), w: l.w });
+    });
     let zoneLabelY = -99;
     A.zones.forEach(z => { const y1 = Y(Math.min(z.hi, hi)), y2 = Y(Math.max(z.lo, lo));
       if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity="${z.opacity ?? 0.13}"/>`
@@ -970,13 +1035,14 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
             const txt = z.label.length > 34 ? z.label.slice(0, 34) + '…' : z.label, w = labelW(txt, 13);
             placedLabels.push({ x: 6 + w / 2, y: ly, w });
             return `<text x="6" y="${ly}" font-size="13" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${txt}</text>`; })() : ''); });
-    let vLabelRow = 0, lastVX = -999;
-    A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots) {
-      if (X(i) - lastVX < 70) vLabelRow = (vLabelRow + 1) % 3; else vLabelRow = 0;
-      lastVX = X(i);
-      const vx = Math.min(X(i) + 2, W - padR - 60), vy = padT + 12 + vLabelRow * 13, vw = labelW(v.label, 11);
-      placedLabels.push({ x: vx + vw / 2, y: vy, w: vw });
-      g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${vx}" y="${vy}" font-size="11" fill="${v.col}">${v.label}</text>`; } });
+    // 時間窗標籤走統一避讓（舊版只循環 3 列、x 夾 60px 會溢進右軸壓 BOS 標籤）
+    const visVlines = A.vlines.map(v => ({ ...v, i: v.i - off })).filter(v => v.i >= 0 && v.i < slots);
+    const vPlaced = placeChartLabels(
+      visVlines.map(v => ({ x: X(v.i) + 2 + labelW(v.label, 11) / 2, y: padT + 12, w: labelW(v.label, 11) })),
+      placedLabels, { x0: 4, x1: W - padR - 4, y0: 11, y1: H - padB - 2 });
+    visVlines.forEach((v, j) => { const p = vPlaced[j];
+      g += `<line x1="${X(v.i)}" x2="${X(v.i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/>`
+        + (p.hidden ? (hiddenLabels.push(v.label), '') : `<text x="${p.x - labelW(v.label, 11) / 2}" y="${p.y}" font-size="11" fill="${v.col}">${v.label}</text>`); });
     k.forEach((b, i) => { const col = b.c >= b.o ? '#ff4d4f' : '#35d07f';
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(b.h)}" y2="${Y(b.l)}" stroke="${col}"/><rect x="${X(i) - bw / 2}" y="${Y(Math.max(b.o, b.c))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b.o) - Y(b.c)))}" fill="${col}"><title>${b.d} 開${fmt(b.o, dec)} 高${fmt(b.h, dec)} 低${fmt(b.l, dec)} 收${fmt(b.c, dec)}</title></rect>`; });
     // 指標線超出軸範圍的線段直接斷開不畫，不可夾到軸邊畫成假水平線（B1二次修復）
@@ -986,41 +1052,37 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         else run.push(`${X(i).toFixed(1)},${Y(v).toFixed(1)}`); });
       flush(); return out; };
     A.lines.forEach(l => { g += line(l.arr.slice(off, off + slots), l.col, l.dash || ''); });
-    A.hlines.forEach(h => { if (h.p < lo || h.p > hi) {
-        // 圖外目標只在軸邊標箭頭+文字，不撐開座標（遠目標看得到、圖不崩）
-        rightLabels.push({ y: h.p > hi ? padT + 10 : H - padB - 2,
-          txt: (h.p > hi ? '↑' : '↓') + h.label + '（圖外）', col: h.col, fs: 11.5 }); return; }
-      g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/>`;
-      rightLabels.push({ y: Y(h.p) + 4, txt: h.label, col: h.col, fs: 11.5 }); });
-    rightLabels.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < rightLabels.length; i++)
-      if (rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i].y = rightLabels[i - 1].y + 13;
-    for (let i = rightLabels.length - 1; i >= 0; i--) {
-      rightLabels[i].y = Math.min(rightLabels[i].y, H - padB);
-      if (i && rightLabels[i].y - rightLabels[i - 1].y < 13) rightLabels[i - 1].y = rightLabels[i].y - 13;
-    }
-    rightLabels.forEach(l => { // 右軸標籤依長度縮字，不超出SVG右緣被截斷（B9）
-      const wEst = [...l.txt].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? .55 : 1), 0);
-      const fs = Math.max(8, Math.min(l.fs, (padR - 6) / Math.max(wEst, 1)));
-      g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${fs.toFixed(1)}" fill="${l.col}">${l.txt}</text>`; });
-    A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
-      // 標籤防重疊（2026-12-31檢測加強）：寬度依字級實估（中文≈字級、英數≈0.58字級，
-      // 舊版 length*7 低估中文寬）；x 夾在繪圖區內不壓右軸；y 依序試上下錯開列，
-      // 與色帶/時間窗標籤一起避讓，取第一個不重疊且在圖內的列。
-      const lw = m.label ? labelW(m.label, 11) : 0;
-      const lx = Math.max(4 + lw / 2, Math.min(W - padR - 4 - lw / 2, X(i)));
-      const baseY = Math.max(11, Y(m.p) - 6);
-      let ly = baseY;
-      if (m.label) {
-        const hit = y => placedLabels.some(q => Math.abs(q.x - lx) < (lw + q.w) / 2 + 4 && Math.abs(q.y - y) < 13);
-        for (const dy of [0, -13, -26, -39, 13, 26, 39, -52, 52]) {
-          const y = baseY + dy;
-          if (y >= 11 && y <= H - padB - 2 && !hit(y)) { ly = y; break; }
-          ly = Math.max(11, Math.min(H - padB - 2, y));
-        }
-        placedLabels.push({ x: lx, y: ly, w: lw });
+    A.hlines.forEach(h => { if (h.p >= lo && h.p <= hi) // 圖外水平線只留右軸箭頭標籤（已登記避讓）
+      g += `<line x1="0" x2="${W - padR}" y1="${Y(h.p)}" y2="${Y(h.p)}" stroke="${h.col}" stroke-dasharray="6 3" opacity=".85"/>`; });
+    rightLabels.forEach(l => {
+      g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${l.fs.toFixed(1)}" fill="${l.col}">${l.txt}</text>`; });
+    // 事件標記（PA/掃盤/背離）：同根同價的短標籤先合併（HH・掃高只佔一列），
+    // 再依優先序（背離>掃盤>結構、越新越先）批次走統一避讓；塞不下的收進圖例。
+    const visMarkers = [];
+    const mergeMap = new Map();
+    for (const m of A.markers) { const i = m.i - off;
+      if (i < 0 || i >= showN || m.p < lo || m.p > hi) continue;
+      const mm = { ...m, i };
+      if (mm.label && !mm.label.includes('背離')) {
+        const key2 = i + '|' + mm.p;
+        const prev = mergeMap.get(key2);
+        if (prev) { if (!prev.label.split('・').includes(mm.label)) prev.label += '・' + mm.label;
+          prev.txt += '；' + mm.txt; continue; }
+        mergeMap.set(key2, mm);
       }
-      g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${lx}" y="${ly}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle" stroke="#00000088" stroke-width="0.5">${m.label}</text>` : ''); });
+      visMarkers.push(mm);
+    }
+    const mPri = m => !m.label ? 0 : m.label.includes('背離') ? 3 : /掃[高低]/.test(m.label) ? 2 : 1;
+    const labeled = visMarkers.filter(m => m.label)
+      .sort((a, b) => mPri(b) - mPri(a) || b.i - a.i);
+    const mPlaced = placeChartLabels(
+      labeled.map(m => ({ x: X(m.i), y: Math.max(11, Y(m.p) - 6), w: labelW(m.label, 11) })),
+      placedLabels, { x0: 4, x1: W - padR - 4, y0: 11, y1: H - padB - 2 });
+    labeled.forEach((m, j) => { m._place = mPlaced[j];
+      if (mPlaced[j].hidden) hiddenLabels.push(m.label); });
+    visMarkers.forEach(m => {
+      g += `<circle cx="${X(m.i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[off + m.i].d}</title></circle>`
+        + (m.label && !m._place.hidden ? `<text x="${m._place.x}" y="${m._place.y}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle" stroke="#00000088" stroke-width="0.5">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
     g += `<g class="mk-cross" hidden pointer-events="none"><line class="mk-cv" y1="${padT}" y2="${H - padB}" stroke="#ffffff88" stroke-dasharray="4 3"/><line class="mk-ch" x1="0" x2="${W - padR}" stroke="#ffffff55" stroke-dasharray="4 3"/><circle class="mk-cdot" r="4" fill="none" stroke="#f5c518" stroke-width="2"/><rect class="mk-ctag" x="${W - padR + 1}" width="${padR - 2}" height="20" rx="3" fill="#f5c518"/><text class="mk-cprice" x="${W - padR + 4}" font-size="13" font-weight="800" fill="#1a1300"></text></g>`;
@@ -1033,6 +1095,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
     g = `<div class="mk-cross-info" data-mk-cross-info>${crossState[key].latestHtml}</div>` + g;
     bindCrosshair();
     if (legend) g += `<div class="multik-legend">${legend}</div>`;
+    if (hiddenLabels.length) g += `<div class="multik-legend">圖上標籤太擠，已收起 ${hiddenLabels.length} 個避免壓字：${[...new Set(hiddenLabels)].map(t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('、')}（事件圓點仍在圖上，判讀見下方說明）</div>`;
     for (const s of A.subs) {
       if (s.volBars) { const vb = k.some(b => b.v > 0) ? k : s.volBars, mx = Math.max(...vb.map(b => b.v || 0), 1);
         let vg = `<svg viewBox="0 0 ${W} 70" width="${W}" height="70" preserveAspectRatio="xMidYMid meet" style="display:block;width:100%;height:auto;max-width:100%" role="img" aria-label="成交量">`;
