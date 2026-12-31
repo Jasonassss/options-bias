@@ -1,40 +1,40 @@
 {
- "updated": "2026-12-30",
+ "updated": "2026-12-31",
  "source": "backtests/how_seller_gex.py 自算 docs/data/chain.json（期交所盤後逐履約價OI/結算價，履約價±1500點截斷）",
  "note": "觀察層不進燈號。最大痛點吸引力與GEX牆擋住率回測皆不顯著（max_pain.py／gex_random.py，作者圖自註亦同），不可單靠做多做空。",
  "current": {
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "code": "202701F1",
   "expiry": "1/4 週五週選（F1）・原週五休市順延",
   "expiry_date": "2027-01-04",
-  "fut_close": 39205,
+  "fut_close": 38870,
   "strike_range": [
-   37700,
-   40700
+   37350,
+   40350
   ],
-  "total_oi": 14841,
+  "total_oi": 36512,
   "pain": {
-   "max_pain": 37900,
-   "breakeven_lo": 34700,
-   "breakeven_hi": 39405,
-   "premium_pts": 12564238
+   "max_pain": 38000,
+   "breakeven_lo": 36713,
+   "breakeven_hi": 39132,
+   "premium_pts": 16620028
   },
   "gex": {
-   "wall_up": 40000,
-   "wall_dn": 38000,
+   "wall_up": 39000,
+   "wall_dn": 38500,
    "net_up": 40000,
    "net_dn": 37900,
-   "net_yi": 17.7
+   "net_yi": 30.2
   },
   "walls": {
    "max_call_wall": 40000,
-   "max_call_oi": 883,
+   "max_call_oi": 2201,
    "first_call": 39500,
-   "first_call_oi": 606,
-   "first_put": 38000,
-   "first_put_oi": 336,
+   "first_call_oi": 1224,
+   "first_put": 38500,
+   "first_put_oi": 1129,
    "max_put_wall": 38000,
-   "max_put_oi": 336
+   "max_put_oi": 1201
   }
  },
  "author_check": {
@@ -288,6 +288,41 @@
     "first_put_oi": 336,
     "max_put_wall": 38000,
     "max_put_oi": 336
+   }
+  },
+  {
+   "date": "2026-12-31",
+   "code": "202701F1",
+   "expiry": "1/4 週五週選（F1）・原週五休市順延",
+   "expiry_date": "2027-01-04",
+   "fut_close": 38870,
+   "strike_range": [
+    37350,
+    40350
+   ],
+   "total_oi": 36512,
+   "pain": {
+    "max_pain": 38000,
+    "breakeven_lo": 36713,
+    "breakeven_hi": 39132,
+    "premium_pts": 16620028
+   },
+   "gex": {
+    "wall_up": 39000,
+    "wall_dn": 38500,
+    "net_up": 40000,
+    "net_dn": 37900,
+    "net_yi": 30.2
+   },
+   "walls": {
+    "max_call_wall": 40000,
+    "max_call_oi": 2201,
+    "first_call": 39500,
+    "first_call_oi": 1224,
+    "first_put": 38500,
+    "first_put_oi": 1129,
+    "max_put_wall": 38000,
+    "max_put_oi": 1201
    }
   }
  ]

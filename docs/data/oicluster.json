@@ -1,27 +1,27 @@
 {
- "updated": "2026-12-30",
+ "updated": "2026-12-31",
  "definition": "最近到期合約、昨收上/下方0.8%寬區間Call/Put單日增倉總和最大者，增倉比>=10%（簇增倉/合約總OI）登錄事件",
  "current": {
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "code": "202701F1",
-  "base_price": 39205,
+  "base_price": 38870,
   "call": {
    "zone": [
-    43200,
-    43514
+    39900,
+    40211
    ],
-   "inc": 2053,
-   "ratio": 0.0635,
-   "total_oi": 32345
+   "inc": 3678,
+   "ratio": 0.0582,
+   "total_oi": 63172
   },
   "put": {
    "zone": [
-    34786,
-    35100
+    38189,
+    38500
    ],
-   "inc": 534,
-   "ratio": 0.0165,
-   "total_oi": 32345
+   "inc": 2218,
+   "ratio": 0.0351,
+   "total_oi": 63172
   }
  },
  "events": [
@@ -39,10 +39,10 @@
    "ret1": 2.45,
    "break3": 1,
    "ret3": 4.47,
-   "break5": null,
-   "ret5": null,
+   "break5": 1,
+   "ret5": 3.96,
    "close": 37391,
-   "status": "結算中"
+   "status": "已結算5日"
   },
   {
    "date": "2026-12-23",
@@ -58,10 +58,10 @@
    "ret1": 2.45,
    "break3": 0,
    "ret3": 4.47,
-   "break5": null,
-   "ret5": null,
+   "break5": 0,
+   "ret5": 3.96,
    "close": 37391,
-   "status": "結算中"
+   "status": "已結算5日"
   }
  ],
  "forward_stats": {
@@ -78,9 +78,9 @@
     "avg": 4.47
    },
    "d5": {
-    "n": 0,
-    "break": null,
-    "avg": null
+    "n": 1,
+    "break": 100,
+    "avg": 3.96
    }
   },
   "put": {
@@ -96,9 +96,9 @@
     "avg": 4.47
    },
    "d5": {
-    "n": 0,
-    "break": null,
-    "avg": null
+    "n": 1,
+    "break": 0,
+    "avg": 3.96
    }
   }
  },
