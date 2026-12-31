@@ -253,10 +253,7 @@ def merge_live_chain(chain, store, template="{root}{strike}{month_code}{year_dig
             if q.get("trade_time"):
                 o["tt"] = q["trade_time"]    # 最後成交時間（期交所才有）
             o["px"] = o["last"] = q["price"]
-            if q.get("bid") is not None:
-                o["bid"] = q["bid"]
-            if q.get("ask") is not None:
-                o["ask"] = q["ask"]
+            o["bid"], o["ask"] = q.get("bid"), q.get("ask")   # 現在沒人掛就留空，不留昨天盤後的掛單
             if q.get("vol") is not None:
                 o["vol"] = q["vol"]
             if q.get("ref"):

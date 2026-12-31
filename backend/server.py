@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-23-wall-push-tg2"
+BACKEND_BUILD = "2026-12-31-iv-parity"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -121,6 +121,7 @@ from fubon_adapter import OPT_RE as FUBON_OPT_RE, FubonAdapter, FubonOptionsStor
 LIVE_MODES = ("capital", "fubon")  # 有真即時報價的模式（富邦主、群益備援）
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
+import iv_parity  # noqa: E402
 import push_log  # noqa: E402
 import wall_push  # noqa: E402
 
@@ -720,49 +721,26 @@ class Backend:
         官方 VIX 是 30 天方差互換公式、期交所盤中每 15 秒揭示但無公開
         盤中來源；價平 IV 與官方值同方向但水準可差數點，只當盤中近似
         明標，不取代官方收盤。chain 非即時（盤後結算價）時回 None。"""
-        import math
         ch = self.chain()
         if not ch.get("live"):
             return None
-        F = (ch.get("underlying") or {}).get("price")
-        exp = ch.get("expiry_date") or ""
-        if not F or not exp:
-            return None
+        rows, exp = ch.get("rows") or [], ch.get("expiry_date") or ""
+        fut, now = (ch.get("underlying") or {}).get("price"), dt.datetime.now(TW)
         try:
-            y, m, d = (int(x) for x in exp.split("-"))
-            end = dt.datetime(y, m, d, 13, 30, tzinfo=TW)
+            T = iv_parity.years(exp, now)
         except ValueError:
             return None
-        T = max(0.5 / 365, (end - dt.datetime.now(TW)).total_seconds() / 86400 / 365)
-        def ncdf(x):
-            return 0.5 * (1 + math.erf(x / math.sqrt(2)))
-        def b76(K, v, cp):
-            sq = v * math.sqrt(T)
-            d1 = (math.log(F / K) + v * v * T / 2) / sq
-            d2 = d1 - sq
-            return F * ncdf(d1) - K * ncdf(d2) if cp == "C" else K * ncdf(-d2) - F * ncdf(-d1)
-        def iv(K, px, cp):
-            if not px or px <= max(0, F - K if cp == "C" else K - F) + 0.05:
-                return None
-            lo, hi = 0.01, 3.0
-            for _ in range(60):
-                mid = (lo + hi) / 2
-                if b76(K, mid, cp) > px:
-                    hi = mid
-                else:
-                    lo = mid
-            return (lo + hi) / 2
-        rows = sorted(ch.get("rows", []), key=lambda r: abs(r["k"] - F))[:5]
-        vals = []
-        for r in rows:
-            for side, cp in (("c", "C"), ("p", "P")):
-                o = r.get(side) or {}
-                px = o.get("px")
-                if px is None and o.get("bid") is not None and o.get("ask") is not None:
-                    px = (o["bid"] + o["ask"]) / 2
-                v = iv(r["k"], px, cp)
-                if v and 0.03 < v < 2:
-                    vals.append(v * 100)
+        legs = {(r["k"], s): r[s] for r in rows for s in ("c", "p") if (r.get(s) or {}).get("live")}
+        Q = iv_parity.live_quotes(legs, now)
+        F = iv_parity.forward(Q)          # 同到期日買賣權反推的標的價
+        if F:
+            px = {k: q[0] for k, q in Q.items() if iv_parity.usable(q)}
+        else:                             # 掛單不足才退回台指期，用 5 分鐘內的成交價
+            F, px = fut, {k: o["px"] for k, o in legs.items() if o.get("px") and (quote_age_sec(o.get("t"), now) or 0) <= iv_parity.FRESH}
+        if not F:
+            return None
+        near = sorted({r["k"] for r in rows}, key=lambda k: abs(k - F))[:5]
+        vals = [v * 100 for k in near for s in ("c", "p") for v in [iv_parity.iv(px.get((k, s)), F, k, T, s)] if v and 0.03 < v < 2]
         if len(vals) < 3:
             return None
         vals.sort()
@@ -1002,8 +980,8 @@ class Backend:
                     for r in base.get("rows", []):
                         for side in ("c", "p"):
                             q = self.store.get(option_code(root, r["k"], exp, side, self.template)) or {}
-                            if q.get("price"):
-                                live[(r["k"], side)] = q["price"]
+                            if q.get("bid") and q.get("ask"):   # 用掛單中價，不用可能好幾小時前的成交價
+                                live[(r["k"], side)] = {"bid": q["bid"], "ask": q["ask"], "t": q.get("updated")}
                     f = self.opflow.snapshot()
                     w = f.get("walls") or {}
                     flow = tuple((w.get(k) or [{}])[0].get("strike") for k in ("SC", "SP")) \
