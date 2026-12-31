@@ -607,7 +607,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
         const v = lastOf(hist);
         if (v != null) { const seg = hist.slice(-60).map(x => x == null ? null : { v: x });
           subs.push({ seg, series: [['v', '#ff2e88']], lo: -Math.max(...seg.filter(Boolean).map(x => Math.abs(x.v)), 1), hi: Math.max(...seg.filter(Boolean).map(x => Math.abs(x.v)), 1), label: 'HTF', hist: seg.map(x => x?.v ?? 0), raw: true });
-          notes.push(`HTF週動能柱 ${v >= 0 ? '+' : ''}${v.toFixed(2)}（週RSI14減5週均，代理版）：${v >= 0 ? '大週期偏多' : '大週期偏空'}，只當方向濾網、不是進場訊號。`); } } }
+          notes.push(`HTF週動能柱 ${v >= 0 ? '+' : ''}${v.toFixed(2)}（本指數週收盤RSI14減5週均，代理版；與②HTF卡的台指期Wilder暫算口徑不同、數字不可直接比）：${v >= 0 ? '大週期偏多' : '大週期偏空'}，只當方向濾網、不是進場訊號。`); } } }
     // 溫度計已移除（2026-12-24 使用者：不留在網頁，只在獨立空間追蹤）；舊設定 c.on.shu 不再顯示
     if (false && c.on.shu) { if (!on('shu')) notes.push(`市場溫度計(代理)：${lackTxt(avail(key, 'shu'))}。`);
       else { const bb = lastOf(bollinger(closes)), pctB = bb && bb.up > bb.lo ? (last - bb.lo) / (bb.up - bb.lo) : .5;
@@ -958,17 +958,25 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       g += `<line x1="0" x2="${W - padR}" y1="${Y(v)}" y2="${Y(v)}" stroke="#ffffff22"/>`;
       rightLabels.push({ y: Y(v) + 4, txt: fmt(v, dec), col: '#cbb', fs: 13 });
     }
+    // 已佔位標籤（色帶/時間窗/事件標記共用避讓，2026-12-31檢測右上標籤互相壓字）
+    const placedLabels = [];
+    const labelW = (txt, fs) => [...String(txt)].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? fs * 0.58 : fs), 0);
     let zoneLabelY = -99;
     A.zones.forEach(z => { const y1 = Y(Math.min(z.hi, hi)), y2 = Y(Math.max(z.lo, lo));
       if (y2 > y1) g += `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="${z.col}" opacity="${z.opacity ?? 0.13}"/>`
         + (z.strong ? `<rect x="0" y="${y1}" width="${W - padR}" height="${Math.max(2, y2 - y1)}" fill="none" stroke="${z.col}" stroke-width="2.5"/>` : '')
         + (y2 - y1 >= 16 ? (() => { const ly = Math.max(Math.min(y2 - 4, y1 + 17), zoneLabelY + 16); zoneLabelY = ly;
-            return ly <= y2 + 12 ? `<text x="6" y="${ly}" font-size="13" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${z.label.length > 34 ? z.label.slice(0, 34) + '…' : z.label}</text>` : ''; })() : ''); });
+            if (ly > y2 + 12) return '';
+            const txt = z.label.length > 34 ? z.label.slice(0, 34) + '…' : z.label, w = labelW(txt, 13);
+            placedLabels.push({ x: 6 + w / 2, y: ly, w });
+            return `<text x="6" y="${ly}" font-size="13" font-weight="800" fill="${z.col}" stroke="#00000088" stroke-width="0.6">${txt}</text>`; })() : ''); });
     let vLabelRow = 0, lastVX = -999;
     A.vlines.forEach(v => { const i = v.i - off; if (i >= 0 && i < slots) {
       if (X(i) - lastVX < 70) vLabelRow = (vLabelRow + 1) % 3; else vLabelRow = 0;
       lastVX = X(i);
-      g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${Math.min(X(i) + 2, W - padR - 60)}" y="${padT + 12 + vLabelRow * 13}" font-size="11" fill="${v.col}">${v.label}</text>`; } });
+      const vx = Math.min(X(i) + 2, W - padR - 60), vy = padT + 12 + vLabelRow * 13, vw = labelW(v.label, 11);
+      placedLabels.push({ x: vx + vw / 2, y: vy, w: vw });
+      g += `<line x1="${X(i)}" x2="${X(i)}" y1="${padT}" y2="${H - padB}" stroke="${v.col}" stroke-dasharray="4 3" opacity=".7"/><text x="${vx}" y="${vy}" font-size="11" fill="${v.col}">${v.label}</text>`; } });
     k.forEach((b, i) => { const col = b.c >= b.o ? '#ff4d4f' : '#35d07f';
       g += `<line x1="${X(i)}" x2="${X(i)}" y1="${Y(b.h)}" y2="${Y(b.l)}" stroke="${col}"/><rect x="${X(i) - bw / 2}" y="${Y(Math.max(b.o, b.c))}" width="${bw}" height="${Math.max(1, Math.abs(Y(b.o) - Y(b.c)))}" fill="${col}"><title>${b.d} 開${fmt(b.o, dec)} 高${fmt(b.h, dec)} 低${fmt(b.l, dec)} 收${fmt(b.c, dec)}</title></rect>`; });
     // 指標線超出軸範圍的線段直接斷開不畫，不可夾到軸邊畫成假水平線（B1二次修復）
@@ -995,13 +1003,23 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       const wEst = [...l.txt].reduce((a, ch) => a + (ch.charCodeAt(0) < 128 ? .55 : 1), 0);
       const fs = Math.max(8, Math.min(l.fs, (padR - 6) / Math.max(wEst, 1)));
       g += `<text x="${W - padR + 4}" y="${Math.max(11, l.y)}" font-size="${fs.toFixed(1)}" fill="${l.col}">${l.txt}</text>`; });
-    const placedLabels = [];
     A.markers.forEach(m => { const i = m.i - off; if (i < 0 || i >= showN || m.p < lo || m.p > hi) return;
-      let ly = Math.max(11, Y(m.p) - 6); const lx = Math.max(26, Math.min(W - padR - 26, X(i)));
-      // 標籤防重疊（背離/PA同區多標籤，2026-12-28檢測）：近距離標籤往上錯開一列
-      const lw = Math.max(72, (m.label || '').length * 7); for (let t = 0; t < 4 && placedLabels.some(q => Math.abs(q.x - lx) < Math.max(lw, q.w || 72) && Math.abs(q.y - ly) < 13); t++)
-        ly = ly > 24 ? ly - 13 : ly + 26;
-      if (m.label) placedLabels.push({ x: lx, y: ly, w: lw });
+      // 標籤防重疊（2026-12-31檢測加強）：寬度依字級實估（中文≈字級、英數≈0.58字級，
+      // 舊版 length*7 低估中文寬）；x 夾在繪圖區內不壓右軸；y 依序試上下錯開列，
+      // 與色帶/時間窗標籤一起避讓，取第一個不重疊且在圖內的列。
+      const lw = m.label ? labelW(m.label, 11) : 0;
+      const lx = Math.max(4 + lw / 2, Math.min(W - padR - 4 - lw / 2, X(i)));
+      const baseY = Math.max(11, Y(m.p) - 6);
+      let ly = baseY;
+      if (m.label) {
+        const hit = y => placedLabels.some(q => Math.abs(q.x - lx) < (lw + q.w) / 2 + 4 && Math.abs(q.y - y) < 13);
+        for (const dy of [0, -13, -26, -39, 13, 26, 39, -52, 52]) {
+          const y = baseY + dy;
+          if (y >= 11 && y <= H - padB - 2 && !hit(y)) { ly = y; break; }
+          ly = Math.max(11, Math.min(H - padB - 2, y));
+        }
+        placedLabels.push({ x: lx, y: ly, w: lw });
+      }
       g += `<circle cx="${X(i)}" cy="${Y(m.p)}" r="3.5" fill="${m.col}"><title>${m.txt} ${all[m.i].d}</title></circle>` + (m.label ? `<text x="${lx}" y="${ly}" font-size="11" font-weight="700" fill="${m.col}" text-anchor="middle" stroke="#00000088" stroke-width="0.5">${m.label}</text>` : ''); });
     // 圖例（已開且畫得出的線）
     const legend = A.lines.filter(l => l.arr.slice(off, off + showN).some(v => v != null)).map(l => `<span style="color:${l.col}">━ ${l.label}</span>`).join(' ');
@@ -1096,7 +1114,7 @@ body .multik-card h2,body .multik-last{white-space:normal;overflow:visible;text-
       + ids.map(id => { const [, label, , col] = indOf(id); return btn(id, label, c.on[id], col, avail(key, id)); }).join('')
       + `<button type="button" data-mk-clear="${key}:${ids.join(',')}">清除本組</button></div></div>`).join('');
     return `<div class="multik-settings" role="group" aria-label="指標設定（每張主圖同一套）">
-<p class="multik-sub"><b>作用範圍：</b>這裡的開關只影響「${data?.items[key]?.label || key} 詳情」這張主圖與下方判讀；②K線頁上方設定區是台指期判讀卡的開關，兩邊互不影響、不要混著調。</p>
+<p class="multik-sub"><b>作用範圍：</b>這裡的開關只影響「${data?.items[key]?.label || key} 詳情」這張主圖與下方判讀；②K線頁上方設定區是台指期判讀卡的開關，兩邊互不影響、不要混著調（例外：②頁「組合測試1」會同時改兩邊開關，維加斯/斐波/PA等非組合項暫時關閉，再按一次回復）。</p>
 <div class="multik-group"><span class="multik-gname">週期（分K由群益1分K合成、日/週/月由日K合成）</span><div class="multik-ta">${tfBtns}</div></div>
 ${HAS_NIGHT.includes(key) ? `<div class="multik-group"><span class="multik-gname">盤別（夜盤K獨立合成：15:00–隔日05:00算一根日K）</span><div class="multik-ta">${[['day','日盤'],['night','夜盤'],['all','全盤']].map(([v,t]) => `<button type="button" data-mk-session="${key}:${v}" class="${(c.session||'all')===v?'on':''}">${t}</button>`).join('')}</div><p class="multik-sub">目前看${c.session==='night'?'夜盤：只顯示夜盤時段的K棒，夜盤日K由夜盤分K即時合成':c.session==='day'?'日盤：分K涵蓋期間只用08:45–13:45合成、更早為公開日K（台指期公開日K本身即日盤）':(key==='tx'&&nightDaily(key).length?`全盤：日盤+夜盤合併（夜盤涵蓋 ${nightDaily(key)[0].d}～${nightDaily(key).at(-1).d}，之前只有日盤）`:'全盤：目前只有日盤（夜盤分K未載入）')}。切換後所有週期（分K/日/週/月）都跟著盤別走。</p></div>` : ''}
 <div class="multik-group"><span class="multik-gname">顯示根數（目前週期共 ${barsForTf(key, c.tf).length} 根、日K共 ${daily.length} 根、1分K共 ${minuteOf(key).length} 根）</span><div class="multik-ta">${nBtns}</div></div>
