@@ -347,6 +347,14 @@ class Backend:
             split["fubon_options"] = False
             self.store.set_status(option_provider=None)
 
+        def back_to_fubon():
+            # 富邦斷網後重試登入成功（2026-12-31）：群益下一輪重讀代碼就退訂選擇權；
+            # 已經掛著的群益選擇權逐筆由 store.skip 擋掉，避免和富邦重複算進主動買賣淨量
+            split["fubon_options"] = True
+
+        # 群益（store.put 不帶 owner）在富邦負責選擇權時不收選擇權主報價；期交所補價（primary=False）照收
+        self.store.skip = lambda c: split["fubon_options"] and bool(FUBON_OPT_RE.match(str(c)))
+
         def on_extra(codes):
             # 富邦補訂的同一期遠端履約價：讓主動買賣淨量（OP 籌碼流）也認得
             for c in codes:
@@ -356,7 +364,7 @@ class Backend:
 
         capital_cls(self.store, self.cfg, capital_codes).start()
         fubon_cls(FubonOptionsStore(self.store), self.cfg, fubon_codes,
-                  fallback=to_capital, options_only=True, on_extra=on_extra).start()
+                  fallback=to_capital, options_only=True, on_extra=on_extra, recover=back_to_fubon).start()
 
     @staticmethod
     def _public_status(status):

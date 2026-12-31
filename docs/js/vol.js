@@ -46,7 +46,7 @@ const Vol = (() => {
     const lv0 = typeof Global !== 'undefined' ? Global.twLive?.() : null;
     const lv = lv0 && !lv0.approx ? lv0 : null; // 自算近似是週選價平IV（到期近偏高），不是官方VIX，不可當VIX顯示
     const curV = lv?.value ?? st?.last.v, curZ = curV != null ? zoneOf(curV) : st?.z;
-    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・${twClosedNote() ? '下一交易日約' : '今天約'} ±${n(st.mDay)} 點・30天約 ±${n(st.m30)} 點</small></a>` : '';
+    const v = st ? `<a class="vmini ${curZ[3]}" href="#vix"><span>台指 VIX（恐慌指數）</span><b>${n(curV, 1)}</b><small>${lv ? `${lv.approx ? '自算近似' : '群益即時'} ${esc(lv.at)}` : `官方收盤 ${esc(st.last.d.slice(5))}`}・${curZ[2]}區・${trendTxt(st)}・${twClosedNote() ? '下一交易日約' : '今天約'} ±${n(st.mDay)} 點・30天約 ±${n(curV != null && st.u ? st.u * curV / 100 * Math.sqrt(30 / 365) : st.m30)} 點</small></a>` : '';
     const e = `<a class="vmini ${end ? 'z3' : ''}" href="#endday"><span>${end ? '今天是末日（結算日）' : '下一次結算'}</span><b>${end ? n(dte * 24, 1) + ' 小時' : n(dte, 1) + ' 天'}</b><small>${esc(S.chain.expiry || '')}・${end ? '價外權利金會快速歸零' : '看末日玩法與風險'}</small></a>`;
     return `<div class="vminis">${v}${e}</div>${biasCard()}`;
   }

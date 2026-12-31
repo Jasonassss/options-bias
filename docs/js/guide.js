@@ -75,9 +75,10 @@
     [/指數清單|詳情|K 線圖|加權指數|台指期近月/, '同一套指標套在各指數上比較強弱與位置。', '日線為主、分 K 看當天，詳情可切週月。', '各指數同向代表趨勢一致；背離的指數先轉弱要警戒。資料根數不足的指標不硬算、判讀要打折。'],
     [/設定|開關|顏色/, '調整顯示與指標開關，不影響任何判斷邏輯。', '即時生效、存本機。', '開關只改看得到什麼、不改行情判斷；關掉的指標不會提醒，重要警示不要關。'],
   ];
-  const SKIP = /未平倉牆提醒|我的帳戶|真實持倉|計畫與|模擬持倉|已平倉|沖銷|股票庫存|貸款|新增計畫|下一張|提醒門檻|通知|接下來的結算|什麼是末日|末日要注意|以前有沒有|公式（寫死|回測方法|回測的共同|全部策略|明細|歷史累積|持有中|權益數/;
-  const BULL = ['偏多', '站上', '突破', '轉強', '續攻', '支撐', '買盤', '回補', '翻正', '金叉', '守住', '升級'];
-  const BEAR = ['偏空', '跌破', '跌回', '轉弱', '壓回', '賣壓', '避險未撤', '翻負', '死叉', '失效', '警戒', '過熱'];
+  // 未平倉部位＝⑤帳戶自己的持倉、OI 籌碼圖卡自帶完整判讀，都不可再配導引（2026-12-31檢測：前者被配到三大法人文、後者判讀句重複兩次）
+  const SKIP = /未平倉部位|OI 籌碼圖卡|未平倉牆提醒|我的帳戶|真實持倉|計畫與|模擬持倉|已平倉|沖銷|股票庫存|貸款|新增計畫|下一張|提醒門檻|通知|接下來的結算|什麼是末日|末日要注意|以前有沒有|公式（寫死|回測方法|回測的共同|全部策略|明細|歷史累積|持有中|權益數/;
+  const BULL = ['偏多', '多方', '站上', '突破', '轉強', '續攻', '支撐', '買盤', '回補', '翻正', '金叉', '守住', '升級'];
+  const BEAR = ['偏空', '空方', '反壓', '未成立', '跌破', '跌回', '轉弱', '壓回', '賣壓', '避險未撤', '翻負', '死叉', '失效', '警戒', '過熱'];
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   const style = document.createElement('style');
@@ -96,7 +97,8 @@
       if (n.classList && (n.classList.contains('ind-guide') || n.classList.contains('collapse-btn'))) return;
       // 巢狀子卡（.sec/.hero/.lvbox）文字不算父卡的，否則父卡會偷子卡判讀句張冠李戴（2026-12-25檢測）
       if (n !== el && n.classList && (n.classList.contains('sec') || n.classList.contains('hero') || n.classList.contains('lvbox'))) return;
-      if (/^(SCRIPT|STYLE|SVG|BUTTON|SELECT|INPUT|TEXTAREA)$/.test(n.tagName)) return;
+      // SVG 元素 tagName 是小寫（'svg'/'text'），不轉大寫會把圖表座標軸文字漏進判讀句（2026-12-31檢測 C/P 曲線混入 37,700/40,700）
+      if (/^(SCRIPT|STYLE|SVG|BUTTON|SELECT|INPUT|TEXTAREA)$/.test(String(n.tagName).toUpperCase())) return;
       [...n.childNodes].forEach(walk);
       if (/^(P|DIV|H2|H3|LI|TR)$/.test(n.tagName)) out += '\n';
     };
@@ -140,19 +142,32 @@
       if (m.index < bestAt || (m.index === bestAt && m[0].length > bestLen)) { best = r; bestAt = m.index; bestLen = m[0].length; } }
     return best;
   }
+  // 方向句只依「目前判讀句」組裝，不再用整張卡詞頻計票：說明/回測文字含大量
+  // 「站上/支撐」會把站上1/4條糾結、618反壓下方誤判成偏多（2026-12-31檢測）。
+  // 條件句（站上X才轉強）、否定（未站上）、站上條數比例都要先處理再計票。
+  function dirSentence(now) {
+    if (!now) return '';
+    let t = now, bull = 0, bear = 0;
+    const frac = t.match(/站上\s*(\d+)\s*[／/]\s*(\d+)\s*條/);
+    if (frac) { const a = +frac[1], b = +frac[2];
+      if (a * 2 < b) bear += 2; else if (a * 2 > b) bull += 2;
+      t = t.replace(frac[0], ''); }
+    t = t.replace(/[^，。；]*?(?:才會|才算|才轉|若|如果|等到|站穩才)[^，。；]*/g, '');
+    bear += (t.match(/未站上|站不上|未突破|尚未突破|未站回|站不回/g) || []).length;
+    t = t.replace(/未站上|站不上|未突破|尚未突破|未站回|站不回/g, '');
+    const [b, s] = tally(t); bull += b; bear += s;
+    if (/糾結|拉鋸|盤整|方向未定/.test(now) && Math.abs(bull - bear) < 3)
+      return '目前訊號糾結／拉鋸、方向未定，後續先等價格站穩或跌破關鍵位再順勢，不先押邊。';
+    if (bull >= bear + 2) return '依目前判讀句，偏多證據較多，後續先順偏多看、但不追高，等拉回守住再加。';
+    if (bear >= bull + 2) return '依目前判讀句，偏空／警戒證據較多，後續先保守、不追反彈，等證據翻邊再改。';
+    return '';
+  }
   function guideHTML(title, text) {
     const clean = title.replace(/不進(法人)?燈號/g, ''); // 「不進燈號」不可被燈號規則誤配（2026-12-23張冠李戴根因）
     const rule = pickRule(clean);
     if (!rule) return '';
     const now = pickNow(text, title);
-    // 用整張卡文字計票（舊版只計挑出的那一句，多數卡都變「多空拉扯」貼滿全站）
-    const [b, s] = tally(text.replace(/雜訊偏多|偏多證據|偏空證據|偏多證據較多|偏空／警戒證據較多/g, ''));
-    // 詞頻計票可能與卡片結論相反（說明文字含大量反方詞）：只有挑出的目前判讀句
-    // 方向與計票同向才貼方向句，判讀句無方向或反向一律不貼（2026-12-28殘留修）
-    const [nb, ns] = now ? tally(now) : [0, 0];
-    const dir = /OI 籌碼圖卡/.test(title) ? '' : b > s + 5 && nb > ns ? '目前卡內偏多證據較多，後續先順偏多看、但不追高，等拉回守住再加。'
-      : s > b + 5 && ns > nb ? '目前卡內偏空／警戒證據較多，後續先保守、不追反彈，等證據翻邊再改。'
-      : '';
+    const dir = dirSentence(now);
     return `<b>這個指標做什麼用：</b>${esc(rule[1])}<br>`
       + `<b>看多久：</b>${esc(rule[2])}<br>`
       + (now ? `<b>依目前行情：</b><span class="ig-now">${esc(now)}</span><br>` : '')

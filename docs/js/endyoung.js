@@ -165,7 +165,16 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
     if (S.route !== 'endyoung') return;
     let bars = D?.d ? D.d.map((d, i) => ({ t: d, o: D.o[i], h: D.h[i], l: D.l[i], c: D.c[i], v: D.v[i] })) : [];
     const lastT = bars.length ? bars[bars.length - 1].t : '';
-    for (const b of S.market?.kline || []) if (b.d > lastT) bars.push({ t: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v });
+    for (const b of S.market?.kline || []) if (b.d > lastT) bars.push({ t: b.d, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v, live: !!b.live });
+    // 今日即時暫定棒（core liveBar 用即時價合成、盤前價=昨收 carry-forward）不是
+    // 完整日K：不可標成「今日收」也不能進指標/回測/eylog（2026-12-31 第二批：
+    // 12/31 盤前把 12/30 收 39,205 寫成 12/31 收）。分離出來只當暫定價提示，
+    // 判讀與回測一律用最後一根完整日K，標題明寫實際資料日。
+    const lastBar = bars[bars.length - 1];
+    const nowD = new Date(), todayStr = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}-${String(nowD.getDate()).padStart(2, '0')}`;
+    // 13:45 日盤收盤後今日棒視為完整（後端盤後仍標 live 並以收盤價覆寫，不可誤排除）
+    const liveBar = lastBar?.live && lastBar.t >= todayStr && nowD.getHours() * 60 + nowD.getMinutes() < 13 * 60 + 45 ? lastBar : null;
+    if (liveBar) bars = bars.slice(0, -1);
     if (bars.length < 200) { el.innerHTML = '<p class="empty">台指期日K不足，算不出代理指標。</p>'; return }
     const r = compute(bars), i = bars.length - 1, b = bars[i];
     const wb = weeklyBars(bars), wr = compute(wb), wj = wb.length - 1;
@@ -199,14 +208,15 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
     const upT = hi20 + amp * 0.382, dnT = lo20 - amp * 0.382;
     const bt = backtest(bars, r, wb, wr);
     const btCell = f => f ? `${f.n}次 勝率${f.win.toFixed(1)}% 均<b class="${f.avg >= 0 ? 'r' : 'g'}">${pc(f.avg)}</b>` : '樣本不足/幾乎不觸發';
+    const liveTxt = liveBar ? `（${liveBar.t} 今日日K未收盤、即時暫定價 ${n(liveBar.c)} 未計入；判讀用最後完整日K ${b.t}）` : '';
     const verdict = !wBullNow
       ? `週指標未多方持續（週藍${wr.blue[wj] > wr.red[wj] ? '上紅' : '破紅'}、週量能潮${wr.tide[wj] >= 0 ? '紅' : '白'} ${f2(wr.tide[wj])}）→ 依他的規則不安心抱多；日線${relTxt}優先序先看盤向，力道只管反彈/回檔時機。`
       : `週多方持續 ${wStreak} 週 → 依他的規則才安心抱多；日線${relTxt}力道只管進出時機。`;
     const defRow = (name, on, desc) => `<tr><td><b>${name}</b></td><td>${desc}</td><td>${on ? '<b class="r">觸發</b>' : '未觸發'}</td></tr>`;
     el.innerHTML = `<section class="hero"><h1>⑧ End Young 指標（還原版）</h1>
-<p>來源 Threads <b>@howjc.young.5</b> 公開判讀規則＋置頂五圖定義（2026-04-19）。<b class="r">誠實標註：他的原公式/參數未公開、券商軟體沒有，本頁是依公開判讀規則還原的「代理指標」，不是他的原指標。</b>公式全部寫死公開在下方；優先序 <b>盤向 &gt; 量能潮 &gt; 力道</b>，不逆長週期。資料：台指期日K ${bars[0].t}～${b.t} 共 ${bars.length} 根。2026-12-21 校準升級：四線圖＋主力/散戶雙柱＋量能潮改 flow-MACD 族。</p></section>
+<p>來源 Threads <b>@howjc.young.5</b> 公開判讀規則＋置頂五圖定義（2026-04-19）。<b class="r">誠實標註：他的原公式/參數未公開、券商軟體沒有，本頁是依公開判讀規則還原的「代理指標」，不是他的原指標。</b>公式全部寫死公開在下方；優先序 <b>盤向 &gt; 量能潮 &gt; 力道</b>，不逆長週期。資料：台指期完整日K ${bars[0].t}～${b.t} 共 ${bars.length} 根${liveTxt}。2026-12-21 校準升級：四線圖＋主力/散戶雙柱＋量能潮改 flow-MACD 族。</p></section>
 
-<section class="sec"><h2>白話判讀卡（${b.t} 收 ${n(b.c)}）</h2>
+<section class="sec"><h2>白話判讀卡（資料日 ${b.t} 收 ${n(b.c)}${liveBar ? `・${liveBar.t} 暫定價 ${n(liveBar.c)} 未計入` : ''}）</h2>
 <p><b>${verdict}</b></p>
 <div class="kpis">
 <div class="kpi"><span>① 盤向四線（最優先）</span><b class="${blueRed ? 'r' : 'g'}">${blueRed ? '藍上紅 多方' : '藍破紅 空方'}・藍${panTxt}</b><small>藍盤向 ${n(r.blue[i])}（斜率 ${s(r.slope[i])} 點/日）・白成本 ${n(r.cost[i])}・紅多空點 ${n(r.red[i])}・黃布林 ${n(r.lower[i])}～${n(r.upper[i])}。${relTxt}</small></div>
@@ -234,7 +244,7 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
 
 <section class="sec"><h2>盤向成本四線圖（圖五）</h2>${fourLineChart(bars, r)}
 <p><b>相對位置白話：</b>${relTxt}藍上紅多方、藍破紅空方、藍白交錯盤整；白線在上多方空間小、在下空間大；黃布林上軌＝壓力、下軌＝支撐，大漲大跌後軌道自動變寬，不要把寬軌當精準價位。</p>
-<p class="muted">校準：藍&gt;紅濾網成立（藍&gt;紅後20日均 +2.08% vs 藍&lt;紅 +0.38%，1,934根）；但「白線在上空間小」代理版不成立（白在上反而 +2.70% 優於白在下 +1.87%），空間說法只當參考。</p></section>
+<p class="muted">校準（2026-12-21 四線圖校準版，台指日K 1,934根、狀態樣本重疊未去重）：藍&gt;紅濾網成立（藍&gt;紅後20日均 +2.08% vs 藍&lt;紅 +0.38%）；但「白線在上空間小」代理版不成立（白在上反而 +2.70% 優於白在下 +1.87%），空間說法只當參考。</p></section>
 
 <section class="sec"><h2>主力／散戶雙柱（圖二）＋ D/E/F 觸發</h2>${dualColChart(r)}
 <div style="overflow-x:auto"><table class="mini"><thead><tr><th>組合</th><th>定義（代理）</th><th>目前</th></tr></thead><tbody>
@@ -257,11 +267,11 @@ F 弱至中（+0.92%～+3.45%，不穩定）。真籌碼分流（法人未平倉
 價格資料本身找不到固定週期證據（純價格力道峰間距變異係數 0.75，固定週期應≈0），純相位也幾乎沒有預測力。
 <b class="r">本頁力道是純價格乖離，結構上做不到他的力道高時間排程</b>——只能當乖離位置看，不能拿來預告他說的力道高時間。要補這塊需要累積他的力道高低時間標籤，參數目前未知、列待驗證。</p></section>
 
-<section class="sec"><h2>回測（${bars.length}根，無未來函數；前瞻5/20日 vs 基準）</h2>
+<section class="sec"><h2>回測（資料至 ${b.t}・完整日K ${bars.length}根，無未來函數；前瞻5/20日 vs 基準）</h2>
 <div style="overflow-x:auto"><table class="mini"><thead><tr><th>訊號（代理定義）</th><th>5日後</th><th>20日後</th></tr></thead>
 <tbody>${bt.map(x => `<tr><td>${x.name}</td><td>${btCell(x.f5)}</td><td>${btCell(x.f20)}</td></tr>`).join('')}</tbody></table></div>
 <p class="muted">讀法：狀態型樣本彼此重疊、勝率不可當獨立事件；多頭行情段基準本來就偏上（任意一天20日勝率約六成四、均約+1.65%），訊號要贏基準才算有用。
-重點：D 組合與藍&gt;紅濾網可用；E 代理不成立（觸發不做空）；量能潮波峰後走空、力竭反轉在日線代理也不成立。原指標公式未知，代理回測不能證明/推翻他的原指標。⑦準確度同步列管。</p>
+本表為開頁即時重算（根數隨資料更新，如藍&gt;紅列數字會與下方寫死的 2026-12-21 校準版略有不同，屬口徑期間不同、不是算錯）。重點：D 組合與藍&gt;紅濾網可用；E 代理不成立（觸發不做空）；量能潮波峰後走空、力竭反轉在日線代理也不成立。原指標公式未知，代理回測不能證明/推翻他的原指標。⑦準確度同步列管。</p>
 <p><b>嚴格回測（2026-12-21，事件去重＋扣0.05%成本＋MAE，台指日K 1,935根）：</b>
 去重就是同訊號間隔滿持有期才算新事件，避免連續觸發灌水；MAE＝持有期間最深回撤中位數。
 <b>D 組合去重後仍成立</b>：20日14次勝79%均+4.50%、MAE中位僅-1.22%，前後半樣本都正（+4.10%/+4.72%）；
@@ -269,7 +279,7 @@ F 弱至中（+0.92%～+3.45%，不穩定）。真籌碼分流（法人未平倉
 基準去重20日勝61%均+1.67%、MAE-2.65%。
 <b>量能潮單獨過1去重後弱</b>（20日56次勝61%均+1.31%，沒贏基準），要跟力道＋成本組合才有用；
 潮翻多20日65次勝65%均+1.81%普通；<b class="r">潮翻空做空、波峰確認走空都不行</b>（20日均-1.92%/-2.29%，翻空後反而漲）。
-藍&gt;紅是格局濾網（狀態20日均+2.03% vs 藍&lt;紅+0.35%），但藍紅交叉事件本身沒用（上穿20日均-0.31%、下穿做空-3.46%）。
+藍&gt;紅是格局濾網（嚴格回測版、1,935根：狀態20日均+2.03% vs 藍&lt;紅+0.35%；與上方四線圖校準版 +2.08%/+0.38% 差異來自樣本根數與計算批次，結論相同），但藍紅交叉事件本身沒用（上穿20日均-0.31%、下穿做空-3.46%）。
 F 只有1日反彈（71%勝、+0.58%），20日去重均-0.12%不成立；E 幾乎不觸發（2次）且做空虧。
 白線空間說法弱：白在下20日+2.13% vs 白在上+1.96%，差距小、只當參考。
 持續驗證：每日 eylog 記錄＋08:35/08:42 結算 D/硬門檻觸發後5/20/60日與 MAE，累積新事件再評分級，不因單日改參數。</p></section>

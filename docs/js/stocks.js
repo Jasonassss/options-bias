@@ -375,9 +375,13 @@ ${tripleCard()}
       const s2 = x.item.s, area = x.w * x.h;
       // 字級依方塊寬高縮放（cqw＝熱力圖寬的百分比），小方塊縮字但名稱＋漲跌幅永遠顯示
       const fs = Math.max(0.85, Math.min(2.4, x.w * 0.82 / Math.max(s2.name.length, 4.5), x.h * 0.36)); // 小方塊縮字避免截斷
-      const big = area > 260, mid = area > 70;
+      // 三行（名稱/漲跌/成交）還要方塊夠高，否則第三行被 overflow 裁掉（2026-12-31檢測）；
+      // 字級另用 cqh（容器高百分比）封頂：三行內容約 3.36em＋上下 padding，
+      // fs≤0.21×方塊高% 才塞得下；兩行 fs≤0.27×方塊高%。
+      const big = area > 260 && x.h >= 11, mid = area > 70 && x.h >= 9.5;
+      const fh = (big || mid ? x.h * 0.21 : x.h * 0.27).toFixed(2);
       return `<button class="heatbox${s2.name === selSector ? ' sel' : ''}" data-sec="${esc(s2.name)}" role="listitem"
-        style="left:${Math.min(x.x, 99.5)}%;top:${Math.min(x.y, 99.5)}%;width:${Math.min(x.w, 100 - x.x)}%;height:${Math.min(x.h, 100 - x.y)}%;background:${heat(s2.pct)};font-size:${fs}cqw"
+        style="left:${Math.min(x.x, 99.5)}%;top:${Math.min(x.y, 99.5)}%;width:${Math.min(x.w, 100 - x.x)}%;height:${Math.min(x.h, 100 - x.y)}%;background:${heat(s2.pct)};font-size:${fs}cqw;font-size:min(${fs}cqw,${fh}cqh)"
         title="${esc(s2.name)} ${s(s2.pct, 2)}%・成交 ${yi(s2.val)}・漲 ${s2.up} 跌 ${s2.dn}（點看個股）"
         aria-label="${esc(s2.name)} ${s(s2.pct, 2)}%，成交 ${yi(s2.val)}">
         <b>${esc(s2.name)}</b><span>${s(s2.pct, 2)}%</span>${big ? `<small>成交 ${yi(s2.val)}・漲 ${s2.up}／跌 ${s2.dn}</small>` : mid ? `<small>${yi(s2.val)}</small>` : ''}</button>`;
