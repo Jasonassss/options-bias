@@ -8,11 +8,13 @@
     return `<svg class="sp" viewBox="0 0 64 20"><polyline fill="none" stroke="${dim ? '#777' : up ? '#ff4d4f' : '#35d07f'}" stroke-width="1.4" points="${pts}"/></svg>`;
   };
   function flashCls(k, sd, px) { const key = k + sd, old = S.prev[key]; S.prev[key] = px; if (old == null || px == null || old === px) return ''; return px > old ? ' fu' : ' fd' }
-  let headCompact = null;
+  let headCompact = null, greeksOn = false;   // greeksOn：欄位換成 IV／Greeks（算法在 greeks.js）
+  try { greeksOn = localStorage.getItem('txo.tqGreeks') === '1' } catch (e) {}
+  const GC = [['g_iv', 'IV', 'f'], ['g_theta', 'Theta', 'f'], ['g_vega', 'Vega', 'f'], ['g_gamma', 'Gamma', 'f'], ['g_delta', 'Delta', 'f o'], ['chg', '漲跌', 'ch'], ['px', '成交價', '']];
   const beBase = () => (apiBase() || S.beOk) ? apiBase() : null; // 無後端不打 /api/*（apiBase='' 不是 null，舊判斷永遠成立）
   function head() {
     const ce = S.compact ? 2 : 7;
-    const C = [['trend', '本盤走勢', 'f'], ['oi', '未平倉', 'f o'], ['vol', '總量', 'f'], ['cum', '累積淨', 'f'], ['net', '本盤淨', 'f'], ['chg', '漲跌', 'ch'], ['px', '成交價', '']];
+    const C = greeksOn ? GC : [['trend', '本盤走勢', 'f'], ['oi', '未平倉', 'f o'], ['vol', '總量', 'f'], ['cum', '累積淨', 'f'], ['net', '本盤淨', 'f'], ['chg', '漲跌', 'ch'], ['px', '成交價', '']];
     const th = ([h, t, f]) => `<th data-h="${h}"${f ? ` class="${f}"` : ''}>${t}</th>`;
     $('th').innerHTML = `<tr class="side"><th colspan="${ce}" class="call">CALL　買權</th><th></th><th colspan="${ce}" class="put">PUT　賣權</th></tr>
 <tr>${C.map(th).join('')}<th data-h="k">履約價</th>${C.slice().reverse().map(th).join('')}</tr>`;
@@ -50,6 +52,13 @@
     return `<small class="lt w" title="${why}">${mid != null ? '參考中價 ' + n(mid, 1) : '低於內含 ' + n(intr)}</small>`;
   }
   const trendCell = (o, up, dim) => S.src === 'eod' ? '<span class="muted" title="盤後資料沒有本盤走勢，不畫隨機假線">–</span>' : spark(o.trend, up, dim);
+  // Greeks 五格（買權由左到右；賣權由右到左）。Gamma 換算成指數動 100 點時 Delta 變多少，比較好讀
+  function greekCells(r, sd, d) {
+    const g = Greeks.table(S.chain, S.src)?.rows.get(r.k), x = g?.[sd], v = sd === 'c' ? g?.ivC : g?.ivP;
+    const o = [[v == null ? '–' : n(v * 100, 1) + '%', 'f'], [x ? n(x.theta, 1) : '–', 'f'], [x ? n(x.vega, 1) : '–', 'f'], [x ? n(x.gamma * 100, 3) : '–', 'f'], [x ? n(x.delta, 2) : '–', 'f o']]
+      .map(([t, k]) => `<td class="${k}${d}">${t}</td>`);
+    return (sd === 'c' ? o : o.reverse()).join('');
+  }
   function row(r, c, maxOI) {
     const U = c.underlying.price, atm = c.atm, cd = r.k < U ? ' dim' : '', pd = r.k > U ? ' dim' : '';
     const edge = Math.abs(r.k - atm) === 500, C = r.c, Pp = r.p;
@@ -57,20 +66,26 @@
       return `<td class="px ${sd}${d}${q.cls}${flashCls(r.k, sd, o.px)}"${q.tip ? ` title="${q.tip}"` : ''}><b>${o.px == null ? '–' : n(o.px, 1)}</b><i>${n(o.bid, 1)} / ${n(o.ask, 1)}${o.bid != null && o.ask != null ? ' · 差 ' + n(o.ask - o.bid, 1) : ''}</i>${q.tag}${m}<em class="cc ${cls(o.chg)}">${o.chg == null ? '掛 ' + n(o.bid, 1) + '/' + n(o.ask, 1) : s(o.chg, 1) + (o.pct != null ? ' ' + s(o.pct, 0) + '%' : '')}</em></td>`; };
     const chg = (o, d) => `<td class="ch${d}"><span class="chg ${cls(o.chg)}">${s(o.chg, 1)}${o.pct != null ? `<em>${s(o.pct, 1)}%</em>` : ''}</span></td>`;
     return `<tr class="${r.k === atm ? 'atm' : ''}${edge ? ' edge' : ''}" data-k="${r.k}" tabindex="0">
-<td class="f${cd}">${trendCell(C, true, cd)}</td>
+${greeksOn ? greekCells(r, 'c', cd) : `<td class="f${cd}">${trendCell(C, true, cd)}</td>
 <td class="f o${cd}${C.oi != null && C.oi === maxOI ? ' box' : ''}">${n(C.oi)}</td>
 <td class="f${cd}">${n(C.vol)}</td>
 <td class="f${cd} ${cls(C.cum)}${bg(C.cum)}">${s(C.cum)}</td>
-<td class="f${cd} ${cls(C.net)}${bg(C.net)}">${s(C.net)}</td>
+<td class="f${cd} ${cls(C.net)}${bg(C.net)}">${s(C.net)}</td>`}
 ${chg(C, cd)}${px(C, 'c', cd)}
 <td class="k">${n(r.k)}${edge ? '<small>±500</small>' : ''}${typeof Edge !== 'undefined' && Edge.zeroPut(c, r.k) ? (Edge.best(Pp) >= Edge.th().x ? `<small class="z hot" title="到期前指數跌不到這裡，這檔 Put 到期一定歸零，但買價或成交價還有 ${n(Edge.best(Pp), 1)} 點">P 歸零 ${n(Edge.best(Pp), 1)}</small>` : '<small class="z" title="到期前指數跌不到這裡，這檔 Put 到期一定歸零">P 必歸零</small>') : ''}</td>
 ${px(Pp, 'p', pd)}${chg(Pp, pd)}
-<td class="f${pd} ${cls(Pp.net)}${bg(Pp.net)}">${s(Pp.net)}</td>
+${greeksOn ? greekCells(r, 'p', pd) : `<td class="f${pd} ${cls(Pp.net)}${bg(Pp.net)}">${s(Pp.net)}</td>
 <td class="f${pd} ${cls(Pp.cum)}${bg(Pp.cum)}">${s(Pp.cum)}</td>
 <td class="f${pd}">${n(Pp.vol)}</td>
 <td class="f o${pd}">${n(Pp.oi)}</td>
-<td class="f${pd}">${trendCell(Pp, false, pd)}</td>
+<td class="f${pd}">${trendCell(Pp, false, pd)}</td>`}
 </tr><tr class="note"${S.expanded ? '' : ' hidden'}><td colspan="15">${oneLine(r, U)}</td></tr>`;
+  }
+  function greekExplain(r) {
+    const t = Greeks.table(S.chain, S.src), g = t?.rows.get(r.k), m = S.chain.multiplier || 50; if (!t) return '';
+    if (!g?.iv) return `<h4>Greeks</h4><p class="muted">${t.T ? '這個履約價買賣價差太大、沒人掛價，或價格不合理，算不出可信的隱含波動率，不硬給數字。' : '離結算太近（或已結算），模型不適用。'}</p>`;
+    const li = (nm, x) => `<li>${nm}：指數漲 100 點約 <b>${s(Math.round(x.delta * 100 * m))} 元</b>（Delta ${n(x.delta, 2)}，再漲 100 點 Delta ${s(x.gamma * 100, 3)}）；放一天約 <b>${s(Math.round(x.theta * m))} 元</b>（Theta）；IV 升 1 個百分點約 <b>${s(Math.round(x.vega * m))} 元</b>（Vega）。</li>`;
+    return `<h4>Greeks（買一口的估計，賣方正負相反）</h4><ul><li>隱含波動率 <b>${n(g.iv * 100, 1)}%</b>。</li>${li('買權', g.c)}${li('賣權', g.p)}</ul><p class="muted">用 ${n(t.F)} 當標的（${t.from === 'parity' ? '買賣權報價反推這個到期日的指數，不是台指期' : '報價不足，暫用台指期，IV 可能偏差'}）。一次只看一個變數、其他不變；行情大動或接近結算時會差很多。</p>`;
   }
   function rowExplain(r) { const DL = dayLbl();
     const c = S.chain, U = c.underlying.price, C = r.c, Pp = r.p, cITM = r.k < U, pITM = r.k > U;
@@ -88,7 +103,7 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     h += Pp.px == null ? `<li>${DL}還沒成交，有人出 ${n(Pp.bid, 1)} 想買、有人要 ${n(Pp.ask, 1)} 才賣，價差 ${n(Pp.ask - Pp.bid, 1)} 點${Pp.ask - Pp.bid >= 50 ? '，非常冷門' : ''}。</li>` : `<li>最新價 <b>${n(Pp.px, 1)} 點</b>，約 <b>${money(Pp.px)} 元</b>。</li><li>${DL} ${s(Pp.chg, 1)} 點（${s(Pp.pct, 1)}%）。</li>`;
     h += `<li>${pITM ? '履約價高於目前指數，已經「價內」。' : Pp.px != null ? `現在是「價外」：到期時指數要低於 <b>${n(r.k - Pp.px)}</b>（履約價－權利金）買方才開始賺。` : '現在是「價外」。'}</li>`;
     if (Pp.vol != null) h += `<li>${DL}成交 ${n(Pp.vol)} 口、${oiTxt(Pp)}${Pp.cum != null ? `，累積淨 ${s(Pp.cum)}（${Pp.cum > 0 ? '主動買較多' : Pp.cum < 0 ? '主動賣較多' : '力道相當'}）` : ''}。</li>`;
-    h += `</ul><div class="row"><button class="pri" data-paper="${r.k}">用這個履約價下模擬單</button></div><p class="muted">以上只是把數字翻成白話，不是買賣建議。打開時數字會跟著報價更新。</p>`;
+    h += `</ul>${greekExplain(r)}<div class="row"><button class="pri" data-paper="${r.k}">用這個履約價下模擬單</button></div><p class="muted">以上只是把數字翻成白話，不是買賣建議。打開時數字會跟著報價更新。</p>`;
     return h;
   }
   const H = {
@@ -99,6 +114,11 @@ ${px(Pp, 'p', pd)}${chg(Pp, pd)}
     net: ['本盤淨', '跟「累積淨」同一個概念，但只算目前這一盤（日盤或夜盤）。<ul><li>用來看「現在這段時間」買方還是賣方比較急。</li></ul>'],
     chg: ['漲跌', '跟前一盤的結算價比，漲或跌了幾點，以及漲跌幅。<ul><li>買權普遍大漲、賣權普遍大跌＝大盤上漲；反過來就是下跌。</li><li>選擇權有槓桿，大盤動一點，權利金的百分比會被放大很多。</li></ul>'],
     px: ['成交價', '大字是最新一筆成交價，單位是「點」，台指選擇權 1 點 = 50 元。<ul><li>小字「買價 / 賣價 · 差」：現在有人願意出多少買、願意多少賣。</li><li>「差」越小越好成交；差很大代表冷門，下單容易吃虧。</li><li>「–」＝當日還沒有成交。</li><li>數字閃紅＝剛剛變貴，閃綠＝剛剛變便宜。</li></ul>'],
+    g_iv: ['IV（隱含波動率）', '從權利金反推市場預期的年化波動，越高代表權利金越貴。<ul><li>盤中用買賣中價算，盤後用結算價算。</li><li>「–」＝沒掛價、價差太大、太久沒更新或價格不合理，不硬給數字。</li><li>只看貴不貴，不能判斷漲跌。</li></ul>'],
+    g_theta: ['Theta（時間價值流失）', '其他都不變，過一個日曆天權利金少幾點。買方每天付出、賣方每天收到，1 點 = 50 元。越接近結算流失越快。'],
+    g_vega: ['Vega', 'IV 上升 1 個百分點，權利金大約多幾點。離到期越遠越大。'],
+    g_gamma: ['Gamma', '指數每動 100 點，Delta 會變多少。價平、快到期時最大，代表損益變化會突然加速。'],
+    g_delta: ['Delta', '指數漲 1 點，權利金大約變幾點。<ul><li>買權 0～1，賣權 -1～0；價平約 ±0.5。</li><li>例：Delta 0.30，指數漲 100 點，權利金約多 30 點（1,500 元）。</li></ul>'],
     k: ['履約價', '合約約定的指數價位，是整張 T 字的中線。<ul><li>左邊是買權（Call，賭漲）、右邊是賣權（Put，賭跌）。</li><li>黃框那一列最接近目前指數，叫「價平」，會跟著指數移動。</li><li>標 ±500 的線是距離價平 500 點的位置，方便框出主要交易區。</li></ul>'],
   };
   function toATM() { const tr = $('tb').querySelector('tr.atm'); if (!tr) return; const w = $('tqscroll') || $('tbl'); w.scrollTop += tr.getBoundingClientRect().top - w.getBoundingClientRect().top - w.clientHeight / 2 + tr.offsetHeight / 2 }
@@ -240,7 +260,8 @@ ${verdict}
       const c = S.chain;
       $('t').classList.toggle('cmp', S.compact);
       $('modeBtn').textContent = S.compact ? '完整欄位' : '精簡欄位';
-      if (headCompact !== S.compact) { head(); headCompact = S.compact }
+      const gb = $('greeksBtn'); if (gb) gb.textContent = greeksOn ? '看成交量欄位' : '看 Greeks';
+      const hk = S.compact + '|' + greeksOn; if (headCompact !== hk) { head(); headCompact = hk }
       const rg = +S.cfg.range || 0;
       const rows = rg ? c.rows.filter(r => Math.abs(r.k - c.atm) <= rg * c.step) : c.rows;
       const maxOI = Math.max(0, ...rows.map(r => r.c.oi || 0));
@@ -248,6 +269,7 @@ ${verdict}
       $('tb').innerHTML = rows.map(r => row(r, c, maxOI)).join('');
       if (tblEl && !first) { tblEl.scrollLeft = keepL; tblEl.scrollTop = keepT }
       $('foot').textContent = (S.src === 'eod' ? '資料來源：' + (c.source || '期交所盤後資料') + '。「成交價」欄是資料日（見頂欄日期）的結算價，盤中即時報價要接券商 API；「本盤走勢」盤後無資料顯示「–」，不畫隨機假線。' : c.demo ? '目前是示範資料（後端示範報價），不是真實行情。' : S.src === 'relay' ? '資料來源：中繼資料（真報價延遲約數分鐘；瀏覽器未允許區域網路存取或電腦後端沒開）' + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : S.src === 'live' ? '資料來源：' + (c.source || '後端') + (c.oi_date ? '；未平倉為期交所 ' + c.oi_date + ' 盤後資料' : '') + '。' : '目前是示範資料：數字以截圖為起點，每 ' + (S.cfg.ms / 1000) + ' 秒模擬跳動，不是真實行情。') + ' 台指選擇權每 1 點 = 新台幣 ' + c.multiplier + ' 元。白話解釋只是幫你看懂畫面，不是買賣建議。';
+      if (greeksOn) { const t = Greeks.table(c, S.src); $('foot').textContent = (!t ? '示範資料不計算 Greeks。' : !t.T ? '離結算不到 30 分鐘或已結算，不計算 Greeks。' : `價平 IV ${t.atm ? n(t.atm * 100, 1) + '%' : '–'}；賣權比買權貴（25Δ 偏斜）${t.skew == null ? '–' : s(t.skew * 100, 1) + ' 個百分點'}，只供看權利金貴賤，不是多空訊號。標的用 ${n(t.F)}（${t.from === 'parity' ? '買賣權報價反推' : '報價不足，暫用台指期'}）。Theta、Vega 單位是點，Gamma 是指數動 100 點的 Delta 變化。`) + ' ' + $('foot').textContent }
       chipCard(c); spreadCard();
       if (first && !S.tqEntered) { S.tqEntered = true; const w = $('tqscroll'); if (w) w.scrollTop = 0; } // 進頁先看頂卡（籌碼表判讀），價平用「回到價平」鈕跳，不自動捲走首屏
       if (S.openK != null && $('sh').classList.contains('on') && !(window.__userInteracting && window.__userInteracting())) { const r = c.rows.find(x => x.k === S.openK); if (r && $('sbody')) $('sbody').innerHTML = rowExplain(r) }
@@ -268,5 +290,6 @@ ${verdict}
 <h4>5. 手機怎麼看</h4><p>手機預設「精簡欄位」，只留未平倉、成交價與漲跌；按「完整欄位」可看全部、左右滑動。點任一列都能看到完整白話說明，還能直接下模擬單。</p>`);
   });
   $('modeBtn').onclick = () => { S.compact = !S.compact; save('txo.compact', S.compact ? '1' : '0'); renderAll(false,true) };
+  if ($('greeksBtn')) $('greeksBtn').onclick = () => { greeksOn = !greeksOn; save('txo.tqGreeks', greeksOn ? '1' : '0'); renderAll(false, true) };
   $('atmBtn').onclick = toATM;
 })();
