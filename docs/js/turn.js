@@ -53,7 +53,7 @@ ${a.regime_note ? `<p class="warn">⚠ ${esc(a.regime_note)}</p>` : ''}
       : act.some(a => a.kind === 'bottom') ? '有偏多訊號（證據較弱）' : act.length ? '季節性提醒' : reg ? '空頭格局，還沒有轉折訊號' : '沒有訊號';
     return `<h3 class="cyc">${name}<small>${span}</small>：${head}</h3>
 ${reg ? `<p><span class="bd">${esc(reg.title)}</span> ${esc(reg.detail || '')}：${esc(reg.plain)}</p>` : ''}
-${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="muted">這個週期今天沒有出現回測有效的訊號。</p>'}`;
+${act.length ? `<div class="sigs">${act.map(card).join('')}</div>` : '<p class="muted">這個週期最新資料日沒有出現回測有效的訊號。</p>'}`;
   }
   function ovCard(hideTitle) {
     if (!D) { load(); return '' }

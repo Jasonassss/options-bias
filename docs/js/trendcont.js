@@ -33,7 +33,7 @@ ${rows.map(s => { const g = GR[s.grade] || GR.wait; return `<tr>${rank ? `<td cl
     el.innerHTML = `<h2>中繼訊號預警（上漲中繼／下跌中繼）</h2>
 <p>問題：<b>已經在趨勢中</b>時，這個指標出現後，趨勢是不是比較容易延續（${D.h} 個交易日內再創 20 日新高／新低）？網站上 ${new Set(D.sigs.map(s => s.key)).size} 個指標（含組合）兩個方向全部回測、依「效果」排名。</p>
 <p>${D.updated} 台指期收盤 <b class="num">${Math.round(D.close).toLocaleString()}</b>、20 日線 ${Math.round(D.ma20).toLocaleString()}：${tr}。
-今日亮燈（有效／觀察中）：${on.length ? on.map(s => `${s.name}（${(GR[s.grade] || GR.wait)[0]}）`).join('、') : '無'}${onBad ? `；另有 ${onBad} 項 ✗ 指標同向，不算` : ''}。</p>
+該資料日亮燈（有效／觀察中）：${on.length ? on.map(s => `${s.name}（${(GR[s.grade] || GR.wait)[0]}）`).join('、') : '無'}${onBad ? `；另有 ${onBad} 項 ✗ 指標同向，不算` : ''}。</p>
 <p class="muted">分級：<b style="color:#35d07f">✓ 有效</b>＝同距離對照 p&lt;0.05、≥20 段、≥2 個年度方向一致、且通過多重檢定校正（BH q=0.10），只有這一級會進盤後總整理推播（目前 ${nGood} 項）；
 <b style="color:#6c9cff">觀察中</b>＝p&lt;0.10 但不夠穩，只在網站顯示；其餘 ✗。不改燈號。</p>
 ${top.length ? table(top, true) : '<p>目前沒有有效或觀察中的訊號。</p>'}

@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>法人選擇權多空偏向監控</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>if(!window.Chart)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"><\/script>')</script>
 <style>
  body{margin:0;background:#f3f4f6;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;color:#1f2937}
  .wrap{max-width:1400px;margin:0 auto;padding:16px}
@@ -207,8 +208,10 @@ const zeroLine = {id:'zero', beforeDatasetsDraw(ch){
   if(y<a.top||y>a.bottom) return;
   ctx.save(); ctx.strokeStyle='#374151'; ctx.lineWidth=1.2; ctx.beginPath(); ctx.moveTo(a.left,y); ctx.lineTo(a.right,y); ctx.stroke(); ctx.restore();
 }};
-if (document.documentElement.classList.contains('embed')) { Chart.defaults.color = '#c9c0bd'; Chart.defaults.borderColor = '#3a2f31' }
-const chart = new Chart($('c'), {
+const HAS_CHART = typeof Chart !== 'undefined';
+if (!HAS_CHART) { const cb=document.querySelector('.chartbox'); if(cb) cb.innerHTML='<p style="padding:16px;line-height:1.7">圖表元件載入失敗（CDN 連不上），曲線暫時畫不出來；下方數字與行情判斷照常顯示，不受影響。</p>'; }
+if (HAS_CHART && document.documentElement.classList.contains('embed')) { Chart.defaults.color = '#c9c0bd'; Chart.defaults.borderColor = '#3a2f31' }
+const chart = HAS_CHART ? new Chart($('c'), {
   type:'line',
   data:{labels:[], datasets:[ds('自營商','#2e8b6e'), ds('外資','#b83a32'), ds('投信','#d4a017',true)]},
   options:{responsive:true, maintainAspectRatio:false, animation:false, interaction:{mode:'index',intersect:false},
@@ -218,7 +221,7 @@ const chart = new Chart($('c'), {
     scales:{x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:12,font:{size:11}},grid:{color:'#eef0f3'}},
             y:{ticks:{callback:v=>fmt(v),font:{size:11}},grid:{color:'#eef0f3'}}}},
   plugins:[zeroLine, boxPlugin]
-});
+}) : null;
 
 function wan(v){ const a=Math.abs(v)*1000; return (v<0?'負 ':'')+(a>=1e8?(a/1e8).toFixed(1)+' 億':Math.round(a/1e4).toLocaleString()+' 萬')+'元'; }
 function pct(arr,v){ const s=[...arr].sort((a,b)=>a-b); let k=0; while(k<s.length&&s[k]<=v)k++; return Math.round(k/s.length*100); }
@@ -299,11 +302,13 @@ function render(){
   if (idx1 < idx0) idx1 = idx0;
   const sl = a => a.slice(idx0, idx1+1);
   const dl = sl(S['自營商']), fl = sl(S['外資']), tl = sl(S['投信'] || []);
-  chart.data.labels = sl(ALL);
-  chart.data.datasets[0].data = dl; chart.data.datasets[0].hidden = !st.dealer;
-  chart.data.datasets[1].data = fl; chart.data.datasets[1].hidden = !st.foreign;
-  chart.data.datasets[2].data = tl; chart.data.datasets[2].hidden = !st.trust;
-  chart.update();
+  if (chart) {
+    chart.data.labels = sl(ALL);
+    chart.data.datasets[0].data = dl; chart.data.datasets[0].hidden = !st.dealer;
+    chart.data.datasets[1].data = fl; chart.data.datasets[1].hidden = !st.foreign;
+    chart.data.datasets[2].data = tl; chart.data.datasets[2].hidden = !st.trust;
+    chart.update();
+  }
   $('sub').textContent = `${ALL[idx0]} 到 ${ALL[idx1]}，共 ${idx1-idx0+1} 個交易日`;
   const dv=dl[dl.length-1], fv=fl[fl.length-1], davg=dl.reduce((a,b)=>a+b,0)/dl.length;
   setV('t1', dv); setV('t2', fv); setV('t3', davg);
