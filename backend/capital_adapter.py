@@ -27,6 +27,8 @@ import struct
 import threading
 import time
 
+import market_calendar
+
 TW = dt.timezone(dt.timedelta(hours=8))
 import re as _re
 # 選擇權代碼（週選 TX4xxxxxL6、月選 TXOxxxxxL6）取履約價；只用來挑價平附近代碼
@@ -51,6 +53,52 @@ def in_domestic_session(now=None):
         return True
     # 夜盤跨日：週二至週六凌晨
     return now.weekday() in (1, 2, 3, 4, 5) and mins <= 5 * 60 + 10
+
+
+def domestic_quotes_expected(now=None):
+    """現在該有國內報價嗎：交易時段內，而且不是休市日。停滯重連只在這時做。"""
+    now = now or dt.datetime.now(TW)
+    return in_domestic_session(now) and not market_calendar.is_closed(now)
+
+
+class StaleGuard:
+    """國內報價停滯時要做什麼：先重訂閱，再停 45 秒才重連。
+    群益元件每次重連會留下約 0.1GB 不釋放（2027-01-02 真機），所以連續重連都沒用時
+    間隔拉長：2、5、10、20 分鐘，之後每 30 分鐘一次。報價連續正常 2 分鐘才歸零
+    （重連成功當下一定會有一筆快照事件，不能算恢復）。"""
+    STALE_SEC = 45
+    HEALTHY_SEC = 120
+    WAITS = (120, 300, 600, 1200, 1800)
+
+    def __init__(self):
+        self.stage, self.last_action, self.reconnects = 0, 0.0, 0
+        self.next_reconnect, self.healthy_since = 0.0, None
+
+    def step(self, t, age, expected):
+        """t 現在秒數、age 最後一筆國內事件距今秒數。回傳 None／"resubscribe"／"reconnect"。"""
+        if not expected:
+            self.stage, self.reconnects, self.next_reconnect, self.healthy_since = 0, 0, 0.0, None
+            return None
+        if age is None or age < self.STALE_SEC:
+            self.stage = 0
+            if age is not None:
+                if self.healthy_since is None:
+                    self.healthy_since = t
+                elif t - self.healthy_since >= self.HEALTHY_SEC:
+                    self.reconnects, self.next_reconnect = 0, 0.0
+            return None
+        self.healthy_since = None
+        if t - self.last_action < self.STALE_SEC:
+            return None
+        if self.stage == 0:
+            self.stage, self.last_action = 1, t
+            return "resubscribe"
+        if t < self.next_reconnect:
+            return None
+        self.stage, self.last_action = 0, t
+        self.next_reconnect = t + self.WAITS[min(self.reconnects, len(self.WAITS) - 1)]
+        self.reconnects += 1
+        return "reconnect"
 
 
 def overseas_kline_refresh_due(now=None):
@@ -1285,7 +1333,7 @@ class CapitalAdapter:
                 store.set_status(state="reconnecting",
                                  detail=f"行情斷線，第 {n} 次重連沒成功，{wait} 秒後再試")
 
-            stale_state = {"stage": 0, "last_action": 0.0}
+            stale_guard = StaleGuard()
 
             index_poll_state = {"last": 0.0}
 
@@ -1397,21 +1445,17 @@ class CapitalAdapter:
                 海外輪詢正常、無斷線事件，畫面停在舊價 37 分鐘）。
                 時段內 45 秒無國內事件：先重訂閱＋輪詢關鍵代碼（只在價/量
                 有變時寫入，不用舊快照假裝更新）；再 45 秒仍無事件就走
-                既有重連（LeaveMonitor→EnterMonitorLONG→重訂閱）。"""
-                if not in_domestic_session() or lost.is_set() or not ready.is_set():
+                既有重連（LeaveMonitor→EnterMonitorLONG→重訂閱）。
+                休市日不做；連續重連沒用時間隔拉長（見 StaleGuard）。"""
+                if lost.is_set() or not ready.is_set():
                     return
                 age = quote_age_sec(diag.get("domestic_last_event_at"))
-                if age is None or age < 45:
-                    stale_state["stage"] = 0
+                action = stale_guard.step(time.time(), age, domestic_quotes_expected())
+                if action is None:
                     return
-                now_t = time.time()
-                if now_t - stale_state["last_action"] < 45:
-                    return
-                stale_state["last_action"] = now_t
                 diag["domestic_stale_age_sec"] = int(age)
                 diag["domestic_stale_at"] = dt.datetime.now(TW).isoformat(timespec="seconds")
-                if stale_state["stage"] == 0:
-                    stale_state["stage"] = 1
+                if action == "resubscribe":
                     diag["domestic_stale_action"] = "resubscribe+poll"
                     store.set_status(diag=diag, detail="國內報價停滯，自動重訂閱中")
                     for code in [self.cfg.get("tx_code", "TX00")] + DOMESTIC_INDEX_CODES:
@@ -1428,8 +1472,8 @@ class CapitalAdapter:
                                 store.put(code, q)
                     subscribe(self.codes, note="（國內報價停滯自動重訂閱）", grace=False)
                 else:
-                    stale_state["stage"] = 0
                     diag["domestic_stale_action"] = "reconnect"
+                    diag["domestic_stale_reconnects"] = stale_guard.reconnects
                     store.set_status(diag=diag, detail="國內報價停滯，自動重連中")
                     reconnect["next_at"] = 0.0
                     lost.set()
