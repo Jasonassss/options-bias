@@ -67,7 +67,7 @@
 
     // 白話：價格與外資期貨是否同向
     const pxUp = dpx > 0, futLong = dfut > 0;
-    const sync = dpx == null || dfut == null ? '' : pxUp === futLong ? `今天價格${pxUp ? '漲' : '跌'}、外資期貨也${futLong ? '偏多（加多或回補空單）' : '偏空（加空或減多）'}，<b>方向一致</b>。` : `今天價格${pxUp ? '漲' : '跌'}，但外資期貨卻${futLong ? '偏多' : '偏空'}操作，<b>方向相反</b>，要留意${pxUp ? '漲勢是否撐得住' : '是否有低接或反彈'}。`;
+    const sync = dpx == null || dfut == null ? '' : pxUp === futLong ? `該日（${r.d}）價格${pxUp ? '漲' : '跌'}、外資期貨也${futLong ? '偏多（加多或回補空單）' : '偏空（加空或減多）'}，<b>方向一致</b>。` : `該日（${r.d}）價格${pxUp ? '漲' : '跌'}，但外資期貨卻${futLong ? '偏多' : '偏空'}操作，<b>方向相反</b>，要留意${pxUp ? '漲勢是否撐得住' : '是否有低接或反彈'}。`;
     const callTxt = r.call == null ? '' : `外資買權淨留倉 ${n(r.call)} 口${dcall != null ? `（${sg(dcall)}）` : ''}${dcall > 0 ? '，押漲的單在增加' : dcall < 0 ? '，押漲的單在減少' : ''}`;
     const putTxt = r.put == null ? '' : `賣權淨留倉 ${n(r.put)} 口${dput != null ? `（${sg(dput)}）` : ''}${r.put > 0 ? '，有買保險（避險或押跌）' : r.put < 0 ? '，偏向賣出賣權（認為跌不深）' : ''}`;
     const bTxt = r.basis == null ? '' : r.basis < 0 ? `期貨比現貨低 ${n(-r.basis, 1)} 點（逆價差），市場對後市${r.basis < -100 ? '<b>明顯偏保守</b>' : '略偏保守'}` : `期貨比現貨高 ${n(r.basis, 1)} 點（正價差），市場對後市${r.basis > 100 ? '<b>明顯偏樂觀</b>' : '略偏樂觀'}`;

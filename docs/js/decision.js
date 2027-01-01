@@ -319,7 +319,7 @@ ${mm ? `月線 MACD：DIF <b class="num">${n(mm.dif)}</b>／DEA <b class="num">$
 DIF 在 DEA <b>${mm.dif >= mm.dea ? '上方' : '下方'}</b>、零軸<b>${mm.dif >= 0 ? '上方' : '下方'}</b>${mmp && mm.hist < mmp.hist ? '，柱狀圖縮小中（動能轉弱）' : ''}。` : ''}</p>
 <p class="muted">名詞區分：俗稱「月線」的 <b>20 日線</b>目前 <b class="num">${n(ma20d)}</b>，是日 K 的 20 日均線；
 本卡的 6/12 月線與月線 MACD 是<b>月 K</b>（一根 K＝一個月），兩者不要混淆。
-當月（${mk[mk.length - 1]}）尚未收盤，本卡月收盤用最新日收盤 <b class="num">${n(last.c)}</b>（${last.t}）<b>盤中估算</b>，月底收盤後數字會變。</p>
+當月（${mk[mk.length - 1]}）尚未收盤，本卡月收盤用最新日收盤 <b class="num">${n(last.c)}</b>（${last.t}）<b>暫定估算</b>（休市日用最後收盤），月底收盤後數字會變。</p>
 <div class="sigs">
 <div class="sig" style="border-top:4px solid #f5c518"><div><b>2022 類比情境（前高 -43%）</b></div>
 <p><b class="num" style="font-size:20px">${n(hiBar.h * 0.57)}</b>（距現價 ${s(hiBar.h * 0.57 / last.c * 100 - 100, 1)}%）</p></div>

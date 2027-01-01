@@ -202,7 +202,7 @@ ${s.map((v, i) => bar(v, i, false)).join('')}${proj.map((v, i) => bar(v, s.lengt
       : !tideRed && r.force[i] < -1 ? '拋售（白柱＋力道低，他說等拋售後才買）'
       : tideShrink ? '買氣弱（紅縮＝修正訊號）' : tideRed ? '紅柱延續（買氣在）' : '白柱（空方主導，不接）';
     const sat = satCount(bars, r, i);
-    const key = +(localStorage.getItem('txo.eyKey2') || 39960);
+    const key = +(localStorage.getItem('txo.eyKey3') || 39500); // 預設關鍵價：他 2026-12-31 說一舉站上 39,500 才解除紅棒不追
     const chk = [r.force[i] > 1, r.tide[i] > 1, b.c > key];
     const w20 = bars.slice(-20), hi20 = Math.max(...w20.map(x => x.h)), lo20 = Math.min(...w20.map(x => x.l)), amp = hi20 - lo20;
     const upT = hi20 + amp * 0.382, dnT = lo20 - amp * 0.382;
@@ -296,7 +296,7 @@ F 只有1日反彈（71%勝、+0.58%），20日去重均-0.12%不成立；E 幾�
 <li><b>右側投影</b>＝未來20根價格不變模擬（假設寫在圖下）。每日狀態存 <b>eylog</b>（${Store.where()}），供每日08:35驗證判讀與主張。</li>
 </ul><p class="muted">不是買賣建議；燈號邏輯未因本頁更動，只加台股內容。</p></section>`;
     const inp = el.querySelector('#eyKey');
-    if (inp) inp.onchange = () => { save('txo.eyKey2', String(+inp.value || 39960)); render(el) };
+    if (inp) inp.onchange = () => { save('txo.eyKey3', String(+inp.value || 39500)); render(el) };
     // 每日記錄 eylog：同日期覆寫，供08:35驗證
     try {
       const rec = { date: b.t, close: b.c, blue: Math.round(r.blue[i]), cost: Math.round(r.cost[i]), red: Math.round(r.red[i]),
