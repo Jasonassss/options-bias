@@ -22,7 +22,7 @@
 """
 import argparse
 import datetime as dt
-BACKEND_BUILD = "2026-12-31-iv-parity"
+BACKEND_BUILD = "2027-01-02-memory-guard"
 BOUND_HOSTS = []  # 實際綁上的位址（diag/health 顯示，遠端查手機連不上用）
 BIND_ERRORS = {}  # host -> 綁定失敗原因；背景每30秒重試，Tailscale 晚連上會自動補綁
 FIREWALL_DIAG = {}  # Windows 防火牆/Tailscale 診斷（手機連不進來時遠端查，進 diag.json）
@@ -113,7 +113,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from capital_adapter import (DOMESTIC_INDEX_CODES, DOMESTIC_VIX_CANDIDATES,
                              CapitalAdapter, MockAdapter, QuoteStore,  # noqa: E402
-                             chain_root, in_domestic_session, merge_live_chain,
+                             chain_root, domestic_quotes_expected, in_domestic_session, merge_live_chain,
                              option_code, quote_age_sec)
 from chip_alerts import ChipAlertMonitor  # noqa: E402
 from fubon_adapter import OPT_RE as FUBON_OPT_RE, FubonAdapter, FubonOptionsStore, option_side_strike  # noqa: E402
@@ -122,6 +122,8 @@ LIVE_MODES = ("capital", "fubon")  # 有真即時報價的模式（富邦主、�
 from op_flow import OpFlowTracker  # noqa: E402
 from spread import limit_down_puts, spread_snapshot  # noqa: E402
 import iv_parity  # noqa: E402
+import market_calendar  # noqa: E402
+import memory_guard  # noqa: E402
 import push_log  # noqa: E402
 import wall_push  # noqa: E402
 
@@ -306,6 +308,10 @@ class Backend:
 
     def start_adapter(self):
         mode = self.cfg.get("mode", "capital")
+        if mode in LIVE_MODES:
+            market_calendar.start()
+            memory_guard.start(self.cfg, domestic_quotes_expected, os.path.join(HERE, "data", "memory_guard.log"),
+                               lambda mb: setattr(self, "memory_mb", mb))
         chain = self.eod_chain()
         if mode == "mock":
             MockAdapter(self.store, chain, self.template).start()
@@ -1128,6 +1134,7 @@ def make_handler(backend):
                                    "bound_hosts": list(BOUND_HOSTS),
                                    "bind_errors": dict(BIND_ERRORS),
                                    "mode": backend.cfg.get("mode"),
+                                   "memory_mb": getattr(backend, "memory_mb", None),
                                    "wall_push": getattr(backend, "wall_push_status", None),
                                    "server_time": dt.datetime.now(TW).isoformat(timespec="seconds"),
                                    "capital": st})

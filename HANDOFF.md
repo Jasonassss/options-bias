@@ -588,3 +588,10 @@
 - **push.py 現在需要 backend/iv_parity.py**：電腦上本來就有 backend 資料夾。已停用的 Claude 雲端排程只下載 push.py 一支，若重新啟用，要改成連 backend/iv_parity.py 一起下載，否則 GEX 會顯示「現在算不出來」（其他內容照推）。
 - 仍是舊算法：backtests/how_seller_gex.py（獨立觀察卡）。
 - 部署：push/push.py 要和 backend/iv_parity.py 一起同步。
+
+## 交接紀錄 2027-01-02 後端記憶體洩漏修正（Claude，燈號、推播條件、config、帳密未動）
+- 事故：元旦休市，後端只看星期幾以為有開盤，每 98 秒重連群益一次；每次重連多 1 條卡住的執行緒、約 0.1GB 不釋放，累積 78GB，Windows 04:00、04:10 記錄虛擬記憶體不足，使用者的遊戲當掉。04:31 重啟後降到 0.4GB。
+- 修正：①`backend/market_calendar.py` 讀證交所假日表，休市日不做停滯重訂閱與重連（抓不到就照舊只看星期幾）；②`StaleGuard` 連續重連沒用時間隔 2、5、10、20、30 分鐘，報價正常 2 分鐘歸零；③`backend/memory_guard.py` 私有記憶體超過 3GB 等收盤空檔、超過 6GB 立刻結束，由 watchdog 重開，記錄在 backend/data/memory_guard.log。`/api/health` 多 `memory_mb`，build＝2027-01-02-memory-guard。
+- 沒修到的：群益元件每次重連本身仍會留下約 0.1GB（在 SKCOM 裡，推論），只能減少次數加上限。
+- 部署：合併後同步 backend 的 server.py、capital_adapter.py、market_calendar.py、memory_guard.py 再重啟後端。尚未部署、尚未在真的休市日驗過；下一個平日休市是 2027-02-02。
+- 另外發現、未改：`push/push.py` 的 holiday() 會把 2027-02-01（農曆春節前最後交易日，說明文字含「無交易」）當成休市，那天定時推播會不送。
