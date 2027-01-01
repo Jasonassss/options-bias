@@ -99,7 +99,7 @@
 </div>
 <div class="card"><h2>波段趨勢差額走勢</h2>
 <div class="chartbox"><canvas id="c"></canvas></div>
-<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2026-12-31 15:22</div>
+<div class="note">單位：千元。看漲差額 = 買權未平倉淨金額 − 賣權未平倉淨金額（臺指選擇權，期交所三大法人買賣權分計）。資料更新：2027-01-01 13:04</div>
 </div>
 <div class="card"><h2>波段差額是什麼？怎麼用來判斷行情？</h2>
 <div class="explain">
@@ -331,7 +331,7 @@ $('box').onchange=e=>{ st.box=e.target.value; render(); };
 render();
 
 // 自動更新：網頁開著或切回來時，每 10 分鐘檢查一次有沒有新資料，有就重新載入
-const BUILT = "dd0014cee3288be7";
+const BUILT = "9367e5da9c76a6a6";
 async function checkNew(){
   try{
     const r = await fetch(location.pathname + '?t=' + Date.now(), {cache:'no-store'});
