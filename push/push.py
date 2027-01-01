@@ -271,7 +271,9 @@ def holiday():
     if TODAY in CLOSED or NOW.weekday() > 4:
         return True
     roc = f"{NOW.year - 1911}{NOW:%m%d}"
-    return any(x.get("Date") == roc and any(k in x.get("Description", "") for k in ("放假", "補假", "無交易"))
+    # 「…開始交易日」「…最後交易日」有開盤：春節前最後交易日的說明會提到後兩天「無交易」，不能只看說明
+    return any(x.get("Date") == roc and not x.get("Name", "").endswith("交易日")
+               and any(k in x.get("Name", "") + x.get("Description", "") for k in ("放假", "補假", "無交易"))
                for x in js("https://openapi.twse.com.tw/v1/holidaySchedule/holidaySchedule") or [])
 
 
