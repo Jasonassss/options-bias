@@ -196,7 +196,8 @@ ${vixBanner(label, v, lv)}
       <div class="lv-dist ${cls(q.pct)}">${q.chg != null ? s(q.chg, 2) + '（' + pctTxt(q.pct) + '）' : pctTxt(q.pct)}</div>
       <div class="lv-basis">${plain}<br><span class="dt2">${q.date ? esc((typeof overseasHoliday === 'function' && overseasHoliday(String(q.date).slice(0, 10)) ? '休市前最後報價（快照日期標 ' + String(q.date).slice(0, 10) + '，該市場休市、非今日盤中）' : (q.source || '').includes('TradingView') ? '抓取 ' + q.date + '（延遲行情）' : (q.source ? q.source + ' ' : '') + q.date)) : ''}${q.vol ? `・成交 ${n(q.vol)} 口` : ''}`
       + `${q.oi ? `・未平倉 ${n(q.oi)} 口` : ''}${q.night_close ? `・夜盤收 ${n(q.night_close, 1)}` : ''}`
-      + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}</span></div></div>`;
+      + `${q.pctile != null ? `・自身第 ${n(q.pctile, 0)} 百分位` : ''}`
+      + `${title.includes('富台') ? '・漲跌為來源快照值，與②K線以日K收盤差計算可能差幾點' : ''}</span></div></div>`;
   };
 
   function page(el) {

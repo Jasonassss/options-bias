@@ -332,7 +332,7 @@ DIF 在 DEA <b>${mm.dif >= mm.dea ? '上方' : '下方'}</b>、零軸<b>${mm.dif
   }
 
   function disciplineCard() {
-    const now = new Date(), hm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const hm = new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false }); // 台北時間，不用裝置時區（2027-01-02檢測：非台北時區裝置顯示差8小時）
     const warns = [];
     if (disc.count >= disc.maxTrades) warns.push(`今天已交易 ${disc.count} 筆，達到上限 ${disc.maxTrades} 筆——照規則停手。`);
     if (disc.flatTime && hm >= disc.flatTime) warns.push(`現在 ${hm}，已過檢視/平倉時間 ${disc.flatTime}——檢查持倉要不要處理。`);
@@ -447,7 +447,7 @@ ${open.length ? `<h2 style="margin-top:16px">模擬持倉（${open.length}）</h
     if (!q) return '';
     const [label, col, desc] = BCSP[q.key];
     const day = d.day || todayISO();
-    const hm = (d.last_at||'').slice(11,16) || new Date().toTimeString().slice(0,5);
+    const hm = (d.last_at||'').slice(11,16) || new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', hour12: false });
     // 翻象限提醒＋記錄（量太少不判，避免開盤噪音）
     if (bcspPrev?.day === day && bcspPrev.key !== q.key && (d.classified_contracts||0) >= 200) {
       const text = `◆ OP四象限翻轉：${BCSP[bcspPrev.key][0]} → ${label}（強度 ${q.strength}）`;
