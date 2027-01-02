@@ -217,7 +217,7 @@ ${rng(twClosedNote() ? '下一交易日' : '今天', st.mDay, '一個交易日')
 <div class="kpis">
 <div class="kpi"><span>市場預期到結算</span><b>±${n(strad)} 點</b><small>價平 ${n(atm.k)} 買權＋賣權權利金：${n(F - strad)}–${n(F + strad)}</small></div>
 <div class="kpi"><span>時間價值每小時流失</span><b>${theta != null ? n(theta, 1) + ' 點' : '–'}</b><small>${theta != null ? `價平一組約 ${n(theta * M)} 元／小時，越接近 13:30 越快` : ''}</small></div>
-<div class="kpi"><span>最大痛點</span><b>${mp.k ? n(mp.k) : '–'}</b><small>${mp.k ? `指數離它 ${s(F - mp.k)} 點` : ''}</small></div>
+<div class="kpi"><span>最大痛點</span><b>${mp.k ? n(mp.k) : '–'}</b><small>${mp.k ? `指數離它 ${s((c.underlying?.price ?? F) - mp.k)} 點・隱含標的價 ${n(F)} 離它 ${s(F - mp.k)} 點` : ''}</small></div>
 <div class="kpi"><span>壓力／支撐（未平倉最大）</span><b><em class="r">${sum.maxC ? n(sum.maxC.k) : '–'}</em> / <em class="g">${sum.maxP ? n(sum.maxP.k) : '–'}</em></b><small>結算前常在這兩個價位之間拉鋸</small></div>
 </div>
 <section class="sec"><h2>什麼是末日期權</h2>
